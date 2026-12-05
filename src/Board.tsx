@@ -157,15 +157,15 @@ export function Board({ project, devices, selection, mode, start, view, onSelect
     const selected = selection?.kind === 'device' && selection.id === device.id;
     return <g key={device.id}>
       <g data-device={device.id} transform={`translate(${device.x},${device.y})`} role="button" aria-label={device.label ? `${device.label}, ${model.name}` : model.name} tabIndex={mode === 'select' ? 0 : -1} className="device-target" onPointerDown={event => dragDevice(event, device)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'device', id: device.id }); }}>
-        {selected && <rect x="-2" y="-2" width={model.width + 4} height={model.height + 4} rx="3" fill="none" stroke="#6651df" strokeWidth="1.05" />}
         <DeviceDrawing model={model} /><DeviceLabel device={device} />
+        {selected && <rect x="0" y="0" width={model.width} height={model.height} fill="none" stroke="#6651df" strokeWidth={1.5/scale} />}
       </g>
       {(['top', 'bottom'] as const).flatMap(side => contactsOn(model, side).map((contact, pole) => {
         const end = { device: device.id, side, pole, contactId:contactId(model,side,pole) };
         const { x, y } = contactPoint(devices, end);
         const isStart = !!start && equalEndpoint(start, end);
         const count=terminalWires(project.wires,end).length;const connected=count>0;
-        if (mode !== 'wire' && !selected) return null;
+        if (mode !== 'wire') return null;
         const radius = model.artwork ? 1.65 : 2.4;
         return <g key={`${side}-${pole}`} transform={`translate(${x},${y})`} className={mode === 'wire' ? 'port-target' : ''} role={mode === 'wire' ? 'button' : undefined} aria-label={mode === 'wire' ? `Контакт ${endpointName(devices, end)}` : undefined} tabIndex={mode === 'wire' ? 0 : undefined} pointerEvents={mode === 'wire' ? 'bounding-box' : 'none'} onPointerDown={event => { if (mode === 'wire' && event.button === 0) event.stopPropagation(); }} onClick={() => mode === 'wire' && onContact(end)} onKeyDown={event => { if (mode === 'wire' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onContact(end); } }}>
           <title>{contact.name}</title>

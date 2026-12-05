@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, ArrowRight, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { blankProject, catalog, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, validateLibrary, figureModelIds, importFigureLibrary, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
+import { blankProject, catalog, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, validateLibrary, figureModelIds, importFigureLibrary, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
 import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft } from './model';
 import './styles.css';
 import { WireSettings } from './WireSettings';
@@ -20,7 +20,7 @@ const tools: { mode: Mode; label: string; key: string; icon: typeof Hand }[] = [
 
 function loadInitial() {
   try { const saved = localStorage.getItem(storageKey) ?? localStorage.getItem('panel-workbench-v3') ?? localStorage.getItem('panel-workbench-v2') ?? localStorage.getItem('panel-workbench-v1'); if (saved) return parseProject(saved); } catch { /* Start with the example if this browser cannot read its copy. */ }
-  return exampleProject();
+  return blankProject('Новый проект','free');
 }
 function download(filename: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -52,6 +52,7 @@ function App() {
   const [mode, setMode] = useState<Mode>('select');
   const [start, setStart] = useState<Endpoint | null>(null);
   const [snap, setSnap] = useState(true);
+  const [edge, setEdge]=useState(true); const [guideX,setGuideX]=useState(5);const [guideY,setGuideY]=useState(5);
   const [view, setView] = useState<View>(initialView);
   const [search, setSearch] = useState('');
   const [library, setLibrary] = useState('Оборудование');
@@ -120,10 +121,11 @@ function App() {
     if (!model||!isCatalogModel(modelId)) return;
     if (layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')) {setError('Выберите видимый незаблокированный слой.');return;}
     if (!enclosure.free && (model.width > enclosure.width || model.height > enclosure.height)) {
-      setError('Фигура больше монтажного поля. Для крупных фигур выбери «Свободный холст» в меню нового проекта.');
+      setError('Фигура больше монтажного поля. Для крупных фигур создай пустой проект со свободным холстом.');
       return;
     }
-    const point = requested ? positionDevice(snap&&enclosure.free?mechanicalSnap(guideSnap(requested,project.guides),model,project.devices.filter(d=>visibleDevice(project,d))):requested, model, snap, enclosure) : findSlot(model, project.devices, enclosure);
+    const basePoint = requested ? positionDevice(snap&&enclosure.free?mechanicalSnap(guideSnap(requested,project.guides,{x:guideX,y:guideY}),model,project.devices.filter(d=>visibleDevice(project,d))):requested, model, snap, enclosure) : findSlot(model, project.devices, enclosure);
+    const point=basePoint&&requested&&snap&&edge?edgeSnap(basePoint,model,project.devices,enclosure):basePoint;
     if (!point || !deviceFits(point, model, project.devices)) { setError(requested ? 'Здесь уже стоит модуль. Выбери свободное место.' : 'На монтажном поле нет свободного места для этого модуля.'); return; }
     const device = { ...point, id: uid(), model: modelId, layerId, label: model.graphic ? '' : nextLabel(project, model.prefix), notes: '' };
     commit({ ...project, devices: [...project.devices, device] });
@@ -132,11 +134,12 @@ function App() {
   function moveDevice(device: Device, position: Point, done: boolean, free: boolean) {
     if(layerFlag(project,device.layerId,'locked'))return;
     const model = getModel(device.model)!;
-    const point = positionDevice(snap&&!free&&enclosure.free?mechanicalSnap(guideSnap(position,project.guides),model,project.devices.filter(d=>visibleDevice(project,d)),device.id):position, model, snap && !free, enclosure);
+    const basePoint = positionDevice(snap&&!free&&enclosure.free?mechanicalSnap(guideSnap(position,project.guides,{x:guideX,y:guideY}),model,project.devices.filter(d=>visibleDevice(project,d)),device.id):position, model, snap && !free, enclosure);
+    const point=basePoint&&snap&&!free&&edge?edgeSnap(basePoint,model,project.devices,enclosure,device.id):basePoint;
     if (!point) return;
     const next = { ...device, ...point };
     const fits = deviceFits(next, model, project.devices, device.id);
-    if (!done) { if (fits) setGhost(next); return; }
+    if (!done) { setGhost(next); return; }
     setGhost(null);
     if (!fits) { setError('Перемещение отменено: модули перекрываются.'); return; }
     if (device.x !== next.x || device.y !== next.y) updateDevice(next);
@@ -155,10 +158,10 @@ function App() {
     if(duplicate(from,endpoint)||wireEnds.some((end,j)=>(equalEndpoint(wireStarts[j],from)&&equalEndpoint(end,endpoint))||(equalEndpoint(wireStarts[j],endpoint)&&equalEndpoint(end,from)))){setError('Между этими контактами уже есть провод.');return;}
     const ends=[...wireEnds,endpoint];if(ends.length<count){setWireEnds(ends);setStart(wireStarts[ends.length]);return;}
     const currentWires=normalizeWireIndices(project.wires);const groupId=count>1?uid():undefined;const added:Wire[]=[];let profileFallback=false;
-    for(let j=0;j<count;j++){const suggested=wireDraft.style.kind==='power'&&wireDraft.style.sectionMode==='profile'?profileSection(project.devices,wireStarts[j],ends[j],wireDraft.profileRules):undefined;if(wireDraft.style.sectionMode==='profile'&&suggested===undefined)profileFallback=true;const section=suggested??wireDraft.section;added.push({id:uid(),index:nextWireIndex([...currentWires,...added]),layerId,from:wireStarts[j],to:ends[j],color:drawingColors[j],section,style:{...wireDraft.style,ferruleColor:resolveFerruleColor(wireDraft,section)},...(groupId?{groupId,conductor:`${j+1}/${count}`}:{ }),...(wireDraft.style.kind==='interface'?{cableName:wireDraft.interfaceName}:{})});}
+    for(let j=0;j<count;j++){const suggested=wireDraft.style.kind==='power'&&wireDraft.style.sectionMode==='profile'?profileSection(project.devices,wireStarts[j],ends[j],wireDraft.profileRules):undefined;if(wireDraft.style.sectionMode==='profile'&&suggested===undefined)profileFallback=true;const section=suggested??wireDraft.section;added.push({id:uid(),index:nextWireIndex([...currentWires,...added]),layerId,from:wireStarts[j],to:ends[j],color:wireDraft.style.kind==='power'?resolvePhaseColor(project.devices,wireStarts[j],ends[j],wireDraft):drawingColors[j],section,style:{...wireDraft.style,ferruleColor:resolveFerruleColor(wireDraft,section)},...(groupId?{groupId,conductor:`${j+1}/${count}`}:{ }),...(wireDraft.style.kind==='interface'?{cableName:wireDraft.interfaceName}:{})});}
     commit({...project,wireDefaults:wireDraft,wires:[...currentWires,...added]});changeTool('select');setSelection({kind:'wire',id:added[0].id});setNotice(profileFallback?'Соединение добавлено: нет правила профиля, использовано ручное сечение.':count===1?'Провод добавлен':`Кабель добавлен: ${count} жил.`);
   }
-  function patchSelectedWire(d:WireDraft){if(!selectedWire||layerFlag(project,selectedWire.layerId,'locked'))return;updateWire({...selectedWire,color:d.color,section:d.section,style:{...d.style,ferruleColor:resolveFerruleColor(d,d.section)}});}
+  function patchSelectedWire(d:WireDraft){if(!selectedWire||layerFlag(project,selectedWire.layerId,'locked'))return;updateWire({...selectedWire,color:resolvePhaseColor(project.devices,selectedWire.from,selectedWire.to,d),section:d.section,style:{...d.style,ferruleColor:resolveFerruleColor(d,d.section)}});}
 
   function removeSelection() {
     if (!selection) return;
@@ -187,7 +190,7 @@ function App() {
     setNewMenu(false);
     if(kind==='panel'){setPanelDialog(true);return;}
     if (dirty.current && !window.confirm('Заменить текущий проект? Скачай его JSON заранее, если хочешь сохранить отдельную копию.')) return;
-    const next = kind === 'example' ? exampleProject() : kind==='free'?blankProject('Свободный проект','free'):blankProject();
+    const next = kind === 'example' ? exampleProject() : kind==='free'?blankProject('Свободный проект','free'):blankProject('Новый проект','free');
     setProject({...next,customFigures:project.customFigures,wireDefaults:wireDraft}); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
   }
   useEffect(() => {
@@ -244,7 +247,7 @@ function App() {
         </nav>
         <div className="file-actions">
           <div className="new-wrap"><IconButton title="Новый проект или пример" onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={18} /></IconButton>
-            {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Пустой проект</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
+            {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Пустой проект (свободный)</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
           <button className="button secondary" onClick={() => fileInput.current?.click()}><FolderOpen size={17} /> <span>Открыть</span></button>
           <button className="button primary" onClick={saveFile}><ArrowDownToLine size={17} /> <span>Скачать проект</span></button>
         </div>
@@ -280,7 +283,7 @@ function App() {
           <div className="canvas-toolbar"><div className="toolbar-group">
             {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
           </div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
-          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам или направляющим"><Magnet size={15}/><span>Привязка</span></button>}</div>
+          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}</div>
           <div className="canvas-wrap">
             <Board project={project} devices={devices} selection={selection} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onCancelMove={() => setGhost(null)} onView={setView} onAdd={addDevice} onRouteChange={updateWire} />
             <div className="zoom"><IconButton title="Уменьшить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom / 1.2, 0.55, maxZoom) })}><Minus size={16}/></IconButton><span>{Math.round(view.zoom * 100)}%</span><IconButton title="Увеличить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom * 1.2, 0.55, maxZoom) })}><Plus size={16}/></IconButton><i/><IconButton title="Показать весь щит" onClick={() => setView(initialView)}><Crosshair size={16}/></IconButton></div>
@@ -307,7 +310,7 @@ function App() {
           </div> : <div className="inspector-content">
             <div className="object-title"><h3>Монтажное поле</h3><span>{project.layout==='panel'?'Параметрический щит':enclosure.free?'Свободный холст':enclosure.rails.length?'DIN-рейки':'Свободная компоновка'}</span></div>
             <dl className="metrics"><div><dt>Ширина</dt><dd>{millimeters(enclosure.width)} мм</dd></div><div><dt>Высота</dt><dd>{millimeters(enclosure.height)} мм</dd></div><div><dt>Модули</dt><dd>{project.devices.length}</dd></div><div><dt>Провода</dt><dd>{project.wires.length}</dd></div></dl>
-            <details className="v02-guides" open><summary>Направляющие (мм)</summary><div className="guide-controls"><select aria-label="Ось направляющей" value={guideAxis} onChange={e=>setGuideAxis(e.target.value as 'x'|'y')}><option value="x">Вертикальная X</option><option value="y">Горизонтальная Y</option></select><input type="number" aria-label="Координата направляющей" value={guidePosition} onChange={e=>setGuidePosition(Number(e.target.value))}/><button onClick={()=>{if(Number.isFinite(guidePosition)&&Math.abs(guidePosition)<=100000)commit({...project,guides:[...project.guides,{id:uid(),axis:guideAxis,position:guidePosition}]});}}>Добавить</button></div>{project.guides.map(g=><div key={g.id} className="layer-row"><span>{g.axis.toUpperCase()} = {g.position}</span><button aria-label="Удалить направляющую" onClick={()=>commit({...project,guides:project.guides.filter(x=>x.id!==g.id)})}>×</button></div>)}</details><div className="callout"><MousePointer2 size={17}/><p>Выбери модуль или провод на схеме, чтобы изменить его свойства.</p></div>
+            <details className="v02-guides" open><summary>Направляющие (мм)</summary><label className="field">Радиус привязки X (0 = выкл.)<input type="number" min="0" max="1000" value={guideX} onChange={e=>setGuideX(clamp(Number(e.target.value),0,1000))}/></label><label className="field">Радиус привязки Y (0 = выкл.)<input type="number" min="0" max="1000" value={guideY} onChange={e=>setGuideY(clamp(Number(e.target.value),0,1000))}/></label><div className="guide-controls"><select aria-label="Ось направляющей" value={guideAxis} onChange={e=>setGuideAxis(e.target.value as 'x'|'y')}><option value="x">Вертикальная X</option><option value="y">Горизонтальная Y</option></select><input type="number" aria-label="Координата направляющей" value={guidePosition} onChange={e=>setGuidePosition(Number(e.target.value))}/><button onClick={()=>{if(Number.isFinite(guidePosition)&&Math.abs(guidePosition)<=100000)commit({...project,guides:[...project.guides,{id:uid(),axis:guideAxis,position:guidePosition}]});}}>Добавить</button></div>{project.guides.map(g=><div key={g.id} className="layer-row"><span>{g.axis.toUpperCase()} = {g.position}</span><button aria-label="Удалить направляющую" onClick={()=>commit({...project,guides:project.guides.filter(x=>x.id!==g.id)})}>×</button></div>)}</details><div className="callout"><MousePointer2 size={17}/><p>Выбери модуль или провод на схеме, чтобы изменить его свойства.</p></div>
           </div>}
         </aside>
       </main> : <main className="worksheet">
