@@ -1,0 +1,315 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ArrowDownToLine, ArrowRight, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
+import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
+import type { Mode, Selection, View } from './Board';
+import { blankProject, catalog, isCatalogModel, setCustomFigures, validateLibrary, figureModelIds, importFigureLibrary, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
+import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure } from './model';
+import './styles.css';
+import { FigureEditor, newFigure } from './FigureEditor';
+
+const storageKey = 'panel-workbench-v3';
+const millimeters = (number: number) => new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }).format(number);
+const tools: { mode: Mode; label: string; key: string; icon: typeof Hand }[] = [
+  { mode: 'select', label: 'Выбор', key: 'V', icon: MousePointer2 }, { mode: 'wire', label: 'Провод', key: 'W', icon: Cable }, { mode: 'pan', label: 'Перемещение', key: 'H', icon: Hand },
+];
+
+function loadInitial() {
+  try { const saved = localStorage.getItem(storageKey) ?? localStorage.getItem('panel-workbench-v2') ?? localStorage.getItem('panel-workbench-v1'); if (saved) return parseProject(saved); } catch { /* Start with the example if this browser cannot read its copy. */ }
+  return exampleProject();
+}
+function download(filename: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const anchor = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function filename(title: string) { return title.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'Проект'; }
+function nextLabel(project: Project, prefix: string) {
+  let number = 1;
+  while (project.devices.some(device => device.label.toUpperCase() === `${prefix}${number}`)) number++;
+  return `${prefix}${number}`;
+}
+function IconButton({ title, children, onClick, disabled }: { title: string; children: ReactNode; onClick: () => void; disabled?: boolean }) {
+  return <button className="icon-button" type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled}>{children}</button>;
+}
+
+function App() {
+  const [project, setProject] = useState(loadInitial);
+  setCustomFigures(project.customFigures);
+  const [figureDraft,setFigureDraft]=useState<CustomFigure|null>(null);
+  const libraryInput=useRef<HTMLInputElement>(null);
+  const [past, setPast] = useState<Project[]>([]);
+  const [future, setFuture] = useState<Project[]>([]);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [ghost, setGhost] = useState<Device | null>(null);
+  const [mode, setMode] = useState<Mode>('select');
+  const [start, setStart] = useState<Endpoint | null>(null);
+  const [snap, setSnap] = useState(true);
+  const [view, setView] = useState<View>(initialView);
+  const [search, setSearch] = useState('');
+  const [library, setLibrary] = useState('Оборудование');
+  const [category,setCategory]=useState('Все категории');
+  const [page, setPage] = useState<'editor' | 'list'>('editor');
+  const [autosave, setAutosave] = useState(true);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [help, setHelp] = useState(false);
+  const [newMenu, setNewMenu] = useState(false);
+  const [activeLayer, setActiveLayer] = useState('base');
+  const [panelDialog,setPanelDialog]=useState(false);
+  const [panelConfig,setPanelConfig]=useState<PanelConfig>({...defaultPanel});
+  const [guideAxis,setGuideAxis]=useState<'x'|'y'>('x');
+  const [guidePosition,setGuidePosition]=useState(0);
+  const layerId=project.layers.some(l=>l.id===activeLayer)?activeLayer:'base';
+  const updateLayer=(id:string,patch:Partial<Layer>)=>commit({...project,layers:project.layers.map(l=>l.id===id?{...l,...patch}:l)});
+  const [wireColor, setWireColor] = useState(wireColors[0].value);
+  const [wireSection, setWireSection] = useState(1.5);
+  const fileInput = useRef<HTMLInputElement>(null);
+  function saveFigure(f:CustomFigure){const existing=project.customFigures.find(x=>x.id===f.id);const used=existing&&project.devices.some(d=>figureModelIds(existing).includes(d.model));if(used){f={...f,id:uid(),name:f.name+' (новая редакция)'};}const figures=validateLibrary([...project.customFigures.filter(x=>x.id!==f.id),f]);commit({...project,customFigures:figures});setFigureDraft(null);setLibrary('Мои');setCategory('Все категории');setSearch('');setNotice(used?'Сохранена новая редакция, старые экземпляры не изменены.':'Фигура сохранена в каталоге проекта.');}
+  async function importLibrary(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>10_000_000)throw new Error('Библиотека больше 10 МБ.');const incoming=importFigureLibrary(await file.text());const figures=[...project.customFigures];for(const f of incoming){const old=figures.find(x=>x.id===f.id);if(old&&JSON.stringify(old)!==JSON.stringify(f))throw new Error('Конфликт редакции фигуры '+f.name+'. Ничего не импортировано.');if(!old)figures.push(f);}commit({...project,customFigures:validateLibrary(figures)});setLibrary('Мои');setCategory('Все категории');setSearch('');setNotice('Библиотека импортирована.');}catch(e){setError(e instanceof Error?e.message:'Ошибка импорта');}}
+  const dirty = useRef(false);
+  const selectedDevice = selection?.kind === 'device' ? project.devices.find(device => device.id === selection.id) : undefined;
+  const selectedWire = selection?.kind === 'wire' ? project.wires.find(wire => wire.id === selection.id) : undefined;
+  const devices = ghost ? project.devices.map(device => device.id === ghost.id ? ghost : device) : project.devices;
+  const length = project.wires.reduce((sum, wire) => sum + routeLength(wireRoute(devices, wire)), 0);
+  const enclosure = projectEnclosure(project);
+  const printPoints=project.layout==='free'?devices.flatMap(d=>{const m=getModel(d.model)!;return [{x:d.x-20,y:d.y-20},{x:d.x+m.width+20,y:d.y+m.height+20}];}).concat(project.wires.flatMap(w=>wireRoute(devices,w))):[];
+  const printBox=printPoints.length?(()=>{const x=Math.min(...printPoints.map(p=>p.x))-10,y=Math.min(...printPoints.map(p=>p.y))-10;return `${x} ${y} ${Math.max(...printPoints.map(p=>p.x))-x+10} ${Math.max(...printPoints.map(p=>p.y))-y+10}`;})():`0 0 ${enclosure.width} ${enclosure.height}`;
+
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(project)); setAutosave(true); }
+    catch { setAutosave(false); }
+  }, [project]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  function commit(next: Project) {
+    dirty.current = true;
+    setPast(previous => [...previous.slice(-79), project]);
+    setFuture([]);
+    setProject(next);
+  }
+  function changeTool(next: Mode) { setMode(next); setStart(null); setError(''); if (next === 'wire') setSelection(null); }
+  function resetTemporary() { setSelection(null); setGhost(null); changeTool('select'); }
+  function undo() {
+    const prior = past.at(-1);
+    if (!prior) return;
+    setPast(past.slice(0, -1)); setFuture([project, ...future]); setProject(prior); resetTemporary(); dirty.current = true;
+  }
+  function redo() {
+    const next = future[0];
+    if (!next) return;
+    setPast([...past, project]); setFuture(future.slice(1)); setProject(next); resetTemporary(); dirty.current = true;
+  }
+  function addDevice(modelId: string, requested?: Point) {
+    const model = getModel(modelId);
+    if (!model||!isCatalogModel(modelId)) return;
+    if (layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')) {setError('Выберите видимый незаблокированный слой.');return;}
+    if (!enclosure.free && (model.width > enclosure.width || model.height > enclosure.height)) {
+      setError('Фигура больше монтажного поля. Для крупных фигур выбери «Свободный холст» в меню нового проекта.');
+      return;
+    }
+    const point = requested ? positionDevice(snap&&enclosure.free?mechanicalSnap(guideSnap(requested,project.guides),model,project.devices.filter(d=>visibleDevice(project,d))):requested, model, snap, enclosure) : findSlot(model, project.devices, enclosure);
+    if (!point || !deviceFits(point, model, project.devices)) { setError(requested ? 'Здесь уже стоит модуль. Выбери свободное место.' : 'На монтажном поле нет свободного места для этого модуля.'); return; }
+    const device = { ...point, id: uid(), model: modelId, layerId, label: model.graphic ? '' : nextLabel(project, model.prefix), notes: '' };
+    commit({ ...project, devices: [...project.devices, device] });
+    changeTool('select'); setSelection({ kind: 'device', id: device.id });
+  }
+  function moveDevice(device: Device, position: Point, done: boolean, free: boolean) {
+    if(layerFlag(project,device.layerId,'locked'))return;
+    const model = getModel(device.model)!;
+    const point = positionDevice(snap&&!free&&enclosure.free?mechanicalSnap(guideSnap(position,project.guides),model,project.devices.filter(d=>visibleDevice(project,d)),device.id):position, model, snap && !free, enclosure);
+    if (!point) return;
+    const next = { ...device, ...point };
+    const fits = deviceFits(next, model, project.devices, device.id);
+    if (!done) { if (fits) setGhost(next); return; }
+    setGhost(null);
+    if (!fits) { setError('Перемещение отменено: модули перекрываются.'); return; }
+    if (device.x !== next.x || device.y !== next.y) updateDevice(next);
+    setError('');
+  }
+  function updateDevice(device: Device) { commit({ ...project, devices: project.devices.map(current => current.id === device.id ? device : current) }); }
+  function updateWire(wire: Wire) { commit({ ...project, wires: project.wires.map(current => current.id === wire.id ? wire : current) }); }
+  function contact(endpoint: Endpoint) {
+    setError('');
+    if(layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')){setError('Выберите доступный слой.');return;}
+    if (!start) { setStart(endpoint); return; }
+    if (equalEndpoint(start, endpoint)) { setError('Выбери другой контакт для второго конца.'); return; }
+    if (project.wires.some(wire => (equalEndpoint(wire.from, start) && equalEndpoint(wire.to, endpoint)) || (equalEndpoint(wire.to, start) && equalEndpoint(wire.from, endpoint)))) {
+      setError('Между этими контактами уже есть провод.'); return;
+    }
+    const wire = { id: uid(), layerId, from: start, to: endpoint, color: wireColor, section: wireSection };
+    commit({ ...project, wires: [...project.wires, wire] });
+    changeTool('select'); setSelection({ kind: 'wire', id: wire.id }); setNotice('Провод добавлен');
+  }
+  function removeSelection() {
+    if (!selection) return;
+    if(layerFlag(project,selectedDevice?.layerId??selectedWire?.layerId,'locked')){setError('Слой заблокирован.');return;}
+    if (selection.kind === 'wire') commit({ ...project, wires: project.wires.filter(wire => wire.id !== selection.id) });
+    else commit({ ...project, devices: project.devices.filter(device => device.id !== selection.id), wires: project.wires.filter(wire => wire.from.device !== selection.id && wire.to.device !== selection.id) });
+    resetTemporary();
+  }
+  function saveFile() {
+    download(`${filename(project.title)}.json`, JSON.stringify(project, null, 2), 'application/json;charset=utf-8');
+    dirty.current = false; setNotice('Файл проекта скачан');
+  }
+  async function openFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 25_000_000) throw new Error('Файл превышает лимит 25 МБ.');
+      const next = parseProject(await file.text());
+      if (dirty.current && !window.confirm('Открыть другой проект? Скачай текущий JSON заранее, если хочешь сохранить отдельную копию.')) return;
+      setProject(next); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
+      setNotice(`Открыт проект «${next.title || 'Без названия'}»`);
+    } catch (reason) { setError(reason instanceof SyntaxError ? 'Файл не содержит корректный JSON.' : reason instanceof Error ? reason.message : 'Не удалось прочитать файл.'); }
+  }
+  function newProject(kind: 'blank' | 'example'|'free'|'panel') {
+    setNewMenu(false);
+    if(kind==='panel'){setPanelDialog(true);return;}
+    if (dirty.current && !window.confirm('Заменить текущий проект? Скачай его JSON заранее, если хочешь сохранить отдельную копию.')) return;
+    const next = kind === 'example' ? exampleProject() : kind==='free'?blankProject('Свободный проект','free'):blankProject();
+    setProject({...next,customFigures:project.customFigures}); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
+  }
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => {
+      if(figureDraft)return;
+      if (event.key === 'Escape') { setStart(null); setSelection(null); setError(''); setHelp(false); setNewMenu(false); return; }
+      const target = event.target as HTMLElement;
+      if (target.closest('input,textarea,select,[contenteditable=true]')) return;
+      if (event.ctrlKey || event.metaKey) {
+        if (event.code === 'KeyS') { event.preventDefault(); saveFile(); }
+        if (event.code === 'KeyZ') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
+        if (event.code === 'KeyY') { event.preventDefault(); redo(); }
+        return;
+      }
+      if (page !== 'editor' || help) return;
+      if (!event.repeat && event.key === 'Delete') { event.preventDefault(); removeSelection(); }
+      const tool = tools.find(item => event.code === `Key${item.key}`);
+      if (tool) changeTool(tool.mode);
+    };
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  });
+
+  const filteredCatalog=catalog.filter(model=>library==='Все'||(library==='Мои'?!!model.customId:library==='Оборудование'?!!model.artwork&&!model.customId:!!model.basic));
+  const categories=['Все категории',...Array.from(new Set(filteredCatalog.map(m=>m.category))).sort((a,b)=>a.localeCompare(b,'ru'))];
+  const found = filteredCatalog.filter(model => (category==='Все категории'||category===model.category)&&`${model.name} ${model.code} ${model.category} ${model.brand??''} ${model.series??''}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>a.category.localeCompare(b.category,'ru')||a.name.localeCompare(b.name,'ru')||a.code.localeCompare(b.code));
+  const groups=Array.from(new Set(found.map(m=>m.category))).map(name=>({name,items:found.filter(m=>m.category===name)}));
+  const model = selectedDevice && getModel(selectedDevice.model)!;
+  const status = mode === 'wire' ? (start ? `Начало ${endpointName(project.devices, start)}. Выбери второй контакт.` : 'Выбери первый контакт.') : mode === 'pan' ? 'Потяни поле, чтобы сместить вид.' : 'Потяни модуль, чтобы переместить его.';
+  const exportWires=project.wires.filter(w=>includedWire(project,w));
+  const equipment = catalog.map(item => ({ ...item, count: project.devices.filter(device => device.model === item.id&&!layerFlag(project,device.layerId,'exclude')).length })).filter(item => item.count);
+  const exportLength=exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w)),0);
+  function createPanel(){try{generatePanel(panelConfig);if(dirty.current&&!window.confirm('Создать новый проект? Скачайте текущий JSON заранее.'))return;setProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,panel:{...panelConfig}});setPast([]);setFuture([]);setActiveLayer('base');resetTemporary();setView(initialView);setPanelDialog(false);dirty.current=false;}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
+  function exportCsv() {
+    const rows = [
+      ['Оборудование', 'Модель', 'Количество, шт.'], ...equipment.map(item => [item.name, item.code, item.count]), [],
+      ['Провод', 'Откуда', 'Куда', 'Сечение, мм²', 'Цвет', 'Длина, мм'], ...exportWires.map((wire, i) => [i + 1, endpointName(project.devices, wire.from), endpointName(project.devices, wire.to), wire.section, wireColors.find(color => color.value === wire.color)!.label, Math.round(routeLength(wireRoute(project.devices, wire)))]),
+    ];
+    const cell = (value: string | number) => {
+      if (typeof value === 'number') return String(value).replace('.', ',');
+      const safe = /^[\t\r\n ]*[=+\-@]/.test(value) ? `'${value}` : value;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    download(`${filename(project.title)} — ведомость.csv`, '\uFEFF' + rows.map(row => row.map(cell).join(';')).join('\r\n'), 'text/csv;charset=utf-8'); setNotice('Ведомость скачана');
+  }
+
+  return <>
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor" strokeWidth={1.8} /></div><strong>Щитовая</strong></div>
+        <nav className="navigation" aria-label="Разделы">
+          <button className={page === 'editor' ? 'nav-active' : ''} onClick={() => setPage('editor')}><Grid2X2 size={16} /> Редактор</button>
+          <button className={page === 'list' ? 'nav-active' : ''} onClick={() => setPage('list')}><List size={17} /> Ведомость</button>
+        </nav>
+        <div className="file-actions">
+          <div className="new-wrap"><IconButton title="Новый проект или пример" onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={18} /></IconButton>
+            {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Пустой проект</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
+          <button className="button secondary" onClick={() => fileInput.current?.click()}><FolderOpen size={17} /> <span>Открыть</span></button>
+          <button className="button primary" onClick={saveFile}><ArrowDownToLine size={17} /> <span>Скачать проект</span></button>
+        </div>
+        <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
+      </header>
+
+      <section className="project-header">
+        <div className="project-identity">
+          <div className="project-mark"><Layers2 size={21}/></div>
+          <div><label className="project-label" htmlFor="project-title">Проект</label><input id="project-title" key={project.title} defaultValue={project.title} placeholder="Без названия" maxLength={100} onBlur={event => { if (event.target.value.trim() !== project.title) commit({ ...project, title: event.target.value.trim() || 'Без названия' }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></div>
+        </div>
+        <div className="project-actions"><span className="local-status"><span className={autosave ? 'status-dot' : 'status-dot caution'} />{autosave ? 'Хранится на этом компьютере' : 'Сохрани проект в файл'}</span><button className="button secondary" onClick={() => window.print()} title="Открыть печать или сохранить в PDF"><Printer size={16} /> <span>Печать</span></button></div>
+      </section>
+
+      {page === 'editor' ? <main className="workspace">
+        <aside className="library">
+          <div className="pane-heading"><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Оборудование</h2><p>Библиотека модулей</p></div></div>
+          <label className="search"><Search size={16}/><input aria-label="Поиск оборудования" placeholder="Поиск оборудования" value={search} onChange={event => setSearch(event.target.value)} />{search && <IconButton title="Очистить поиск" onClick={() => setSearch('')}><X size={14}/></IconButton>}</label>
+          <div className="category-tabs" aria-label="Наборы фигур">{['Оборудование','Базовые','Мои','Все'].map(item => <button key={item} className={item === library ? 'active' : ''} aria-pressed={item === library} onClick={() => {setLibrary(item);setCategory('Все категории');}}>{item}</button>)}</div>
+          <label className="catalog-filter"><span>Категория</span><select aria-label="Фильтр категории" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
+          <div className="figure-actions"><button className="button primary" onClick={()=>setFigureDraft(newFigure())}>+ Своя фигура</button><button className="button secondary" title="Импорт библиотеки" onClick={()=>libraryInput.current?.click()}>Импорт</button><button className="button secondary" title="Экспорт библиотеки" onClick={()=>download('Щитовая — библиотека.json',exportFigureLibrary(project.customFigures),'application/json;charset=utf-8')}>Экспорт</button><input ref={libraryInput} type="file" className="visually-hidden" accept=".json,application/json" aria-label="Файл библиотеки" onChange={e=>void importLibrary(e)}/></div>
+          <div className="catalog">
+            {groups.map(group=><section className="catalog-group" key={group.name}><h3>{group.name}<span>{group.items.length}</span></h3>{group.items.map(item => <div key={item.id} className="catalog-wrap"><button className="catalog-item" draggable onDragStart={event => { event.dataTransfer.setData('application/x-panel-device', item.id); event.dataTransfer.effectAllowed = 'copy'; }} onClick={() => addDevice(item.id)} aria-label={`Добавить ${item.name}`}>
+              <span className="catalog-art"><svg aria-hidden="true" viewBox={item.artwork ? `${item.artwork.x} ${item.artwork.y} ${item.artwork.width} ${item.artwork.height}` : `0 0 ${item.width} ${item.height}`}><DeviceDrawing model={item}/></svg></span>
+              <span className="catalog-copy"><strong title={item.name}>{item.name}</strong><small title={item.code || item.category}>{item.code || 'Без артикула'}</small></span><Plus size={16} className="catalog-plus"/>
+            </button>{item.customId&&<button className="edit-figure" aria-label={`Редактировать ${item.name}`} onClick={()=>setFigureDraft(project.customFigures.find(f=>f.id===item.customId)!)}>✎</button>}</div>)}</section>)}
+            {!found.length && <p className="no-result">По этому запросу ничего не найдено.</p>}
+          </div>
+          <details className="v02-layers" open><summary>Слои проекта</summary>{project.layers.map(l=><div key={l.id} className="layer-row" style={{paddingLeft:l.parentId?16:0}}><button className={layerId===l.id?'selected-layer':''} onClick={()=>setActiveLayer(l.id)} title="Активный слой">{l.name}</button><button title="Видимость" aria-label={`Видимость ${l.name}`} onClick={()=>updateLayer(l.id,{hidden:!l.hidden})}>{l.hidden?'◌':'●'}</button><button title="Блокировка" aria-label={`Блокировка ${l.name}`} onClick={()=>updateLayer(l.id,{locked:!l.locked})}>{l.locked?'🔒':'🔓'}</button><button title="Учёт в ведомости" aria-label={`Учёт ${l.name}`} onClick={()=>updateLayer(l.id,{exclude:!l.exclude})}>{l.exclude?'−':'✓'}</button></div>)}<div className="layer-controls"><button onClick={()=>{const name=window.prompt('Название слоя');if(name?.trim()){const id=uid();commit({...project,layers:[...project.layers,{...defaultLayer,id,name:name.trim()}]});setActiveLayer(id);}}}>+ Слой</button><button onClick={()=>{const name=window.prompt('Название подслоя');if(name?.trim()){const id=uid();commit({...project,layers:[...project.layers,{...defaultLayer,id,name:name.trim(),parentId:layerId}]});setActiveLayer(id);}}}>+ Подслой</button></div></details><button className="help-link" onClick={() => setHelp(true)}><CircleHelp size={17}/> Справка и клавиши <ArrowRight size={14}/></button>
+        </aside>
+
+        <section className="drawing-area" aria-label="Редактор схемы">
+          <div className="canvas-toolbar"><div className="toolbar-group">
+            {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
+          </div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
+          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам или направляющим"><Magnet size={15}/><span>Привязка</span></button>}</div>
+          <div className="canvas-wrap">
+            <Board project={project} devices={devices} selection={selection} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onCancelMove={() => setGhost(null)} onView={setView} onAdd={addDevice} />
+            <div className="zoom"><IconButton title="Уменьшить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom / 1.2, 0.55, maxZoom) })}><Minus size={16}/></IconButton><span>{Math.round(view.zoom * 100)}%</span><IconButton title="Увеличить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom * 1.2, 0.55, maxZoom) })}><Plus size={16}/></IconButton><i/><IconButton title="Показать весь щит" onClick={() => setView(initialView)}><Crosshair size={16}/></IconButton></div>
+          </div>
+          <div className="statusbar"><span>{status}</span><span>{project.devices.length} мод. <b>·</b> {project.wires.length} пров. <b>·</b> {millimeters(length)} мм</span></div>
+        </section>
+
+        <aside className="inspector">
+          <div className="pane-heading"><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedDevice ? 'Модуль' : selectedWire ? 'Соединение' : 'Проект'}</p></div></div>
+          {selectedDevice && model ? <div className="inspector-content" key={selectedDevice.id}>
+            <div className="object-title"><h3>{model.name}</h3><span>{model.code}</span>{!isCatalogModel(selectedDevice.model)&&<small>Архивная фигура из старого файла; в новом каталоге недоступна.</small>}{model.brand&&<small>{model.brand} {model.series}</small>}{model.parameters&&<p>{model.parameters}</p>}</div>{model.customId&&<button className="button secondary" onClick={()=>setFigureDraft(project.customFigures.find(f=>f.id===model.customId)!)}>Редактировать фигуру</button>}
+            <label className="field">Слой<select aria-label="Слой модуля" value={selectedDevice.layerId??'base'} disabled={layerFlag(project,selectedDevice.layerId,'locked')} onChange={e=>updateDevice({...selectedDevice,layerId:e.target.value})}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><label className="field">Обозначение<input key={selectedDevice.label} aria-label="Обозначение" defaultValue={selectedDevice.label} maxLength={40} onBlur={event => { if (event.target.value.trim() !== selectedDevice.label) updateDevice({ ...selectedDevice, label: event.target.value.trim() }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}/></label>
+            <label className="field">Описание<textarea key={selectedDevice.notes} aria-label="Описание" defaultValue={selectedDevice.notes} maxLength={250} placeholder="Например, освещение" onBlur={event => { if (event.target.value !== selectedDevice.notes) updateDevice({ ...selectedDevice, notes: event.target.value }); }}/></label>
+            <dl className="metrics"><div><dt>Размер</dt><dd>{millimeters(model.width)} × {millimeters(model.height)} мм</dd></div><div><dt>X</dt><dd>{millimeters((ghost ?? selectedDevice).x)} мм</dd></div><div><dt>Y</dt><dd>{millimeters((ghost ?? selectedDevice).y)} мм</dd></div><div><dt>Контакты</dt><dd>{model.contacts.length}</dd></div></dl>
+            <button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить модуль</button>
+          </div> : selectedWire || mode === 'wire' ? <div className="inspector-content">
+            <div className="object-title"><h3>{selectedWire ? `Провод ${project.wires.indexOf(selectedWire) + 1}` : 'Новый провод'}</h3><span>{selectedWire ? `${millimeters(routeLength(wireRoute(devices, selectedWire)))} мм по трассе` : 'Соединение контактов'}</span></div>
+            {selectedWire && <dl className="metrics"><div><dt>Откуда</dt><dd>{endpointName(devices, selectedWire.from)}</dd></div><div><dt>Куда</dt><dd>{endpointName(devices, selectedWire.to)}</dd></div></dl>}
+            <label className="field">{selectedWire?'Слой провода':'Активный слой'}<select aria-label="Слой провода" value={selectedWire?.layerId??layerId} onChange={e=>selectedWire?updateWire({...selectedWire,layerId:e.target.value}):setActiveLayer(e.target.value)}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><label className="field">Цвет<select aria-label="Цвет провода" value={selectedWire?.color ?? wireColor} onChange={event => selectedWire ? updateWire({ ...selectedWire, color: event.target.value }) : setWireColor(event.target.value)}>{wireColors.map(color => <option key={color.value} value={color.value}>{color.label}</option>)}</select></label>
+            <label className="field">Сечение, мм²<select aria-label="Сечение провода" value={selectedWire?.section ?? wireSection} onChange={event => selectedWire ? updateWire({ ...selectedWire, section: Number(event.target.value) }) : setWireSection(Number(event.target.value))}>{sections.map(section => <option key={section} value={section}>{millimeters(section)}</option>)}</select></label>
+            {selectedWire && <button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить провод</button>}
+          </div> : <div className="inspector-content">
+            <div className="object-title"><h3>Монтажное поле</h3><span>{project.layout==='panel'?'Параметрический щит':enclosure.free?'Свободный холст':enclosure.rails.length?'DIN-рейки':'Свободная компоновка'}</span></div>
+            <dl className="metrics"><div><dt>Ширина</dt><dd>{millimeters(enclosure.width)} мм</dd></div><div><dt>Высота</dt><dd>{millimeters(enclosure.height)} мм</dd></div><div><dt>Модули</dt><dd>{project.devices.length}</dd></div><div><dt>Провода</dt><dd>{project.wires.length}</dd></div></dl>
+            <details className="v02-guides" open><summary>Направляющие (мм)</summary><div className="guide-controls"><select aria-label="Ось направляющей" value={guideAxis} onChange={e=>setGuideAxis(e.target.value as 'x'|'y')}><option value="x">Вертикальная X</option><option value="y">Горизонтальная Y</option></select><input type="number" aria-label="Координата направляющей" value={guidePosition} onChange={e=>setGuidePosition(Number(e.target.value))}/><button onClick={()=>{if(Number.isFinite(guidePosition)&&Math.abs(guidePosition)<=100000)commit({...project,guides:[...project.guides,{id:uid(),axis:guideAxis,position:guidePosition}]});}}>Добавить</button></div>{project.guides.map(g=><div key={g.id} className="layer-row"><span>{g.axis.toUpperCase()} = {g.position}</span><button aria-label="Удалить направляющую" onClick={()=>commit({...project,guides:project.guides.filter(x=>x.id!==g.id)})}>×</button></div>)}</details><div className="callout"><MousePointer2 size={17}/><p>Выбери модуль или провод на схеме, чтобы изменить его свойства.</p></div>
+          </div>}
+        </aside>
+      </main> : <main className="worksheet">
+        <div className="worksheet-header"><div><h1>Ведомость проекта</h1><p>{project.title}</p></div><button className="button primary" onClick={exportCsv}><ArrowDownToLine size={17}/> Скачать CSV</button></div>
+        <section className="table-card"><h2>Оборудование</h2><div className="table-scroll"><table><thead><tr><th>Наименование</th><th>Модель</th><th>Количество, шт.</th></tr></thead><tbody>{equipment.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.code}</td><td>{item.count}</td></tr>)}</tbody></table>{!equipment.length && <p>Оборудование ещё не добавлено.</p>}</div></section>
+        <section className="table-card"><h2>Провода <span>{millimeters(exportLength)} мм всего</span></h2><div className="table-scroll"><table><thead><tr><th>№</th><th>Откуда</th><th>Куда</th><th>Сечение, мм²</th><th>Цвет</th><th>Длина, мм</th></tr></thead><tbody>{exportWires.map((wire, i) => <tr key={wire.id}><td>{i + 1}</td><td>{endpointName(project.devices, wire.from)}</td><td>{endpointName(project.devices, wire.to)}</td><td>{wire.section.toLocaleString('ru')}</td><td><span className="swatch" style={{ backgroundColor: wire.color }}/>{wireColors.find(color => color.value === wire.color)?.label}</td><td>{millimeters(routeLength(wireRoute(project.devices, wire)))}</td></tr>)}</tbody></table>{!exportWires.length && <p>Провода ещё не добавлены.</p>}</div></section>
+      </main>}
+      {notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}
+      {error && <div className="toast toast-error" role="alert"><span>{error}</span><IconButton title="Закрыть сообщение" onClick={() => setError('')}><X size={16}/></IconButton></div>}
+      {figureDraft&&<FigureEditor initial={figureDraft} onSave={saveFigure} onClose={()=>setFigureDraft(null)}/>}
+      {panelDialog&&<div className="overlay"><section role="dialog" aria-label="Генератор щита" className="help-dialog"><div className="dialog-title"><h2>Генератор щита</h2><IconButton title="Закрыть генератор" onClick={()=>setPanelDialog(false)}><X size={19}/></IconButton></div><div className="panel-config">{([['modulesPerRail','Модулей на рейку'],['totalModules','Всего модулей'],['rows','Рядов на раму'],['moduleWidth','Ширина модуля, мм'],['rowSpacing','Шаг рядов, мм'],['frameGap','Зазор рам, мм']] as [keyof PanelConfig,string][]).map(([key,label])=><label className="field" key={key}>{label}<input type="number" min="1" value={panelConfig[key]} onChange={e=>setPanelConfig({...panelConfig,[key]:Number(e.target.value)})}/></label>)}</div><button className="button primary" onClick={createPanel}>Создать щит</button></section></div>}
+      {help && <div className="overlay" onClick={() => setHelp(false)}><section role="dialog" aria-modal="true" aria-label="Справка" className="help-dialog" onClick={event => event.stopPropagation()}><div className="dialog-title"><h2>Как работать со схемой</h2><IconButton title="Закрыть справку" onClick={() => setHelp(false)}><X size={19}/></IconButton></div><ul><li>Клик по карточке добавляет модуль на свободное место. Можно перетащить карточку сразу на нужную рейку.</li><li>В режиме <kbd>V</kbd> перетаскивай модули. <kbd>Alt</kbd> временно отключает привязку.</li><li>В режиме <kbd>W</kbd> кликни по началу и концу провода.</li><li>Колесо меняет масштаб, средняя кнопка или <kbd>H</kbd> смещает поле.</li><li><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменяет правку, <kbd>Ctrl</kbd> + <kbd>S</kbd> скачивает JSON.</li></ul></section></div>}
+    </div>
+    <div className="print-layout"><h1>{project.title}</h1><svg viewBox={printBox} aria-label="Лист компоновки"><BoardArt devices={project.devices} project={project} print /></svg><p>{project.devices.length} мод. · {project.wires.length} пров. · Монтажное поле {enclosure.width} × {enclosure.height} мм</p></div>
+  </>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

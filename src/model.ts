@@ -1,0 +1,268 @@
+import equipmentLibrary from './equipment-library.json';
+
+export type Point = { x: number; y: number };
+export type Side = 'top' | 'bottom';
+export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
+export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string };
+export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
+export type Guide = { id: string; axis: 'x' | 'y'; position: number };
+export type PanelConfig = { modulesPerRail: number; totalModules: number; rows: number; moduleWidth: number; rowSpacing: number; frameGap: number };
+export const defaultPanel: PanelConfig = { modulesPerRail: 12, totalModules: 72, rows: 3, moduleWidth: 18, rowSpacing: 125, frameGap: 50 };
+export const defaultLayer: Layer = { id: 'base', name: 'Основной', hidden: false, locked: false, exclude: false };
+export const FREE_LIMIT = 100000;
+export type PanelPart = { kind: 'case'|'frame'|'rail'|'cover'|'door'; x: number; y: number; width: number; height: number };
+export function generatePanel(c: PanelConfig): { width:number; height:number; rails:number[]; parts:PanelPart[] } {
+  if (![c.modulesPerRail,c.totalModules,c.rows].every(n=>Number.isInteger(n)&&n>0) || c.modulesPerRail>100 || c.totalModules>1000 || c.rows>20 || ![c.moduleWidth,c.rowSpacing,c.frameGap].every(Number.isFinite) || c.moduleWidth<1 || c.moduleWidth>100 || c.rowSpacing<20 || c.rowSpacing>1000 || c.frameGap<0 || c.frameGap>1000 || c.totalModules%c.modulesPerRail!==0 || (c.totalModules/c.modulesPerRail)%c.rows!==0) throw new Error('Проверьте параметры щита: число модулей должно делиться на вместимость полного ряда и число рядов.');
+  const n=c.totalModules/c.modulesPerRail/c.rows, railWidth=c.modulesPerRail*c.moduleWidth, frameWidth=railWidth+40, height=100+(c.rows-1)*c.rowSpacing+80, width=40+n*frameWidth+(n-1)*c.frameGap;
+  const parts:PanelPart[]=[{kind:'case',x:0,y:0,width,height}]; const rails:number[]=[];
+  for(let f=0;f<n;f++){const x=20+f*(frameWidth+c.frameGap);parts.push({kind:'frame',x,y:20,width:frameWidth,height:height-40});for(let r=0;r<c.rows;r++){const y=70+r*c.rowSpacing;parts.push({kind:'rail',x:x+20,y:y-9,width:railWidth,height:18});if(f===0)rails.push(y);}}
+  parts.push({kind:'cover',x:10,y:10,width:width-20,height:height-20},{kind:'door',x:4,y:4,width:width-8,height:height-8});return {width,height,rails,parts};
+}
+export function layerFlag(project:Project,id:string|undefined,flag:'hidden'|'locked'|'exclude'):boolean { let layer=project.layers?.find(l=>l.id===(id??'base'));const seen=new Set<string>();while(layer&&!seen.has(layer.id)){if(layer[flag])return true;seen.add(layer.id);layer=project.layers?.find(l=>l.id===layer!.parentId);}return false; }
+export function visibleDevice(project:Project,device:Device){return !layerFlag(project,device.layerId,'hidden');}
+export function visibleWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'hidden')&&[wire.from.device,wire.to.device].every(id=>{const d=project.devices.find(item=>item.id===id);return !!d&&visibleDevice(project,d);});}
+export function includedWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'exclude');}
+export type Wire = { id: string; from: Endpoint; to: Endpoint; color: string; section: number; layerId?: string };
+export type Project = { format: 'panel-workbench'; version: 3; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig };
+
+export const enclosure = { width: 352, height: 236, rails: [76, 158], left: 30, pitch: 18 };
+const expandedEnclosure = { width: equipmentLibrary.page.width, height: equipmentLibrary.page.height, rails: [], left: 4, pitch: 18 };
+export function projectEnclosure(project: Project):Enclosure { if(project.layout==='free')return {width:1000,height:700,rails:[],left:0,pitch:18,free:true};if(project.layout==='panel'&&project.panel){const p=generatePanel(project.panel);return {width:p.width,height:p.height,rails:p.rails,left:40,pitch:project.panel.moduleWidth,panelParts:p.parts};} return project.layout === 'expanded' ? expandedEnclosure : enclosure; }
+type Enclosure = typeof enclosure & {free?:boolean;panelParts?:PanelPart[]};
+export const wireColors = [
+  { value: '#6651df', label: 'Фиолетовый' }, { value: '#2568cc', label: 'Синий' },
+  { value: '#c15324', label: 'Коричневый' }, { value: '#287644', label: 'Зелёный' },
+  { value: '#344055', label: 'Серый' },
+];
+export const sections = [0.75, 1, 1.5, 2.5, 4, 6, 10, 16];
+
+const basicModels = [
+  { id: 'mcb1', name: 'Автомат 1P', category: 'Защита', code: 'АВ-1P', width: 18, poles: 1, cap: 'C16', bar: '#4d60ba', prefix: 'QF' },
+  { id: 'mcb3', name: 'Автомат 3P (условный)', category: 'Защита', code: 'АВ-3P', width: 54, poles: 3, cap: 'C16', bar: '#4d60ba', prefix: 'QF' },
+  { id: 'rcd4', name: 'УЗО 4P (условное)', category: 'Защита', code: 'УЗО-4P', width: 72, poles: 4, cap: '40 A', bar: '#21806e', prefix: 'QD' },
+  { id: 'mcb2', name: 'Автомат 2P', category: 'Защита', code: 'АВ-2P', width: 36, poles: 2, cap: 'C25', bar: '#4d60ba', prefix: 'QF' },
+  { id: 'rcd2', name: 'УЗО 2P', category: 'Защита', code: 'УЗО-2P', width: 36, poles: 2, cap: '30 mA', bar: '#21806e', prefix: 'QD' },
+  { id: 'terminal', name: 'Клемма', category: 'Коммутация', code: 'КЛ-1', width: 9, poles: 1, cap: 'X', bar: '#bb8841', prefix: 'X' },
+  { id: 'switch2', name: 'Рубильник 2P', category: 'Коммутация', code: 'ВН-2P', width: 36, poles: 2, cap: '40 A', bar: '#895da2', prefix: 'QS' },
+] as const;
+export type Contact = Point & { side: Side; name: string; id?:string; role?:'input'|'output'|'bidirectional'; maxSection?:number };
+export type SnapPoint = Point & {id:string; name:string; compatibility:string};
+export type SnapLine = {id:string; name:string; axis:'x'|'y'; position:number; from:number; to:number; compatibility:string};
+export type FigureVariant = {id:string; name:string; code:string; parameters:string; svg?:string};
+export type CustomFigure = {id:string;name:string;brand:string;series:string;category:string;code:string;prefix:string;width:number;height:number;svg:string;source:string;license:string;contacts:Contact[];snapPoints:SnapPoint[];snapLines:SnapLine[];variants:FigureVariant[]};
+export const contactId=(model:Model,side:Side,pole:number)=>contactsOn(model,side)[pole]?.id??`${side}:${pole}`;
+export type Model = {
+  id: string; name: string; category: string; code: string; width: number; height: number; prefix: string;
+  contacts: Contact[]; graphic?: boolean; basic?: { poles: number; cap: string; bar: string };
+  customId?:string; brand?:string; series?:string; variantName?:string; parameters?:string; source?:string; snapPoints?:SnapPoint[]; snapLines?:SnapLine[];
+  artwork?: Point & { image: string; width: number; height: number };
+};
+const mapImported=(item:typeof equipmentLibrary.models[number]):Model=>({
+  ...item, contacts: item.contacts.map(contact => ({ ...contact, id:`${contact.side}:${item.contacts.filter(c=>c.side===contact.side).indexOf(contact)}`, side: contact.side === 'top' ? 'top' : 'bottom' })),
+});
+const importedModels=equipmentLibrary.models.map(mapImported);
+const compatibilityModels:Model[]=equipmentLibrary.legacyModels.map(mapImported);
+export const catalog: Model[] = [
+  ...basicModels.map(({ poles, cap, bar, ...model }) => ({
+    ...model, height: 60, basic: { poles, cap, bar },
+    contacts: (['top', 'bottom'] as const).flatMap(side => Array.from({ length: poles }, (_, pole) => ({
+      side, id:`${side}:${pole}`, x: (pole + 0.5) * model.width / poles, y: side === 'top' ? 0 : 60,
+      name: String(pole * 2 + (side === 'top' ? 1 : 2)),
+    }))),
+  })),
+  ...importedModels,
+];
+const catalogById = new Map([...catalog,...compatibilityModels].map(model => [model.id, model]));
+const baseCatalog= [...catalog];
+const allowedTags=new Set('svg g path rect circle ellipse line polyline polygon text tspan defs linearGradient radialGradient stop clipPath mask title desc'.split(' '));
+const allowedAttrs=new Set('xmlns viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-miterlimit stroke-dashoffset fill-opacity fill-rule stroke-opacity opacity transform id font-family font-size font-weight text-anchor dominant-baseline dx dy offset stop-color stop-opacity gradientUnits gradientTransform clip-path clip-rule mask maskUnits preserveAspectRatio'.split(' '));
+export function validateSvg(raw:unknown):string {
+ if(typeof raw!=='string'||raw.length>250000)throw new Error('SVG отсутствует или превышает 250 КБ.');
+ const svg=raw.trim().replace(/^<\?xml[^?]*\?>\s*/i,'').replace(/<!--[\s\S]*?-->/g,'');
+ if(!/^<svg(?:\s|>)/.test(svg)||!/<\/svg>\s*$/.test(svg)||/<!|<\?|javascript:|data:|https?:\/\/(?!www\.w3\.org\/2000\/svg)|\bon\w+\s*=|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/i.test(svg))throw new Error('SVG содержит неподдерживаемое или активное содержимое.');
+ const stack:string[]=[];let count=0;let last=0;let roots=0;for(const m of svg.matchAll(/<([^<>]+)>/g)){if(svg.slice(last,m.index).includes('<')||svg.slice(last,m.index).includes('>'))throw new Error('Некорректный SVG.');last=m.index!+m[0].length;const token=m[1];const match=/^(\/?)([a-zA-Z]+)([\s\S]*)$/.exec(token);if(!match||!allowedTags.has(match[2])||++count>12000)throw new Error('Неподдерживаемый тег SVG.');const [,close,tag,tail]=match;if(close){if(tail.trim()||stack.pop()!==tag)throw new Error('Некорректная вложенность SVG.');continue;}if(!stack.length&&++roots>1)throw new Error('SVG должен иметь один корневой элемент.');const self=tail.trimEnd().endsWith('/');let attrs=self?tail.trimEnd().slice(0,-1):tail;while(attrs.trim()){const a=/^\s+([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attrs);if(!a||!allowedAttrs.has(a[1]))throw new Error('Неподдерживаемый атрибут SVG.');const v=a[2]??a[3];if(/url\s*\(/i.test(v)&&!/^url\(#[\w.-]+\)$/.test(v.trim()))throw new Error('SVG с внешними ресурсами запрещён.');attrs=attrs.slice(a[0].length);}if(!self)stack.push(tag);}
+ if(stack.length||last!==svg.length)throw new Error('Некорректный SVG.'); return svg;
+}
+const safeText=(v:unknown,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
+const safeId=(v:unknown)=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
+const inRange=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+export function validateFigure(v:unknown):CustomFigure {
+ if(!isRecord(v)||!safeId(v.id)||!safeText(v.name)||!inRange(v.width,1,10000)||!inRange(v.height,1,10000))throw new Error('Нужны название, идентификатор и положительные размеры фигуры.');const width=v.width,height=v.height;const svg=validateSvg(v.svg);
+ if(!Array.isArray(v.contacts)||!Array.isArray(v.snapPoints)||!Array.isArray(v.snapLines)||!Array.isArray(v.variants)||v.contacts.length>200||v.snapPoints.length>200||v.snapLines.length>200||v.variants.length>100)throw new Error('Некорректные списки фигуры.');
+ const unique=(items:{id?:string}[])=>{if(new Set(items.map(i=>i.id)).size!==items.length)throw new Error('Повторяющийся идентификатор.');return items;};
+ const contacts=v.contacts.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!inRange(c.x,0,width)||!inRange(c.y,0,height)||(c.side!=='top'&&c.side!=='bottom')||(c.role!==undefined&&!['input','output','bidirectional'].includes(String(c.role)))||(c.maxSection!==undefined&&!inRange(c.maxSection,.01,1000)))throw new Error('Некорректный контакт: проверьте координаты и параметры.');return {id:String(c.id),name:safeText(c.name),x:c.x,y:c.y,side:c.side as Side,...(c.role?{role:c.role as Contact['role']}:{ }),...(typeof c.maxSection==='number'?{maxSection:c.maxSection}:{})};});unique(contacts);
+ const snapPoints=v.snapPoints.map(c=>{if(!isRecord(c)||!safeId(c.id)||!inRange(c.x,0,width)||!inRange(c.y,0,height))throw new Error('Некорректная точка привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),x:c.x,y:c.y};});unique(snapPoints);
+ const snapLines=v.snapLines.map(c=>{if(!isRecord(c)||!safeId(c.id)||(c.axis!=='x'&&c.axis!=='y')||!inRange(c.position,0,c.axis==='x'?width:height)||!inRange(c.from,0,c.axis==='x'?height:width)||!inRange(c.to,c.from,c.axis==='x'?height:width))throw new Error('Некорректная линия привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),axis:c.axis as 'x'|'y',position:c.position,from:c.from,to:c.to};});unique(snapLines);
+ const variants=v.variants.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!safeText(c.code))throw new Error('Вариант требует названия и артикула.');return {id:String(c.id),name:safeText(c.name),code:safeText(c.code),parameters:safeText(c.parameters,300),...(c.svg?{svg:validateSvg(c.svg)}:{})};});unique(variants);if(new Set(variants.map(v=>v.code.toLowerCase())).size!==variants.length)throw new Error('Повтор артикула варианта.');
+ return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants};
+}
+export function figureModelIds(f:CustomFigure){return [f.id,...f.variants.map(v=>`${f.id}--${v.id}`)];}
+export function setCustomFigures(figures:CustomFigure[]) {catalog.splice(0,catalog.length,...baseCatalog);catalogById.clear();for(const m of [...baseCatalog,...compatibilityModels])catalogById.set(m.id,m);for(const f of figures){const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,customId:f.id,name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});for(const item of [make(),...f.variants.map(make)]){if(catalogById.has(item.id))throw new Error('Конфликт ID фигуры.');catalog.push(item);catalogById.set(item.id,item);}}}
+export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>500)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>[...baseCatalog,...compatibilityModels].some(b=>b.id===id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
+export function importFigureLibrary(text:string):CustomFigure[]{const raw:unknown=JSON.parse(text);if(!isRecord(raw)||raw.format!=='panel-workbench-figures'||raw.version!==1)throw new Error('Неизвестный формат библиотеки.');return validateLibrary(raw.figures);}
+export function exportFigureLibrary(figures:CustomFigure[]){return JSON.stringify({format:'panel-workbench-figures',version:1,figures},null,2);}
+const neutralModelId=(id:string)=>id.replace(/^glaydino-/, 'visio-');
+export function getModel(id: string) { return catalogById.get(neutralModelId(id)); }
+export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
+export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
+export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
+export function uid() { return globalThis.crypto?.randomUUID?.()??`id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
+export function blankProject(title = 'Новый щит', layout?: Project['layout']): Project {
+  return { format: 'panel-workbench', version: 3, title, customFigures:[], devices: [], wires: [], layers:[{...defaultLayer}],guides:[], ...(layout && { layout }) };
+}
+export function exampleProject(): Project {
+  return {
+    ...blankProject('Квартирный щит'),
+    devices: [
+      { id: 'demo-1', model: 'mcb2', label: 'QF1', notes: 'Ввод', x: 102, y: 46 },
+      { id: 'demo-2', model: 'mcb1', label: 'QF2', notes: 'Освещение', x: 210, y: 128 },
+    ],
+    wires: [{ id: 'demo-wire', from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
+  };
+}
+export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure): Point | undefined {
+  if(board.free)return {x:clamp(Math.round(point.x*10)/10,-FREE_LIMIT,FREE_LIMIT-model.width),y:clamp(Math.round(point.y*10)/10,-FREE_LIMIT,FREE_LIMIT-model.height)};
+  const maxX = board.width - model.width;
+  const maxY = board.height - model.height;
+  if (maxX < 0 || maxY < 0) return;
+  const step = board.pitch / 2;
+  if(snap&&!model.graphic&&board.panelParts){const rails=board.panelParts.filter(p=>p.kind==='rail'&&p.width>=model.width);if(!rails.length)return;const rail=rails.sort((a,b)=>Math.hypot(point.x+model.width/2-(a.x+a.width/2),point.y+model.height/2-(a.y+9))-Math.hypot(point.x+model.width/2-(b.x+b.width/2),point.y+model.height/2-(b.y+9)))[0];return {x:clamp(rail.x+Math.round((point.x-rail.x)/step)*step,rail.x,rail.x+rail.width-model.width),y:rail.y+9-model.height/2};}
+  const rail = snap && !model.graphic && maxX >= board.left * 2 ? board.rails
+    .filter(y => y >= model.height / 2 && y <= board.height - model.height / 2)
+    .sort((a, b) => Math.abs(a - point.y - model.height / 2) - Math.abs(b - point.y - model.height / 2))[0] : undefined;
+  if (rail !== undefined) {
+    const x = board.left + Math.round((point.x - board.left) / step) * step;
+    return { x: clamp(x, board.left, board.left + Math.floor((maxX - board.left * 2) / step) * step), y: rail - model.height / 2 };
+  }
+  const marginX = Math.min(3, maxX / 2);
+  const marginY = Math.min(4, maxY / 2);
+  return {
+    x: clamp(Math.round(point.x * 10) / 10, marginX, maxX - marginX),
+    y: clamp(Math.round(point.y * 10) / 10, marginY, maxY - marginY),
+  };
+}
+export function guideSnap(point:Point, guides:Guide[],distance=5):Point { const p={...point};for(const axis of ['x','y'] as const){const g=guides.filter(g=>g.axis===axis).sort((a,b)=>Math.abs(a.position-p[axis])-Math.abs(b.position-p[axis]))[0];if(g&&Math.abs(g.position-p[axis])<=distance)p[axis]=g.position;}return p;}
+export function mechanicalSnap(point:Point,model:Model,devices:Device[],except?:string,distance=5):Point {let best=distance;let result=point;const compatible=(a:string,b:string)=>!!a&&a===b;const consider=(x:number,y:number)=>{const d=Math.hypot(x-point.x,y-point.y);if(d<=best){best=d;result={x,y};}};for(const other of devices){if(other.id===except)continue;const om=getModel(other.model);if(!om)continue;for(const a of model.snapPoints??[]){for(const b of om.snapPoints??[])if(compatible(a.compatibility,b.compatibility))consider(other.x+b.x-a.x,other.y+b.y-a.y);for(const b of om.snapLines??[]){if(!compatible(a.compatibility,b.compatibility))continue;const q=b.axis==='x'?point.y+a.y-other.y:point.x+a.x-other.x;if(q<b.from||q>b.to)continue;if(b.axis==='x')consider(other.x+b.position-a.x,point.y);else consider(point.x,other.y+b.position-a.y);}}}return result;}
+export function deviceFits(position: Point, model: Model, devices: Device[], except?: string) {
+  if (model.graphic) return true;
+  return !devices.some(device => {
+    if (device.id === except) return false;
+    const placed = getModel(device.model)!;
+    return !placed.graphic && position.x < device.x + placed.width - 0.001 && device.x < position.x + model.width - 0.001 &&
+      position.y < device.y + placed.height - 0.001 && device.y < position.y + model.height - 0.001;
+  });
+}
+export function findSlot(model: Model, devices: Device[], board: Enclosure): Point | undefined {
+  if(board.free){for(let y=0;y<10000;y+=90)for(let x=0;x<10000;x+=18)if(deviceFits({x,y},model,devices))return {x,y};return;}
+  if(board.panelParts&&!model.graphic){for(const rail of board.panelParts.filter(p=>p.kind==='rail'))for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch/2){const point={x,y:rail.y+9-model.height/2};if(deviceFits(point,model,devices))return point;}return;}
+  const maxX = board.width - model.width;
+  const maxY = board.height - model.height;
+  if (maxX < 0 || maxY < 0) return;
+  if (model.graphic) return positionDevice({ x: Math.min(maxX / 2, 30), y: Math.min(maxY / 2, 30) }, model, false, board);
+  const step = board.pitch / 2;
+  const rails = board.rails.map(y => y - model.height / 2).filter(y => y >= 0 && y <= maxY);
+  if (rails.length && maxX >= board.left * 2) {
+    for (const y of rails) {
+      for (let x = board.left; x <= maxX - board.left; x += step) {
+        if (deviceFits({ x, y }, model, devices)) return { x, y };
+      }
+    }
+    return;
+  }
+  const left = Math.min(board.left, maxX / 2);
+  const top = Math.min(4, maxY / 2);
+  for (let y = top; y <= maxY - top; y += step) {
+    for (let x = left; x <= maxX - left; x += step) {
+      if (deviceFits({ x, y }, model, devices)) return { x, y };
+    }
+  }
+}
+function endpointContact(device: Device, endpoint: Endpoint) {
+  const model=getModel(device.model)!; return endpoint.contactId ? model.contacts.find(c=>c.id===endpoint.contactId)??contactsOn(model,endpoint.side)[endpoint.pole] : contactsOn(model,endpoint.side)[endpoint.pole];
+}
+export function contactPoint(devices: Device[], endpoint: Endpoint): Point {
+  const device = devices.find(item => item.id === endpoint.device)!;
+  const contact = endpointContact(device, endpoint);
+  return { x: device.x + contact.x, y: device.y + contact.y };
+}
+export function endpointName(devices: Device[], endpoint: Endpoint) {
+  const device = devices.find(item => item.id === endpoint.device)!;
+  return `${device.label || getModel(device.model)!.name}:${endpointContact(device, endpoint).name}`;
+}
+export function equalEndpoint(a: Endpoint, b: Endpoint) { return a.device === b.device && a.side === b.side && a.pole === b.pole; }
+export function wireRoute(devices: Device[], wire: Wire): Point[] {
+  const a = contactPoint(devices, wire.from);
+  const b = contactPoint(devices, wire.to);
+  const lead = (p: Point, side: Side) => p.y + (side === 'top' ? -7 : 7);
+  const ay = lead(a, wire.from.side);
+  const by = lead(b, wire.to.side);
+  if (wire.from.side === wire.to.side) {
+    const channel = wire.from.side === 'top' ? Math.min(ay, by) - 5 : Math.max(ay, by) + 5;
+    return [a, { x: a.x, y: channel }, { x: b.x, y: channel }, b];
+  }
+  const middle = (a.x + b.x) / 2;
+  return [a, { x: a.x, y: ay }, { x: middle, y: ay }, { x: middle, y: by }, { x: b.x, y: by }, b];
+}
+export function routeLength(points: Point[]) {
+  return points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
+}
+export function corners(points: Point[]) {
+  const distinct = points.filter((point, index) => !index || Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y) > 0.001);
+  return distinct.slice(1, -1).map((current, index) => {
+    const before = distinct[index];
+    const after = distinct[index + 2];
+    const lenA = Math.hypot(before.x - current.x, before.y - current.y);
+    const lenB = Math.hypot(after.x - current.x, after.y - current.y);
+    const radius = Math.min(4, lenA / 2, lenB / 2);
+    const approach = (point: Point, length: number) => ({ x: current.x + (point.x - current.x) * radius / length, y: current.y + (point.y - current.y) * radius / length });
+    return { before: approach(before, lenA), current, after: approach(after, lenB) };
+  });
+}
+export function pathData(points: Point[]) {
+  const a = points[0];
+  const b = points.at(-1)!;
+  return `M${a.x},${a.y}` + corners(points).map(c => ` L${c.before.x},${c.before.y} Q${c.current.x},${c.current.y} ${c.after.x},${c.after.y}`).join('') + ` L${b.x},${b.y}`;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const isCoordinate = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.model !== 'string' || typeof value.label !== 'string' || typeof value.notes !== 'string' || !isCoordinate(value.x) || !isCoordinate(value.y)) throw new Error('В файле есть некорректный модуль.');
+  const model = getModel(value.model);
+  if (!model || (board.free ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001)) throw new Error('Модуль неизвестен или находится за пределами щита.');
+  if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
+  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y };
+}
+function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
+  if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
+  const device = devices.get(value.device);
+  if (!device || (typeof value.contactId!=='string'&&(value.pole < 0 || !contactsOn(getModel(device.model)!, value.side)[value.pole]))) throw new Error('Провод ссылается на отсутствующий контакт.');
+  const model=getModel(device.model)!;if(typeof value.contactId==='string'){const contact=model.contacts.find(c=>c.id===value.contactId);if(!contact)throw new Error('Неизвестный идентификатор контакта.');return {device:value.device,side:contact.side,pole:contactsOn(model,contact.side).indexOf(contact),contactId:value.contactId};}const cid=contactId(model,value.side,value.pole);return { device: value.device, side: value.side, pole: value.pole,contactId:cid };
+}
+export function parseProject(text: string): Project {
+  const source: unknown = JSON.parse(text);
+  const previous= catalog.filter(m=>m.customId).map(m=>m);
+  try { return parseProjectData(source); } finally {catalog.splice(0,catalog.length,...baseCatalog,...previous);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);} 
+}
+function parseProjectData(source:unknown):Project {
+  if (!isRecord(source) || source.format !== 'panel-workbench' || (source.version !== 1 && source.version !== 2 && source.version !== 3) || typeof source.title !== 'string' || !Array.isArray(source.devices) || !Array.isArray(source.wires)) throw new Error('Этот файл не является проектом «Щитовой» поддерживаемой версии.');
+  if (source.devices.length > 2000 || source.wires.length > 10000) throw new Error('В файле слишком много элементов для этой версии.');
+  if (source.layout !== undefined && source.layout !== 'glaydino' && source.layout !== 'expanded' && source.layout !== 'free' && source.layout !== 'panel') throw new Error('Неизвестный размер монтажного поля.');
+  const project = blankProject(source.title.trim().toLowerCase()==='глядино'?'Монтажное поле':source.title.slice(0,100),source.layout==='glaydino'?'expanded':source.layout);
+  if(source.version===3){project.customFigures=validateLibrary(source.customFigures);setCustomFigures(project.customFigures);}else setCustomFigures([]);
+  if(source.version>=2){if(!Array.isArray(source.layers)||!Array.isArray(source.guides)||source.layers.length>500||source.guides.length>1000)throw new Error('Некорректные слои или направляющие.');const layers=source.layers.map(l=>{if(!isRecord(l)||typeof l.id!=='string'||typeof l.name!=='string'||typeof l.hidden!=='boolean'||typeof l.locked!=='boolean'||typeof l.exclude!=='boolean'||(l.parentId!==undefined&&typeof l.parentId!=='string'))throw new Error('Некорректный слой.');return {id:l.id,name:l.name.slice(0,100),hidden:l.hidden,locked:l.locked,exclude:l.exclude,...(typeof l.parentId==='string'?{parentId:l.parentId}:{})};});if(!layers.some(l=>l.id==='base')||new Set(layers.map(l=>l.id)).size!==layers.length)throw new Error('Некорректные идентификаторы слоёв.');for(const l of layers){let id=l.parentId;const seen=new Set([l.id]);while(id){if(seen.has(id))throw new Error('Цикл слоёв.');seen.add(id);const p=layers.find(item=>item.id===id);if(!p)throw new Error('Неизвестный родитель слоя.');id=p.parentId;}}project.layers=layers;project.guides=source.guides.map(g=>{if(!isRecord(g)||typeof g.id!=='string'||(g.axis!=='x'&&g.axis!=='y')||!isCoordinate(g.position)||Math.abs(g.position)>FREE_LIMIT)throw new Error('Некорректная направляющая.');return {id:g.id,axis:g.axis,position:g.position};});if(new Set(project.guides.map(g=>g.id)).size!==project.guides.length)throw new Error('Повтор направляющей.');if(source.layout==='panel'){if(!isRecord(source.panel))throw new Error('Нет параметров щита.');const c=source.panel as unknown as PanelConfig;generatePanel(c);project.panel=c;}}
+  const board = projectEnclosure(project);
+  const devices = source.devices.map(value => parseDevice(value, board, project.layers));
+  if(source.version>=2){for(const d of devices)if(!deviceFits(d,getModel(d.model)!,devices,d.id))throw new Error('Модули перекрываются.');}
+  const byId = new Map(devices.map(device => [device.id, device]));
+  if (byId.size !== devices.length) throw new Error('В файле повторяются идентификаторы модулей.');
+  const wires: Wire[] = source.wires.map(value => {
+    if (!isRecord(value) || typeof value.id !== 'string' || typeof value.color !== 'string' || !wireColors.some(color => color.value === value.color) || typeof value.section !== 'number' || !sections.includes(value.section)) throw new Error('В файле есть некорректный провод.');
+    const from = parseEndpoint(value.from, byId);
+    const to = parseEndpoint(value.to, byId);
+    if (equalEndpoint(from, to)) throw new Error('Оба конца провода подключены к одному контакту.');
+    if(value.layerId!==undefined&&!project.layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой провода.');return { id: value.id, from, to, color: value.color, section: value.section,layerId:typeof value.layerId==='string'?value.layerId:'base' }; 
+  });
+  if (new Set(wires.map(wire => wire.id)).size !== wires.length) throw new Error('В файле повторяются идентификаторы проводов.');
+  return { ...project, devices, wires };
+}
