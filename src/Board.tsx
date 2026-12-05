@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import type { Application, Graphics } from 'pixi.js';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, corners, endpointName, equalEndpoint, getModel, pathData, projectEnclosure, wireRoute } from './model';
-import type { Device, Endpoint, Model, Point, Project } from './model';
+import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, wireRoute } from './model';
+import type { Device, Endpoint, Model, Point, Project, Wire } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
 export type Selection = { kind: 'device' | 'wire'; id: string } | null;
@@ -33,59 +32,9 @@ export function DeviceDrawing({ model }: { model: Model }) {
   </>;
 }
 
-type WireDrawing = { id: string; selected: boolean; color: string; points: Point[] };
-function WireRenderer({ host, size, offset, scale, wires, onReady }: { host: RefObject<HTMLDivElement | null>; size: Point; offset: Point; scale: number; wires: WireDrawing[]; onReady: (ready: boolean) => void }) {
-  const [renderer, setRenderer] = useState<{ app: Application; graphics: Graphics }>();
-  useEffect(() => {
-    let active = true;
-    let app: Application | undefined;
-    let initialized = false;
-    async function start() {
-      try {
-        const { Application, Graphics } = await import('pixi.js');
-        if (!active || !host.current) return;
-        app = new Application();
-        await app.init({ width: 1, height: 1, backgroundAlpha: 0, autoStart: false, antialias: true, autoDensity: true, resolution: Math.min(devicePixelRatio || 1, 2), preference: 'webgl' });
-        initialized = true;
-        if (!active || !host.current) { app.destroy(true, { children: true }); return; }
-        const graphics = new Graphics();
-        app.stage.addChild(graphics);
-        app.canvas.setAttribute('aria-hidden', 'true');
-        host.current.replaceChildren(app.canvas);
-        setRenderer({ app, graphics });
-      } catch {
-        if (active) onReady(false);
-      }
-    }
-    void start();
-    return () => { active = false; if (initialized) app?.destroy(true, { children: true }); };
-  }, [host, onReady]);
-
-  useEffect(() => {
-    if (!renderer || !size.x || !size.y) return;
-    const { app, graphics } = renderer;
-    try {
-      app.renderer.resize(size.x, size.y);
-      graphics.clear();
-      graphics.position.set(offset.x, offset.y);
-      graphics.scale.set(scale);
-      for (const wire of wires) {
-        const first = wire.points[0];
-        const last = wire.points.at(-1)!;
-        const draw = (width: number, color: string) => {
-          graphics.moveTo(first.x, first.y);
-          for (const c of corners(wire.points)) graphics.lineTo(c.before.x, c.before.y).quadraticCurveTo(c.current.x, c.current.y, c.after.x, c.after.y);
-          graphics.lineTo(last.x, last.y).stroke({ width, color, cap: 'round', join: 'round' });
-        };
-        draw(wire.selected ? 6 : 4.5, wire.selected ? '#dbd3fe' : '#f6f7fb');
-        draw(wire.selected ? 2.8 : 2.3, wire.color);
-      }
-      app.render();
-      onReady(true);
-    } catch { onReady(false); }
-  }, [renderer, size.x, size.y, offset.x, offset.y, scale, wires, onReady]);
-  return null;
-}
+function pointAlong(points:Point[],distance:number):{point:Point;angle:number}{let remain=Math.max(0,distance);for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],len=Math.hypot(b.x-a.x,b.y-a.y);if(!len)continue;const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(remain<=len)return {point:{x:a.x+(b.x-a.x)*remain/len,y:a.y+(b.y-a.y)*remain/len},angle};remain-=len;}return {point:points.at(-1)!,angle:0};}
+function WireDecorations({wire,points,project,devices}:{wire:Wire;points:Point[];project:Project;devices:Device[]}){const s=wireStyle(wire);return <g pointerEvents="none">{(['start','end'] as const).map(end=>{const endpoint=end==='start'?wire.from:wire.to,p=contactPoint(devices,endpoint),dir=endpoint.side==='top'?-1:1,group=sharedFerrule(project.wires,wire,end),offset=terminalOffset(project.wires,wire,endpoint);const own=ferrulePresent(wire,end)&&(!group||group.owner===wire.id);const width=group?.width??Math.max(1.6,Math.min(5,Math.sqrt(ferruleSize(wire))*1.2));const label=wireLabel(devices,wire,project.wires,end),height=s.markWidth,len=Math.min(110,Math.max(height*1.5,label.length*height*.46+2));const route=end==='start'?points:[...points].reverse();const loc=pointAlong(route,(own?7:5)+(end==='start'?s.startOffset:s.endOffset)+len/2);const angle=loc.angle>90||loc.angle<-90?loc.angle+180:loc.angle;return <g key={end}>{own&&<g transform={`translate(${p.x+(group?0:offset)},${p.y+dir*(group?3.5:terminalWires(project.wires,endpoint).length>1?8:3.5)})`}><rect x={-width/2} y="-3.4" width={width} height="6.8" rx=".55" fill={s.ferruleColor} stroke="#46556a" strokeWidth=".3"/><title>{group?'Двойной':'Одинарный'} наконечник {ferruleSize(wire)} мм²</title></g>}{label&&<g transform={`translate(${loc.point.x},${loc.point.y}) rotate(${angle})`}><rect x={-len/2} y={-height/2} width={len} height={height} rx=".4" fill={s.markColor} stroke="#7b8490" strokeWidth=".22"/><text textAnchor="middle" dominantBaseline="central" fontSize={height*.62} fill="#202935">{label}</text></g>}</g>;})}</g>;}
+function WireStroke({wire,points,selected=false}:{wire:Wire;points:Point[];selected?:boolean}){const s=wireStyle(wire),width=s.lineWidth/3.78,path=pathData(points,s.rounding/3.78);return <><path d={path} fill="none" stroke={selected?'#b2a5f5':'#a2abba'} strokeWidth={width+(selected?1.8:.6)} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke={wire.color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"/>{wire.color==='#93ad23'&&<path d={path} fill="none" stroke="#e8ce2d" strokeWidth={width} strokeDasharray="4 4" strokeLinecap="butt"/>}</>;}
 
 type Props = {
   project: Project; devices: Device[]; selection: Selection; mode: Mode; start: Endpoint | null; view: View;
@@ -111,7 +60,7 @@ export function BoardArt({ devices, project, print = false }: { devices: Device[
     </g>)}</>)}
     {print && <>
       {figures.filter(({ model }) => model.graphic).map(printFigure)}
-      {project.wires.filter(w=>visibleWire(project,w)).map(wire => <path key={wire.id} d={pathData(wireRoute(devices, wire))} fill="none" stroke={wire.color} strokeWidth="2.3" />)}
+      {project.wires.filter(w=>visibleWire(project,w)).map(wire => {const points=wireRoute(devices,wire,project);return <g key={wire.id}><WireStroke wire={wire} points={points}/><WireDecorations wire={wire} points={points} project={project} devices={devices}/></g>;})}
       {figures.filter(({ model }) => !model.graphic).map(printFigure)}
     </>}
   </>;
@@ -126,11 +75,9 @@ export function Board({ project, devices, selection, mode, start, view, onSelect
   const enclosure = projectEnclosure(project);
   const surface = useRef<HTMLDivElement>(null);
   const scrollCapture = useRef<SVGSVGElement>(null);
-  const wireHost = useRef<HTMLDivElement>(null);
   const gesture = useRef<null | { device: Device; start: Point; moved: boolean } | { pan: View; start: Point }>(null);
   const [size, setSize] = useState<Point>({ x: 1, y: 1 });
   const [cursor, setCursor] = useState<Point | null>(null);
-  const [pixiReady, setPixiReady] = useState(false);
   const fit = enclosure.free ? 0.85 : Math.max(0.025, Math.min(2.35, (size.x - 60) / enclosure.width, (size.y - 70) / enclosure.height));
   const scale = fit * view.zoom;
   const origin=(factor:number)=>enclosure.free?{x:size.x/2,y:size.y/2}:{x:(size.x-enclosure.width*factor)/2,y:(size.y-enclosure.height*factor)/2};
@@ -200,7 +147,7 @@ export function Board({ project, devices, selection, mode, start, view, onSelect
     onAdd(model.id, { x: point.x - model.width / 2, y: point.y - model.height / 2 });
   }
 
-  const wires = project.wires.filter(w=>visibleWire(project,w)).map(wire => ({ id: wire.id, selected: selection?.kind === 'wire' && wire.id === selection.id, color: wire.color, points: wireRoute(devices, wire) }));
+  const wires=project.wires.filter(w=>visibleWire(project,w)).map(wire=>({wire,selected:selection?.kind==='wire'&&wire.id===selection.id,points:wireRoute(devices,wire,project)}));
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
   const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: getModel(device.model)! }));
   function drawDevice({ device, model }: (typeof figures)[number]) {
@@ -214,13 +161,14 @@ export function Board({ project, devices, selection, mode, start, view, onSelect
         const end = { device: device.id, side, pole, contactId:contactId(model,side,pole) };
         const { x, y } = contactPoint(devices, end);
         const isStart = !!start && equalEndpoint(start, end);
-        const connected = project.wires.some(wire => equalEndpoint(wire.from, end) || equalEndpoint(wire.to, end));
+        const count=terminalWires(project.wires,end).length;const connected=count>0;
         if (!connected && mode !== 'wire' && !selected) return null;
         const radius = model.artwork ? 1.65 : 2.4;
         return <g key={`${side}-${pole}`} transform={`translate(${x},${y})`} className={mode === 'wire' ? 'port-target' : ''} role={mode === 'wire' ? 'button' : undefined} aria-label={mode === 'wire' ? `Контакт ${endpointName(devices, end)}` : undefined} tabIndex={mode === 'wire' ? 0 : undefined} pointerEvents={mode === 'wire' ? 'bounding-box' : 'none'} onPointerDown={event => { if (mode === 'wire' && event.button === 0) event.stopPropagation(); }} onClick={() => mode === 'wire' && onContact(end)} onKeyDown={event => { if (mode === 'wire' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onContact(end); } }}>
           <title>{contact.name}</title>
           <circle r={model.artwork ? 3 : 5} fill="transparent" />
           <circle r={isStart ? radius + 1 : radius} fill={connected || isStart ? '#6651df' : '#fcfdff'} stroke={isStart ? '#bcb1ff' : '#6651df'} strokeWidth={isStart ? 1.4 : 0.85} />
+          {count>1&&<text x="-4" y={side==='top'?'-4':'6'} className="contact-label" textAnchor="end">×{count}</text>}
           {mode === 'wire' && (!model.artwork||model.customId) && <text y={side === 'top' ? -4.5 : 6.7} x="4" className="contact-label">{contact.name}</text>}
         </g>;
       }))}
@@ -238,16 +186,14 @@ export function Board({ project, devices, selection, mode, start, view, onSelect
         {project.guides.map(g=><line key={g.id} x1={g.axis==='x'?g.position:-100000} x2={g.axis==='x'?g.position:100000} y1={g.axis==='y'?g.position:-100000} y2={g.axis==='y'?g.position:100000} stroke="#089a9c" strokeWidth={1/scale} strokeDasharray={`${5/scale} ${4/scale}`} pointerEvents="none"/>)}
         <BoardArt devices={devices} project={project} />
         {figures.filter(({ model }) => model.graphic).map(drawDevice)}
-        {wires.map(wire => <g key={wire.id}>
-          <path d={pathData(wire.points)} fill="none" stroke={wire.selected ? '#dbd3fe' : '#f6f7fb'} strokeWidth={wire.selected ? 6 : 4.5} visibility={pixiReady ? 'hidden' : 'visible'} />
-          <path d={pathData(wire.points)} fill="none" stroke={wire.color} strokeWidth={wire.selected ? 2.8 : 2.3} visibility={pixiReady ? 'hidden' : 'visible'} />
-          <path data-wire={wire.id} d={pathData(wire.points)} fill="none" stroke="transparent" strokeWidth="9" className="wire-target" tabIndex={mode === 'select' ? 0 : -1} role="button" aria-label={`Выбрать провод ${project.wires.indexOf(project.wires.find(item => item.id === wire.id)!) + 1}`} onPointerDown={event => { if (mode === 'select' && event.button === 0) { event.stopPropagation(); onSelect({ kind: 'wire', id: wire.id }); } }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'wire', id: wire.id }); }} />
+        {wires.map(({wire,points,selected})=><g key={wire.id}>
+          <WireStroke wire={wire} points={points} selected={selected}/>
+          <path data-wire={wire.id} d={pathData(points,wireStyle(wire).rounding/3.78)} fill="none" stroke="transparent" strokeWidth={Math.max(9,wireStyle(wire).lineWidth/3.78+5)} className="wire-target" tabIndex={mode==='select'?0:-1} role="button" aria-label={`Выбрать провод ${wireIndex(project.wires,wire)}`} onPointerDown={event=>{if(mode==='select'&&event.button===0){event.stopPropagation();onSelect({kind:'wire',id:wire.id});}}} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect({kind:'wire',id:wire.id});}}}/>
+          <WireDecorations wire={wire} points={points} project={project} devices={devices}/>
         </g>)}
         {startPoint && cursor && <path d={`M${startPoint.x} ${startPoint.y} V${cursor.y} H${cursor.x}`} fill="none" stroke="#6651df" strokeWidth="1.4" strokeDasharray="3 2" pointerEvents="none" />}
         {figures.filter(({ model }) => !model.graphic).map(drawDevice)}
       </g>
     </svg>
-    <div ref={wireHost} className="wire-renderer" aria-hidden="true" />
-    <WireRenderer host={wireHost} size={size} offset={offset} scale={scale} wires={wires} onReady={setPixiReady} />
   </div>;
 }

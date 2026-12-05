@@ -4,19 +4,22 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, ArrowRight, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { blankProject, catalog, isCatalogModel, setCustomFigures, validateLibrary, figureModelIds, importFigureLibrary, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
-import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure } from './model';
+import { blankProject, catalog, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, validateLibrary, figureModelIds, importFigureLibrary, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
+import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft } from './model';
 import './styles.css';
+import { WireSettings } from './WireSettings';
 import { FigureEditor, newFigure } from './FigureEditor';
 
-const storageKey = 'panel-workbench-v3';
+const storageKey = 'panel-workbench-v4';
+const defaultsKey='din-studio-wire-defaults';
+function loadWireDefaults(project:Project):WireDraft{if(project.wireDefaults)return project.wireDefaults;try{const v=localStorage.getItem(defaultsKey);if(v)return validateWireDraft(JSON.parse(v));}catch{}return structuredClone(defaultWireDraft);}
 const millimeters = (number: number) => new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }).format(number);
 const tools: { mode: Mode; label: string; key: string; icon: typeof Hand }[] = [
   { mode: 'select', label: 'Выбор', key: 'V', icon: MousePointer2 }, { mode: 'wire', label: 'Провод', key: 'W', icon: Cable }, { mode: 'pan', label: 'Перемещение', key: 'H', icon: Hand },
 ];
 
 function loadInitial() {
-  try { const saved = localStorage.getItem(storageKey) ?? localStorage.getItem('panel-workbench-v2') ?? localStorage.getItem('panel-workbench-v1'); if (saved) return parseProject(saved); } catch { /* Start with the example if this browser cannot read its copy. */ }
+  try { const saved = localStorage.getItem(storageKey) ?? localStorage.getItem('panel-workbench-v3') ?? localStorage.getItem('panel-workbench-v2') ?? localStorage.getItem('panel-workbench-v1'); if (saved) return parseProject(saved); } catch { /* Start with the example if this browser cannot read its copy. */ }
   return exampleProject();
 }
 function download(filename: string, text: string, type: string) {
@@ -66,8 +69,12 @@ function App() {
   const [guidePosition,setGuidePosition]=useState(0);
   const layerId=project.layers.some(l=>l.id===activeLayer)?activeLayer:'base';
   const updateLayer=(id:string,patch:Partial<Layer>)=>commit({...project,layers:project.layers.map(l=>l.id===id?{...l,...patch}:l)});
-  const [wireColor, setWireColor] = useState(wireColors[0].value);
-  const [wireSection, setWireSection] = useState(1.5);
+  const [wireDraft,setWireDraft]=useState<WireDraft>(()=>loadWireDefaults(project));
+  const [wireStarts,setWireStarts]=useState<Endpoint[]>([]);const [wireEnds,setWireEnds]=useState<Endpoint[]>([]);
+  const drawingColors=wireDraft.style.kind==='power'?[wireDraft.color]:wireDraft.style.kind==='twisted'?(wireDraft.pairMode==='single'?[wireDraft.pairColor]:['#f8f8f8',wireDraft.pairColor]):wireDraft.conductors;
+  const clearDrawing=()=>{setStart(null);setWireStarts([]);setWireEnds([]);};
+  function changeWireDefaults(d:WireDraft){setWireDraft(d);if(d.style.kind!==wireDraft.style.kind||d.pairMode!==wireDraft.pairMode||d.conductors.length!==wireDraft.conductors.length||d.interfaceName!==wireDraft.interfaceName)clearDrawing();try{localStorage.setItem(defaultsKey,JSON.stringify(d));}catch{}setProject(p=>({...p,wireDefaults:d}));}
+
   const fileInput = useRef<HTMLInputElement>(null);
   function saveFigure(f:CustomFigure){const existing=project.customFigures.find(x=>x.id===f.id);const used=existing&&project.devices.some(d=>figureModelIds(existing).includes(d.model));if(used){f={...f,id:uid(),name:f.name+' (новая редакция)'};}const figures=validateLibrary([...project.customFigures.filter(x=>x.id!==f.id),f]);commit({...project,customFigures:figures});setFigureDraft(null);setLibrary('Мои');setCategory('Все категории');setSearch('');setNotice(used?'Сохранена новая редакция, старые экземпляры не изменены.':'Фигура сохранена в каталоге проекта.');}
   async function importLibrary(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>10_000_000)throw new Error('Библиотека больше 10 МБ.');const incoming=importFigureLibrary(await file.text());const figures=[...project.customFigures];for(const f of incoming){const old=figures.find(x=>x.id===f.id);if(old&&JSON.stringify(old)!==JSON.stringify(f))throw new Error('Конфликт редакции фигуры '+f.name+'. Ничего не импортировано.');if(!old)figures.push(f);}commit({...project,customFigures:validateLibrary(figures)});setLibrary('Мои');setCategory('Все категории');setSearch('');setNotice('Библиотека импортирована.');}catch(e){setError(e instanceof Error?e.message:'Ошибка импорта');}}
@@ -75,9 +82,9 @@ function App() {
   const selectedDevice = selection?.kind === 'device' ? project.devices.find(device => device.id === selection.id) : undefined;
   const selectedWire = selection?.kind === 'wire' ? project.wires.find(wire => wire.id === selection.id) : undefined;
   const devices = ghost ? project.devices.map(device => device.id === ghost.id ? ghost : device) : project.devices;
-  const length = project.wires.reduce((sum, wire) => sum + routeLength(wireRoute(devices, wire)), 0);
+  const length = project.wires.reduce((sum, wire) => sum + routeLength(wireRoute(devices, wire, project)), 0);
   const enclosure = projectEnclosure(project);
-  const printPoints=project.layout==='free'?devices.flatMap(d=>{const m=getModel(d.model)!;return [{x:d.x-20,y:d.y-20},{x:d.x+m.width+20,y:d.y+m.height+20}];}).concat(project.wires.flatMap(w=>wireRoute(devices,w))):[];
+  const printPoints=project.layout==='free'?devices.flatMap(d=>{const m=getModel(d.model)!;return [{x:d.x-20,y:d.y-20},{x:d.x+m.width+20,y:d.y+m.height+20}];}).concat(project.wires.flatMap(w=>wireRoute(devices,w,project))):[];
   const printBox=printPoints.length?(()=>{const x=Math.min(...printPoints.map(p=>p.x))-10,y=Math.min(...printPoints.map(p=>p.y))-10;return `${x} ${y} ${Math.max(...printPoints.map(p=>p.x))-x+10} ${Math.max(...printPoints.map(p=>p.y))-y+10}`;})():`0 0 ${enclosure.width} ${enclosure.height}`;
 
   useEffect(() => {
@@ -96,7 +103,7 @@ function App() {
     setFuture([]);
     setProject(next);
   }
-  function changeTool(next: Mode) { setMode(next); setStart(null); setError(''); if (next === 'wire') setSelection(null); }
+  function changeTool(next: Mode) { setMode(next); clearDrawing(); setError(''); if (next === 'wire') setSelection(null); }
   function resetTemporary() { setSelection(null); setGhost(null); changeTool('select'); }
   function undo() {
     const prior = past.at(-1);
@@ -140,15 +147,19 @@ function App() {
   function contact(endpoint: Endpoint) {
     setError('');
     if(layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')){setError('Выберите доступный слой.');return;}
-    if (!start) { setStart(endpoint); return; }
-    if (equalEndpoint(start, endpoint)) { setError('Выбери другой контакт для второго конца.'); return; }
-    if (project.wires.some(wire => (equalEndpoint(wire.from, start) && equalEndpoint(wire.to, endpoint)) || (equalEndpoint(wire.to, start) && equalEndpoint(wire.from, endpoint)))) {
-      setError('Между этими контактами уже есть провод.'); return;
-    }
-    const wire = { id: uid(), layerId, from: start, to: endpoint, color: wireColor, section: wireSection };
-    commit({ ...project, wires: [...project.wires, wire] });
-    changeTool('select'); setSelection({ kind: 'wire', id: wire.id }); setNotice('Провод добавлен');
+    const count=drawingColors.length;
+    if(wireStarts.length<count){setWireStarts([...wireStarts,endpoint]);setStart(endpoint);return;}
+    const i=wireEnds.length,from=wireStarts[i];if(!from)return;
+    if(equalEndpoint(from,endpoint)){setError('Начало и конец жилы должны различаться.');return;}
+    const duplicate=(a:Endpoint,b:Endpoint)=>project.wires.some(w=>(equalEndpoint(w.from,a)&&equalEndpoint(w.to,b))||(equalEndpoint(w.from,b)&&equalEndpoint(w.to,a)));
+    if(duplicate(from,endpoint)||wireEnds.some((end,j)=>(equalEndpoint(wireStarts[j],from)&&equalEndpoint(end,endpoint))||(equalEndpoint(wireStarts[j],endpoint)&&equalEndpoint(end,from)))){setError('Между этими контактами уже есть провод.');return;}
+    const ends=[...wireEnds,endpoint];if(ends.length<count){setWireEnds(ends);setStart(wireStarts[ends.length]);return;}
+    const currentWires=normalizeWireIndices(project.wires);const groupId=count>1?uid():undefined;const added:Wire[]=[];let profileFallback=false;
+    for(let j=0;j<count;j++){const suggested=wireDraft.style.kind==='power'&&wireDraft.style.sectionMode==='profile'?profileSection(project.devices,wireStarts[j],ends[j],wireDraft.profileRules):undefined;if(wireDraft.style.sectionMode==='profile'&&suggested===undefined)profileFallback=true;const section=suggested??wireDraft.section;added.push({id:uid(),index:nextWireIndex([...currentWires,...added]),layerId,from:wireStarts[j],to:ends[j],color:drawingColors[j],section,style:{...wireDraft.style,ferruleColor:resolveFerruleColor(wireDraft,section)},...(groupId?{groupId,conductor:`${j+1}/${count}`}:{ }),...(wireDraft.style.kind==='interface'?{cableName:wireDraft.interfaceName}:{})});}
+    commit({...project,wireDefaults:wireDraft,wires:[...currentWires,...added]});changeTool('select');setSelection({kind:'wire',id:added[0].id});setNotice(profileFallback?'Соединение добавлено: нет правила профиля, использовано ручное сечение.':count===1?'Провод добавлен':`Кабель добавлен: ${count} жил.`);
   }
+  function patchSelectedWire(d:WireDraft){if(!selectedWire||layerFlag(project,selectedWire.layerId,'locked'))return;updateWire({...selectedWire,color:d.color,section:d.section,style:{...d.style,ferruleColor:resolveFerruleColor(d,d.section)}});}
+
   function removeSelection() {
     if (!selection) return;
     if(layerFlag(project,selectedDevice?.layerId??selectedWire?.layerId,'locked')){setError('Слой заблокирован.');return;}
@@ -168,7 +179,7 @@ function App() {
       if (file.size > 25_000_000) throw new Error('Файл превышает лимит 25 МБ.');
       const next = parseProject(await file.text());
       if (dirty.current && !window.confirm('Открыть другой проект? Скачай текущий JSON заранее, если хочешь сохранить отдельную копию.')) return;
-      setProject(next); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
+      setProject(next);setWireDraft(loadWireDefaults(next)); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
       setNotice(`Открыт проект «${next.title || 'Без названия'}»`);
     } catch (reason) { setError(reason instanceof SyntaxError ? 'Файл не содержит корректный JSON.' : reason instanceof Error ? reason.message : 'Не удалось прочитать файл.'); }
   }
@@ -177,12 +188,12 @@ function App() {
     if(kind==='panel'){setPanelDialog(true);return;}
     if (dirty.current && !window.confirm('Заменить текущий проект? Скачай его JSON заранее, если хочешь сохранить отдельную копию.')) return;
     const next = kind === 'example' ? exampleProject() : kind==='free'?blankProject('Свободный проект','free'):blankProject();
-    setProject({...next,customFigures:project.customFigures}); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
+    setProject({...next,customFigures:project.customFigures,wireDefaults:wireDraft}); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
   }
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       if(figureDraft)return;
-      if (event.key === 'Escape') { setStart(null); setSelection(null); setError(''); setHelp(false); setNewMenu(false); return; }
+      if (event.key === 'Escape') { clearDrawing(); setSelection(null); setError(''); setHelp(false); setNewMenu(false); return; }
       const target = event.target as HTMLElement;
       if (target.closest('input,textarea,select,[contenteditable=true]')) return;
       if (event.ctrlKey || event.metaKey) {
@@ -205,15 +216,15 @@ function App() {
   const found = filteredCatalog.filter(model => (category==='Все категории'||category===model.category)&&`${model.name} ${model.code} ${model.category} ${model.brand??''} ${model.series??''}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>a.category.localeCompare(b.category,'ru')||a.name.localeCompare(b.name,'ru')||a.code.localeCompare(b.code));
   const groups=Array.from(new Set(found.map(m=>m.category))).map(name=>({name,items:found.filter(m=>m.category===name)}));
   const model = selectedDevice && getModel(selectedDevice.model)!;
-  const status = mode === 'wire' ? (start ? `Начало ${endpointName(project.devices, start)}. Выбери второй контакт.` : 'Выбери первый контакт.') : mode === 'pan' ? 'Потяни поле, чтобы сместить вид.' : 'Потяни модуль, чтобы переместить его.';
+  const status = mode === 'wire' ? (wireStarts.length<drawingColors.length?`Начало жилы ${wireStarts.length+1} из ${drawingColors.length}`:`Конец жилы ${wireEnds.length+1} из ${drawingColors.length}`) : mode === 'pan' ? 'Потяни поле, чтобы сместить вид.' : 'Потяни модуль, чтобы переместить его.';
   const exportWires=project.wires.filter(w=>includedWire(project,w));
   const equipment = catalog.map(item => ({ ...item, count: project.devices.filter(device => device.model === item.id&&!layerFlag(project,device.layerId,'exclude')).length })).filter(item => item.count);
-  const exportLength=exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w)),0);
-  function createPanel(){try{generatePanel(panelConfig);if(dirty.current&&!window.confirm('Создать новый проект? Скачайте текущий JSON заранее.'))return;setProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,panel:{...panelConfig}});setPast([]);setFuture([]);setActiveLayer('base');resetTemporary();setView(initialView);setPanelDialog(false);dirty.current=false;}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
+  const exportLength=exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w,project)),0);
+  function createPanel(){try{generatePanel(panelConfig);if(dirty.current&&!window.confirm('Создать новый проект? Скачайте текущий JSON заранее.'))return;setProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,wireDefaults:wireDraft,panel:{...panelConfig}});setPast([]);setFuture([]);setActiveLayer('base');resetTemporary();setView(initialView);setPanelDialog(false);dirty.current=false;}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
   function exportCsv() {
     const rows = [
       ['Оборудование', 'Модель', 'Количество, шт.'], ...equipment.map(item => [item.name, item.code, item.count]), [],
-      ['Провод', 'Откуда', 'Куда', 'Сечение, мм²', 'Цвет', 'Длина, мм'], ...exportWires.map((wire, i) => [i + 1, endpointName(project.devices, wire.from), endpointName(project.devices, wire.to), wire.section, wireColors.find(color => color.value === wire.color)!.label, Math.round(routeLength(wireRoute(project.devices, wire)))]),
+      ['Провод', 'Тип', 'Жила', 'Откуда', 'Куда', 'Маркировка начала','Маркировка конца','Сечение, мм²', 'Цвет', 'Длина, мм','Наконечник начала','Наконечник конца'], ...exportWires.map(wire => [wireIndex(project.wires,wire),wireKindName(wire),wire.conductor??'', endpointName(project.devices, wire.from), endpointName(project.devices, wire.to),wireLabel(project.devices,wire,project.wires,'start'),wireLabel(project.devices,wire,project.wires,'end'),wire.section, wireColors.find(color => color.value === wire.color)!.label, Math.round(routeLength(wireRoute(project.devices, wire, project))),ferrulePresent(wire,'start')?`${sharedFerrule(exportWires,wire,'start')?'НШВИ-2':'НШВИ'} ${ferruleSize(wire)}`:'',ferrulePresent(wire,'end')?`${sharedFerrule(exportWires,wire,'end')?'НШВИ-2':'НШВИ'} ${ferruleSize(wire)}`:'']),[],['Наконечники','Количество, шт.'],...ferruleSummary(exportWires).map(f=>[f.name,f.count]),
     ];
     const cell = (value: string | number) => {
       if (typeof value === 'number') return String(value).replace('.', ',');
@@ -286,10 +297,11 @@ function App() {
             <dl className="metrics"><div><dt>Размер</dt><dd>{millimeters(model.width)} × {millimeters(model.height)} мм</dd></div><div><dt>X</dt><dd>{millimeters((ghost ?? selectedDevice).x)} мм</dd></div><div><dt>Y</dt><dd>{millimeters((ghost ?? selectedDevice).y)} мм</dd></div><div><dt>Контакты</dt><dd>{model.contacts.length}</dd></div></dl>
             <button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить модуль</button>
           </div> : selectedWire || mode === 'wire' ? <div className="inspector-content">
-            <div className="object-title"><h3>{selectedWire ? `Провод ${project.wires.indexOf(selectedWire) + 1}` : 'Новый провод'}</h3><span>{selectedWire ? `${millimeters(routeLength(wireRoute(devices, selectedWire)))} мм по трассе` : 'Соединение контактов'}</span></div>
+            <div className="object-title"><h3>{selectedWire ? `Провод ${wireIndex(project.wires,selectedWire)}` : 'Новый провод'}</h3><span>{selectedWire ? `${wireKindName(selectedWire)} · ${millimeters(routeLength(wireRoute(devices, selectedWire, project)))} мм по трассе` : status}</span></div>
             {selectedWire && <dl className="metrics"><div><dt>Откуда</dt><dd>{endpointName(devices, selectedWire.from)}</dd></div><div><dt>Куда</dt><dd>{endpointName(devices, selectedWire.to)}</dd></div></dl>}
-            <label className="field">{selectedWire?'Слой провода':'Активный слой'}<select aria-label="Слой провода" value={selectedWire?.layerId??layerId} onChange={e=>selectedWire?updateWire({...selectedWire,layerId:e.target.value}):setActiveLayer(e.target.value)}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><label className="field">Цвет<select aria-label="Цвет провода" value={selectedWire?.color ?? wireColor} onChange={event => selectedWire ? updateWire({ ...selectedWire, color: event.target.value }) : setWireColor(event.target.value)}>{wireColors.map(color => <option key={color.value} value={color.value}>{color.label}</option>)}</select></label>
-            <label className="field">Сечение, мм²<select aria-label="Сечение провода" value={selectedWire?.section ?? wireSection} onChange={event => selectedWire ? updateWire({ ...selectedWire, section: Number(event.target.value) }) : setWireSection(Number(event.target.value))}>{sections.map(section => <option key={section} value={section}>{millimeters(section)}</option>)}</select></label>
+            <label className="field">{selectedWire?'Слой провода':'Активный слой'}<select aria-label="Слой провода" value={selectedWire?.layerId??layerId} onChange={e=>selectedWire?updateWire({...selectedWire,layerId:e.target.value}):setActiveLayer(e.target.value)}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><WireSettings draft={selectedWire?{...wireDraft,color:selectedWire.color,section:selectedWire.section,style:wireStyle(selectedWire)}:wireDraft} existing={!!selectedWire} locked={!!selectedWire&&layerFlag(project,selectedWire.layerId,'locked')} onChange={selectedWire?patchSelectedWire:changeWireDefaults}/>
+            {selectedWire&&<div className="wire-box wire-info"><strong>Оконцевание</strong>{(['start','end'] as const).map(end=><div key={end}>{end==='start'?'Начало':'Конец'}: {ferrulePresent(selectedWire,end)?`${sharedFerrule(project.wires,selectedWire,end)?'НШВИ-2':'НШВИ'} ${ferruleSize(selectedWire)} мм²`:'без наконечника'}</div>)}{selectedWire.groupId&&<p>Жила {selectedWire.conductor??''} · {project.wires.filter(w=>w.groupId===selectedWire.groupId).length} соединений в кабеле</p>}</div>}
+            {mode==='wire'&&wireStarts.length>0&&<button className="button secondary" onClick={clearDrawing}>Отменить текущую прокладку</button>}
             {selectedWire && <button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить провод</button>}
           </div> : <div className="inspector-content">
             <div className="object-title"><h3>Монтажное поле</h3><span>{project.layout==='panel'?'Параметрический щит':enclosure.free?'Свободный холст':enclosure.rails.length?'DIN-рейки':'Свободная компоновка'}</span></div>
@@ -300,7 +312,7 @@ function App() {
       </main> : <main className="worksheet">
         <div className="worksheet-header"><div><h1>Ведомость проекта</h1><p>{project.title}</p></div><button className="button primary" onClick={exportCsv}><ArrowDownToLine size={17}/> Скачать CSV</button></div>
         <section className="table-card"><h2>Оборудование</h2><div className="table-scroll"><table><thead><tr><th>Наименование</th><th>Модель</th><th>Количество, шт.</th></tr></thead><tbody>{equipment.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.code}</td><td>{item.count}</td></tr>)}</tbody></table>{!equipment.length && <p>Оборудование ещё не добавлено.</p>}</div></section>
-        <section className="table-card"><h2>Провода <span>{millimeters(exportLength)} мм всего</span></h2><div className="table-scroll"><table><thead><tr><th>№</th><th>Откуда</th><th>Куда</th><th>Сечение, мм²</th><th>Цвет</th><th>Длина, мм</th></tr></thead><tbody>{exportWires.map((wire, i) => <tr key={wire.id}><td>{i + 1}</td><td>{endpointName(project.devices, wire.from)}</td><td>{endpointName(project.devices, wire.to)}</td><td>{wire.section.toLocaleString('ru')}</td><td><span className="swatch" style={{ backgroundColor: wire.color }}/>{wireColors.find(color => color.value === wire.color)?.label}</td><td>{millimeters(routeLength(wireRoute(project.devices, wire)))}</td></tr>)}</tbody></table>{!exportWires.length && <p>Провода ещё не добавлены.</p>}</div></section>
+        <section className="table-card"><h2>Провода <span>{millimeters(exportLength)} мм всего</span></h2><div className="table-scroll"><table><thead><tr><th>№</th><th>Тип / жила</th><th>Откуда</th><th>Куда</th><th>Сечение, мм²</th><th>Цвет</th><th>Длина, мм</th><th>Маркировка</th></tr></thead><tbody>{exportWires.map((wire, i) => <tr key={wire.id}><td>{wireIndex(project.wires,wire)}</td><td>{wireKindName(wire)}{wire.conductor?` · ${wire.conductor}`:''}</td><td>{endpointName(project.devices, wire.from)}</td><td>{endpointName(project.devices, wire.to)}</td><td>{wire.section.toLocaleString('ru')}</td><td><span className="swatch" style={{ backgroundColor: wire.color }}/>{wireColors.find(color => color.value === wire.color)?.label}</td><td>{millimeters(routeLength(wireRoute(project.devices, wire, project)))}</td><td>{wireLabel(project.devices,wire,project.wires,'start')} / {wireLabel(project.devices,wire,project.wires,'end')}</td></tr>)}</tbody></table>{!exportWires.length && <p>Провода ещё не добавлены.</p>}</div></section><section className="table-card"><h2>Наконечники</h2><div className="table-scroll"><table><thead><tr><th>Тип и сечение</th><th>Количество, шт.</th></tr></thead><tbody>{ferruleSummary(exportWires).map(f=><tr key={f.name}><td>{f.name}</td><td>{f.count}</td></tr>)}</tbody></table></div></section>
       </main>}
       {notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}
       {error && <div className="toast toast-error" role="alert"><span>{error}</span><IconButton title="Закрыть сообщение" onClick={() => setError('')}><X size={16}/></IconButton></div>}

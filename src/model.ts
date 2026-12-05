@@ -22,8 +22,35 @@ export function layerFlag(project:Project,id:string|undefined,flag:'hidden'|'loc
 export function visibleDevice(project:Project,device:Device){return !layerFlag(project,device.layerId,'hidden');}
 export function visibleWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'hidden')&&[wire.from.device,wire.to.device].every(id=>{const d=project.devices.find(item=>item.id===id);return !!d&&visibleDevice(project,d);});}
 export function includedWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'exclude');}
-export type Wire = { id: string; from: Endpoint; to: Endpoint; color: string; section: number; layerId?: string };
-export type Project = { format: 'panel-workbench'; version: 3; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig };
+export type WireKind='power'|'twisted'|'interface';
+export type MarkMode='none'|'number'|'text'|'endpoint';
+export type EndMode='both'|'start'|'end'|'none';
+export type WireStyle={kind:WireKind;labelMode:MarkMode;labelText:string;separator:string;withIndex:boolean;lineWidth:number;rounding:number;markWidth:number;markColor:string;startOffset:number;endOffset:number;ferruleMode:'auto'|'manual';ferruleSection:number;ferruleSystem:'KVT'|'IEK'|'custom';ferruleColor:string;ferruleColorMode:'manual'|'palette';ferruleEnds:EndMode;doubleFerrule:boolean;doubleWidth:number;guideX:boolean;guideY:boolean;guideDistanceX:number;guideDistanceY:number;sectionMode:'manual'|'profile'};
+export type WireDraft={color:string;section:number;style:WireStyle;pairMode:'single'|'pair';pairColor:string;interfaceName:string;conductors:string[];profileRules:SectionRule[];ferrulePalette:FerrulePaletteEntry[]};
+export type FerrulePaletteEntry={system:'KVT'|'IEK'|'custom';section:number;color:string};
+export type SectionRule={curve:'B'|'C'|'D';maxCurrent:number;section:number};
+export type Wire = { id: string; from: Endpoint; to: Endpoint; color: string; section: number; layerId?: string; index?:number; style?:WireStyle; groupId?:string; conductor?:string; cableName?:string };
+export const defaultWireStyle:WireStyle={kind:'power',labelMode:'endpoint',labelText:'',separator:':',withIndex:false,lineWidth:4,rounding:16,markWidth:4,markColor:'#f0d76d',startOffset:1,endOffset:1,ferruleMode:'auto',ferruleSection:1.5,ferruleSystem:'custom',ferruleColor:'#a6afba',ferruleColorMode:'manual',ferruleEnds:'both',doubleFerrule:false,doubleWidth:5,guideX:false,guideY:false,guideDistanceX:50,guideDistanceY:50,sectionMode:'manual'};
+export const defaultWireDraft:WireDraft={color:'#344055',section:1.5,style:{...defaultWireStyle},pairMode:'pair',pairColor:'#ee862b',interfaceName:'KNX',conductors:['#d83c44','#222222','#f8f8f8','#e6c72c'],profileRules:[],ferrulePalette:[]};
+export function wireStyle(w:Wire):WireStyle{return w.style??{...defaultWireStyle,labelMode:'none',lineWidth:8.7,rounding:15.1,ferruleEnds:'none',ferruleSection:w.section};}
+export function normalizeWireIndices(wires:Wire[]):Wire[]{const used=new Set<number>();const reserved=new Set(wires.flatMap(w=>w.index!==undefined?[w.index]:[]));return wires.map(w=>{if(w.index!==undefined&&!used.has(w.index)){used.add(w.index);return w;}let n=1;while(used.has(n)||reserved.has(n))n++;used.add(n);return {...w,index:n};});}
+export function nextWireIndex(wires:Wire[]):number{const used=new Set(wires.map((w,i)=>w.index??i+1));let n=1;while(used.has(n))n++;return n;}
+export function wireIndex(wires:Wire[],wire:Wire){return wire.index??wires.findIndex(w=>w.id===wire.id)+1;}
+export function wireKindName(wire:Wire){const k=wireStyle(wire).kind;return k==='power'?'Монтажный провод':k==='twisted'?'Витая пара':wire.cableName||'Интерфейсный кабель';}
+export function wireLabel(devices:Device[],wire:Wire,wires:Wire[],end:'start'|'end'):string{const s=wireStyle(wire);if(s.labelMode==='none')return '';let result=s.labelMode==='number'?String(wireIndex(wires,wire)):s.labelMode==='text'?s.labelText:endpointName(devices,end==='start'?wire.to:wire.from).replace(':',s.separator);return s.withIndex&&s.labelMode!=='number'?`${wireIndex(wires,wire)} ${result}`:result;}
+export function ferrulePresent(wire:Wire,end:'start'|'end'){const s=wireStyle(wire);return s.kind==='power'&&(s.ferruleEnds==='both'||s.ferruleEnds===end);}
+export function resolveFerruleColor(draft:WireDraft,section:number):string{const s=draft.style;const size=s.ferruleMode==='auto'?section:s.ferruleSection;return s.ferruleColorMode==='palette'?draft.ferrulePalette.find(r=>r.system===s.ferruleSystem&&r.section===size)?.color??s.ferruleColor:s.ferruleColor;}
+export function ferruleSize(w:Wire){const s=wireStyle(w);return s.ferruleMode==='auto'?w.section:s.ferruleSection;}
+export function sectionFromProfile(rules:SectionRule[],curve:string,current:number):number|undefined{return rules.filter(r=>r.curve===curve&&Number.isFinite(r.maxCurrent)&&r.maxCurrent>=current).sort((a,b)=>a.maxCurrent-b.maxCurrent)[0]?.section;}
+export function profileSection(devices:Device[],from:Endpoint,to:Endpoint,rules:SectionRule[]):number|undefined{const result=[from,to].flatMap(e=>{const d=devices.find(d=>d.id===e.device),m=d&&getModel(d.model);const match=(m?.basic?.cap??m?.name??'').match(/\b([BCD])\s*(\d+(?:[.,]\d+)?)\b/i);if(!match)return [];const v=sectionFromProfile(rules,match[1].toUpperCase(),Number(match[2].replace(',','.')));return v===undefined?[]:[v];});return result.length?Math.max(...result):undefined;}
+export function terminalWires(wires:Wire[],endpoint:Endpoint){return wires.flatMap<{wire:Wire;end:'start'|'end';index:number}>((w,i)=>equalEndpoint(w.from,endpoint)?[{wire:w,end:'start' as const,index:w.index??i+1}]:equalEndpoint(w.to,endpoint)?[{wire:w,end:'end' as const,index:w.index??i+1}]:[]).sort((a,b)=>a.index-b.index||a.wire.id.localeCompare(b.wire.id));}
+export function terminalOffset(wires:Wire[],wire:Wire,endpoint:Endpoint):number{const list=terminalWires(wires,endpoint);if(list.length<=1)return 0;const index=list.findIndex(x=>x.wire.id===wire.id);return index<0?0:(index-(list.length-1)/2)*3.6;}
+export function sharedFerrule(wires:Wire[],wire:Wire,end:'start'|'end'):{owner:string;count:2;size:number;width:number}|undefined{const endpoint=end==='start'?wire.from:wire.to;const list=terminalWires(wires,endpoint);if(list.length!==2||!list.every(x=>ferrulePresent(x.wire,x.end))||!list.some(x=>wireStyle(x.wire).doubleFerrule)||list[0].wire.section!==list[1].wire.section||ferruleSize(list[0].wire)!==ferruleSize(list[1].wire)||!list.some(x=>x.wire.id===wire.id))return;return {owner:list[0].wire.id,count:2,size:ferruleSize(wire),width:Math.max(...list.map(x=>wireStyle(x.wire).doubleWidth))};}
+export function ferruleSummary(wires:Wire[]){const counts=new Map<string,number>();for(const w of wires)for(const end of ['start','end'] as const){if(!ferrulePresent(w,end))continue;const group=sharedFerrule(wires,w,end);if(group&&group.owner!==w.id)continue;const key=`${group?'НШВИ-2':'НШВИ'} ${ferruleSize(w)}`;counts.set(key,(counts.get(key)??0)+1);}return Array.from(counts,([name,count])=>({name,count}));}
+export function validateWireStyle(v:unknown):WireStyle{if(!isRecord(v))throw new Error('Некорректные настройки провода.');const s={...defaultWireStyle,...v} as WireStyle;const options:Record<string,string[]>={kind:['power','twisted','interface'],labelMode:['none','number','text','endpoint'],ferruleMode:['auto','manual'],ferruleSystem:['KVT','IEK','custom'],ferruleColorMode:['manual','palette'],ferruleEnds:['both','start','end','none'],sectionMode:['manual','profile']};for(const [k,allowed] of Object.entries(options))if(!allowed.includes(String(s[k as keyof WireStyle])))throw new Error('Некорректный параметр провода.');for(const [k,min,max] of [['lineWidth',1,30],['rounding',0,100],['markWidth',1,30],['startOffset',0,100],['endOffset',0,100],['doubleWidth',1,30],['guideDistanceX',0,10000],['guideDistanceY',0,10000],['ferruleSection',0.01,1000]] as const)if(!inRange(s[k],min,max))throw new Error('Параметр провода вне диапазона.');for(const k of ['withIndex','doubleFerrule','guideX','guideY'] as const)if(typeof s[k]!=='boolean')throw new Error('Некорректный переключатель провода.');for(const k of ['markColor','ferruleColor'] as const)if(typeof s[k]!=='string'||!/^#[0-9a-f]{6}$/i.test(s[k]))throw new Error('Некорректный цвет.');if(typeof s.labelText!=='string'||typeof s.separator!=='string')throw new Error('Некорректная маркировка.');return {...s,labelText:s.labelText.slice(0,100),separator:s.separator.slice(0,8)};}
+export function validateWireDraft(raw:unknown):WireDraft{if(!isRecord(raw))throw new Error('Некорректный профиль провода.');const d={...defaultWireDraft,...raw} as WireDraft;if(!wireColors.some(c=>c.value===d.color)||!sections.includes(d.section)||!wireColors.some(c=>c.value===d.pairColor)||!['single','pair'].includes(d.pairMode)||typeof d.interfaceName!=='string'||!Array.isArray(d.conductors)||d.conductors.length<1||d.conductors.length>12||!d.conductors.every(c=>wireColors.some(x=>x.value===c))||!Array.isArray(d.profileRules)||d.profileRules.length>100||!d.profileRules.every(r=>isRecord(r)&&['B','C','D'].includes(String(r.curve))&&inRange(r.maxCurrent,0.01,10000)&&sections.includes(r.section as number)))throw new Error('Некорректный профиль провода.');if(!Array.isArray(d.ferrulePalette)||d.ferrulePalette.length>150||!d.ferrulePalette.every(r=>isRecord(r)&&['KVT','IEK','custom'].includes(String(r.system))&&sections.includes(r.section as number)&&typeof r.color==='string'&&/^#[0-9a-f]{6}$/i.test(r.color)))throw new Error('Некорректная таблица цветов наконечников.');return {...d,interfaceName:d.interfaceName.slice(0,80),style:validateWireStyle(d.style)};}
+
+export type Project = { format: 'panel-workbench'; version: 4; wireDefaults?:WireDraft; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig };
 
 export const enclosure = { width: 352, height: 236, rails: [76, 158], left: 30, pitch: 18 };
 const expandedEnclosure = { width: equipmentLibrary.page.width, height: equipmentLibrary.page.height, rails: [], left: 4, pitch: 18 };
@@ -33,8 +60,9 @@ export const wireColors = [
   { value: '#6651df', label: 'Фиолетовый' }, { value: '#2568cc', label: 'Синий' },
   { value: '#c15324', label: 'Коричневый' }, { value: '#287644', label: 'Зелёный' },
   { value: '#344055', label: 'Серый' },
+  {value:'#f8f8f8',label:'Белый'},{value:'#222222',label:'Чёрный'},{value:'#d83c44',label:'Красный'},{value:'#66bfe8',label:'Голубой'},{value:'#e6c72c',label:'Жёлтый'},{value:'#ee862b',label:'Оранжевый'},{value:'#e88cac',label:'Розовый'},{value:'#93ad23',label:'Жёлто-зелёный (ПЕ)'},
 ];
-export const sections = [0.75, 1, 1.5, 2.5, 4, 6, 10, 16];
+export const sections = [0.14,0.2,0.25,0.34,0.5,0.75,1,1.5,2.5,4,6,10,16,25,35,50,70,95];
 
 const basicModels = [
   { id: 'mcb1', name: 'Автомат 1P', category: 'Защита', code: 'АВ-1P', width: 18, poles: 1, cap: 'C16', bar: '#4d60ba', prefix: 'QF' },
@@ -108,7 +136,7 @@ export function contactsOn(model: Model, side: Side) { return model.contacts.fil
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
 export function uid() { return globalThis.crypto?.randomUUID?.()??`id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
 export function blankProject(title = 'Новый щит', layout?: Project['layout']): Project {
-  return { format: 'panel-workbench', version: 3, title, customFigures:[], devices: [], wires: [], layers:[{...defaultLayer}],guides:[], ...(layout && { layout }) };
+  return { format: 'panel-workbench', version: 4, title, customFigures:[], devices: [], wires: [], layers:[{...defaultLayer}],guides:[], ...(layout && { layout }) };
 }
 export function exampleProject(): Project {
   return {
@@ -117,7 +145,7 @@ export function exampleProject(): Project {
       { id: 'demo-1', model: 'mcb2', label: 'QF1', notes: 'Ввод', x: 102, y: 46 },
       { id: 'demo-2', model: 'mcb1', label: 'QF2', notes: 'Освещение', x: 210, y: 128 },
     ],
-    wires: [{ id: 'demo-wire', from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
+    wires: [{ id: 'demo-wire', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
   };
 }
 export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure): Point | undefined {
@@ -190,38 +218,38 @@ export function endpointName(devices: Device[], endpoint: Endpoint) {
   return `${device.label || getModel(device.model)!.name}:${endpointContact(device, endpoint).name}`;
 }
 export function equalEndpoint(a: Endpoint, b: Endpoint) { return a.device === b.device && a.side === b.side && a.pole === b.pole; }
-export function wireRoute(devices: Device[], wire: Wire): Point[] {
-  const a = contactPoint(devices, wire.from);
-  const b = contactPoint(devices, wire.to);
-  const lead = (p: Point, side: Side) => p.y + (side === 'top' ? -7 : 7);
-  const ay = lead(a, wire.from.side);
-  const by = lead(b, wire.to.side);
-  if (wire.from.side === wire.to.side) {
-    const channel = wire.from.side === 'top' ? Math.min(ay, by) - 5 : Math.max(ay, by) + 5;
-    return [a, { x: a.x, y: channel }, { x: b.x, y: channel }, b];
-  }
-  const middle = (a.x + b.x) / 2;
-  return [a, { x: a.x, y: ay }, { x: middle, y: ay }, { x: middle, y: by }, { x: b.x, y: by }, b];
+export function wireRoute(devices: Device[], wire: Wire, project?:Pick<Project,'wires'|'guides'>): Point[] {
+  const a=contactPoint(devices,wire.from),b=contactPoint(devices,wire.to),s=wireStyle(wire);
+  const startOffset=project?terminalOffset(project.wires,wire,wire.from):0,endOffset=project?terminalOffset(project.wires,wire,wire.to):0;
+  const dirA=wire.from.side==='top'?-1:1,dirB=wire.to.side==='top'?-1:1;
+  const aLead=a.y+dirA*7,bLead=b.y+dirB*7,ax=a.x+startOffset,bx=b.x+endOffset;
+  const nearGuide=(axis:'x'|'y',target:number,range:number)=>project?.guides.filter(g=>g.axis===axis&&Math.abs(g.position-target)<=range).sort((a,b)=>Math.abs(a.position-target)-Math.abs(b.position-target))[0]?.position;
+  const start:Point[]=[a,{x:a.x,y:aLead},{x:ax,y:aLead}];const finish:Point[]=[{x:bx,y:bLead},{x:b.x,y:bLead},b];
+  const middle=(ax+bx)/2;const channelX=s.guideX?nearGuide('x',middle,s.guideDistanceX):undefined;
+  if(wire.from.side===wire.to.side&&channelX===undefined){const channel=wire.from.side==='top'?Math.min(aLead,bLead)-5:Math.max(aLead,bLead)+5;const y=s.guideY?nearGuide('y',channel,s.guideDistanceY)??channel:channel;return [a,{x:a.x,y:aLead},{x:ax,y:aLead},{x:ax,y},{x:bx,y},...finish].filter((p,i,all)=>!i||p.x!==all[i-1].x||p.y!==all[i-1].y);}
+  const x=channelX??middle;const yA=s.guideY?nearGuide('y',aLead,s.guideDistanceY)??aLead:aLead;
+  const yB=s.guideY?nearGuide('y',bLead,s.guideDistanceY)??bLead:bLead;
+  return [...start,{x:ax,y:yA},{x,y:yA},{x,y:yB},{x:bx,y:yB},...finish].filter((p,i,all)=>!i||p.x!==all[i-1].x||p.y!==all[i-1].y);
 }
 export function routeLength(points: Point[]) {
   return points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
 }
-export function corners(points: Point[]) {
+export function corners(points: Point[],requestedRadius=4) {
   const distinct = points.filter((point, index) => !index || Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y) > 0.001);
   return distinct.slice(1, -1).map((current, index) => {
     const before = distinct[index];
     const after = distinct[index + 2];
     const lenA = Math.hypot(before.x - current.x, before.y - current.y);
     const lenB = Math.hypot(after.x - current.x, after.y - current.y);
-    const radius = Math.min(4, lenA / 2, lenB / 2);
+    const radius = Math.min(requestedRadius, lenA / 2, lenB / 2);
     const approach = (point: Point, length: number) => ({ x: current.x + (point.x - current.x) * radius / length, y: current.y + (point.y - current.y) * radius / length });
     return { before: approach(before, lenA), current, after: approach(after, lenB) };
   });
 }
-export function pathData(points: Point[]) {
+export function pathData(points: Point[],radius=4) {
   const a = points[0];
   const b = points.at(-1)!;
-  return `M${a.x},${a.y}` + corners(points).map(c => ` L${c.before.x},${c.before.y} Q${c.current.x},${c.current.y} ${c.after.x},${c.after.y}`).join('') + ` L${b.x},${b.y}`;
+  return `M${a.x},${a.y}` + corners(points,radius).map(c => ` L${c.before.x},${c.before.y} Q${c.current.x},${c.current.y} ${c.after.x},${c.after.y}`).join('') + ` L${b.x},${b.y}`;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -242,15 +270,16 @@ function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
 export function parseProject(text: string): Project {
   const source: unknown = JSON.parse(text);
   const previous= catalog.filter(m=>m.customId).map(m=>m);
-  try { return parseProjectData(source); } finally {catalog.splice(0,catalog.length,...baseCatalog,...previous);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);} 
+  try { return parseProjectData(source); } finally {catalog.splice(0,catalog.length,...baseCatalog,...previous);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
 }
 function parseProjectData(source:unknown):Project {
-  if (!isRecord(source) || source.format !== 'panel-workbench' || (source.version !== 1 && source.version !== 2 && source.version !== 3) || typeof source.title !== 'string' || !Array.isArray(source.devices) || !Array.isArray(source.wires)) throw new Error('Этот файл не является проектом «Щитовой» поддерживаемой версии.');
+  if (!isRecord(source) || source.format !== 'panel-workbench' || (source.version !== 1 && source.version !== 2 && source.version !== 3 && source.version !== 4) || typeof source.title !== 'string' || !Array.isArray(source.devices) || !Array.isArray(source.wires)) throw new Error('Этот файл не является проектом «Щитовой» поддерживаемой версии.');
   if (source.devices.length > 2000 || source.wires.length > 10000) throw new Error('В файле слишком много элементов для этой версии.');
   if (source.layout !== undefined && source.layout !== 'glaydino' && source.layout !== 'expanded' && source.layout !== 'free' && source.layout !== 'panel') throw new Error('Неизвестный размер монтажного поля.');
   const project = blankProject(source.title.trim().toLowerCase()==='глядино'?'Монтажное поле':source.title.slice(0,100),source.layout==='glaydino'?'expanded':source.layout);
-  if(source.version===3){project.customFigures=validateLibrary(source.customFigures);setCustomFigures(project.customFigures);}else setCustomFigures([]);
+  if(source.version>=3){project.customFigures=validateLibrary(source.customFigures);setCustomFigures(project.customFigures);}else setCustomFigures([]);
   if(source.version>=2){if(!Array.isArray(source.layers)||!Array.isArray(source.guides)||source.layers.length>500||source.guides.length>1000)throw new Error('Некорректные слои или направляющие.');const layers=source.layers.map(l=>{if(!isRecord(l)||typeof l.id!=='string'||typeof l.name!=='string'||typeof l.hidden!=='boolean'||typeof l.locked!=='boolean'||typeof l.exclude!=='boolean'||(l.parentId!==undefined&&typeof l.parentId!=='string'))throw new Error('Некорректный слой.');return {id:l.id,name:l.name.slice(0,100),hidden:l.hidden,locked:l.locked,exclude:l.exclude,...(typeof l.parentId==='string'?{parentId:l.parentId}:{})};});if(!layers.some(l=>l.id==='base')||new Set(layers.map(l=>l.id)).size!==layers.length)throw new Error('Некорректные идентификаторы слоёв.');for(const l of layers){let id=l.parentId;const seen=new Set([l.id]);while(id){if(seen.has(id))throw new Error('Цикл слоёв.');seen.add(id);const p=layers.find(item=>item.id===id);if(!p)throw new Error('Неизвестный родитель слоя.');id=p.parentId;}}project.layers=layers;project.guides=source.guides.map(g=>{if(!isRecord(g)||typeof g.id!=='string'||(g.axis!=='x'&&g.axis!=='y')||!isCoordinate(g.position)||Math.abs(g.position)>FREE_LIMIT)throw new Error('Некорректная направляющая.');return {id:g.id,axis:g.axis,position:g.position};});if(new Set(project.guides.map(g=>g.id)).size!==project.guides.length)throw new Error('Повтор направляющей.');if(source.layout==='panel'){if(!isRecord(source.panel))throw new Error('Нет параметров щита.');const c=source.panel as unknown as PanelConfig;generatePanel(c);project.panel=c;}}
+  if(source.version===4&&source.wireDefaults!==undefined)project.wireDefaults=validateWireDraft(source.wireDefaults);
   const board = projectEnclosure(project);
   const devices = source.devices.map(value => parseDevice(value, board, project.layers));
   if(source.version>=2){for(const d of devices)if(!deviceFits(d,getModel(d.model)!,devices,d.id))throw new Error('Модули перекрываются.');}
@@ -261,8 +290,9 @@ function parseProjectData(source:unknown):Project {
     const from = parseEndpoint(value.from, byId);
     const to = parseEndpoint(value.to, byId);
     if (equalEndpoint(from, to)) throw new Error('Оба конца провода подключены к одному контакту.');
-    if(value.layerId!==undefined&&!project.layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой провода.');return { id: value.id, from, to, color: value.color, section: value.section,layerId:typeof value.layerId==='string'?value.layerId:'base' }; 
+    if(value.layerId!==undefined&&!project.layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой провода.');if(value.index!==undefined&&(!Number.isInteger(value.index)||!inRange(value.index,1,1000000)))throw new Error('Некорректный индекс провода.');const extra={...(value.style!==undefined?{style:validateWireStyle(value.style)}:{}),...(typeof value.index==='number'?{index:value.index}:{}),...(typeof value.groupId==='string'?{groupId:value.groupId.slice(0,100)}:{}),...(typeof value.conductor==='string'?{conductor:value.conductor.slice(0,80)}:{}),...(typeof value.cableName==='string'?{cableName:value.cableName.slice(0,80)}:{})};return { id: value.id, from, to, color: value.color, section: value.section,layerId:typeof value.layerId==='string'?value.layerId:'base',...extra };
   });
   if (new Set(wires.map(wire => wire.id)).size !== wires.length) throw new Error('В файле повторяются идентификаторы проводов.');
-  return { ...project, devices, wires };
+  const indices=wires.flatMap(w=>w.index===undefined?[]:[w.index]);if(source.version===4&&new Set(indices).size!==indices.length)throw new Error('Повторяются индексы проводов.');
+  return { ...project, devices, wires:normalizeWireIndices(wires) };
 }
