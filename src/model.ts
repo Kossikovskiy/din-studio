@@ -382,3 +382,34 @@ function parseProjectData(source:unknown):Project {
   const indices=wires.flatMap(w=>w.index===undefined?[]:[w.index]);if(source.version===4&&new Set(indices).size!==indices.length)throw new Error('Повторяются индексы проводов.');
   return { ...project, devices, wires:normalizeWireIndices(wires) };
 }
+
+// Whole-selection translations retain relative device and internal-wire geometry.
+export function translateSelection(project:Project,ids:string[],delta:Point):Project|undefined{
+ const selected=new Set(ids), moving=project.devices.filter(d=>selected.has(d.id));
+ if(!moving.length||moving.some(d=>layerFlag(project,d.layerId,'locked')||!visibleDevice(project,d))||project.wires.some(w=>(selected.has(w.from.device)||selected.has(w.to.device))&&layerFlag(project,w.layerId,'locked')))return;
+ const external=project.devices.filter(d=>!selected.has(d.id)),board=projectEnclosure(project);
+ const devices=moving.map(d=>({...d,x:d.x+delta.x,y:d.y+delta.y}));
+ if(devices.some(d=>{const m=getModel(d.model)!;return !deviceFits(d,m,external)||(!board.free&&(d.x<0||d.y<0||d.x+m.width>board.width||d.y+m.height>board.height))||d.x < -FREE_LIMIT||d.y < -FREE_LIMIT||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT;}))return;
+ const map=new Map(devices.map(d=>[d.id,d]));
+ return {...project,devices:project.devices.map(d=>map.get(d.id)??d),wires:project.wires.map(w=>selected.has(w.from.device)&&selected.has(w.to.device)&&!layerFlag(project,w.layerId,'locked')?{...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({x:p.x+delta.x,y:p.y+delta.y}))}:{})}:w)};
+}
+export function devicesInRectangle(project:Project,a:Point,b:Point):string[]{
+ const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y),right=Math.max(a.x,b.x),bottom=Math.max(a.y,b.y);
+ return project.devices.filter(d=>{const m=getModel(d.model)!;return visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')&&d.x>=x&&d.y>=y&&d.x+m.width<=right&&d.y+m.height<=bottom;}).map(d=>d.id);
+}
+
+export function duplicateSelection(project:Project,ids:string[],gap=10):{project:Project;ids:string[]}|undefined{
+ const selected=new Set(ids),original=project.devices.filter(d=>selected.has(d.id));
+ if(!original.length||original.some(d=>!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked')))return;
+ const left=Math.min(...original.map(d=>d.x)),right=Math.max(...original.map(d=>d.x+getModel(d.model)!.width)),board=projectEnclosure(project);
+ const dx=right-left+gap,mapping=new Map<string,string>(),labels=new Set(project.devices.map(d=>d.label.toUpperCase()));
+ const copies=original.map(d=>{const model=getModel(d.model)!,id=uid();mapping.set(d.id,id);let label=d.label;if(label){let i=1;while(labels.has((model.prefix+i).toUpperCase()))i++;label=model.prefix+i;labels.add(label.toUpperCase());}return {...d,id,label,x:d.x+dx};});
+ if(copies.some(d=>{const m=getModel(d.model)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT;}))return;
+ const wires=normalizeWireIndices(project.wires),added:Wire[]=[],groups=new Map<string,string>(),bundles=new Map<string,string>();
+ for(const w of project.wires){if(!selected.has(w.from.device)||!selected.has(w.to.device)||layerFlag(project,w.layerId,'locked'))continue;
+ if(w.groupId&&!groups.has(w.groupId))groups.set(w.groupId,uid());
+ if(w.bundle&&!bundles.has(w.bundle.name))bundles.set(w.bundle.name,w.bundle.name.slice(0,65)+' (копия '+uid().slice(0,8)+')');
+ added.push({...w,id:uid(),index:nextWireIndex([...wires,...added]),from:{...w.from,device:mapping.get(w.from.device)!},to:{...w.to,device:mapping.get(w.to.device)!},...(w.groupId?{groupId:groups.get(w.groupId)}:{}),...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,x:p.x+dx}))}:{}),...(w.bundle?{bundle:{...w.bundle,name:bundles.get(w.bundle.name)!,position:w.bundle.position+(w.bundle.axis==='x'?dx:0)}}:{})});
+ }
+ return {project:{...project,devices:[...project.devices,...copies],wires:[...wires,...added]},ids:copies.map(d=>d.id)};
+}

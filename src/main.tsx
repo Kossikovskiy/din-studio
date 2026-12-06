@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, ArrowRight, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
+import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
 import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan } from './model';
 import './styles.css';
 import { WireSettings } from './WireSettings';
@@ -52,7 +52,13 @@ function App({initial}:{initial:Project}) {
   const [importPlan,setImportPlan]=useState<ImportPlan|null>(null);const [importBusy,setImportBusy]=useState(false);
   const [past, setPast] = useState<Project[]>([]);
   const [future, setFuture] = useState<Project[]>([]);
-  const [selection, setSelection] = useState<Selection>(null);
+  const [selection, setSelectionBase] = useState<Selection>(null);
+  const [selectedIds,setSelectedIds]=useState<string[]>([]);
+  const [showContacts,setShowContacts]=useState(false);
+  const [groupGhost,setGroupGhost]=useState<Project|null>(null);
+  function setSelection(next:Selection){setSelectionBase(next);setSelectedIds(next?.kind==='device'?[next.id]:[]);}
+  function selectDevices(ids:string[],additive:boolean){const next=additive?[...selectedIds.filter(id=>!ids.includes(id)),...ids.filter(id=>!selectedIds.includes(id))]:ids;setSelectedIds(next);setSelectionBase(next.length===1?{kind:'device',id:next[0]}:null);}
+
   const [ghost, setGhost] = useState<Device | null>(null);
   const [mode, setMode] = useState<Mode>('select');
   const [start, setStart] = useState<Endpoint | null>(null);
@@ -93,7 +99,8 @@ function App({initial}:{initial:Project}) {
   const dirty = useRef(false);
   const selectedDevice = selection?.kind === 'device' ? project.devices.find(device => device.id === selection.id) : undefined;
   const selectedWire = selection?.kind === 'wire' ? project.wires.find(wire => wire.id === selection.id) : undefined;
-  const devices = ghost ? project.devices.map(device => device.id === ghost.id ? ghost : device) : project.devices;
+  const displayProject=groupGhost??project;
+  const devices = groupGhost?groupGhost.devices:ghost ? project.devices.map(device => device.id === ghost.id ? ghost : device) : project.devices;
   const length = project.wires.reduce((sum, wire) => sum + routeLength(wireRoute(devices, wire, project)), 0);
   const enclosure = projectEnclosure(project);
   const printPoints=project.layout==='free'?devices.flatMap(d=>{const m=getModel(d.model)!;return [{x:d.x-20,y:d.y-20},{x:d.x+m.width+20,y:d.y+m.height+20}];}).concat(project.wires.flatMap(w=>wireRoute(devices,w,project))):[];
@@ -114,7 +121,7 @@ function App({initial}:{initial:Project}) {
     setProject(next);
   }
   function changeTool(next: Mode) { setMode(next); clearDrawing(); setError(''); if (next === 'wire') setSelection(null); }
-  function resetTemporary() { setSelection(null); setGhost(null); changeTool('select'); }
+  function resetTemporary() { setSelection(null); setGhost(null);setGroupGhost(null); changeTool('select'); }
   function undo() {
     const prior = past.at(-1);
     if (!prior) return;
@@ -140,7 +147,10 @@ function App({initial}:{initial:Project}) {
     commit({ ...project, devices: [...project.devices, device] });
     changeTool('select'); setSelection({ kind: 'device', id: device.id });
   }
-  function moveDevice(device: Device, position: Point, done: boolean, free: boolean) {
+  function moveDevice(device: Device, position: Point, done: boolean, free: boolean, ids:string[]) {
+    if(ids.length>1){const dx=position.x-device.x,dy=position.y-device.y;const delta={x:Math.round(dx*10)/10,y:Math.round(dy*10)/10};const next=translateSelection(project,ids,delta);
+      if(!done){setGroupGhost(next??null);return;}setGroupGhost(null);if(!next){setError('Перемещение группы невозможно: пересечение, граница или блокировка.');return;}if(delta.x||delta.y){commit(next);setError('');}return;}
+
     if(layerFlag(project,device.layerId,'locked'))return;
     const model = getModel(device.model)!;
     const basePoint = positionDevice(snap&&!free&&enclosure.free?mechanicalSnap(guideSnap(position,project.guides,{x:guideX,y:guideY}),model,project.devices.filter(d=>visibleDevice(project,d)),device.id):position, model, snap && !free, enclosure);
@@ -172,9 +182,11 @@ function App({initial}:{initial:Project}) {
   }
   function patchSelectedWire(d:WireDraft){if(!selectedWire||layerFlag(project,selectedWire.layerId,'locked'))return;updateWire({...selectedWire,color:resolvePhaseColor(project.devices,selectedWire.from,selectedWire.to,d,project.wires.filter(w=>w.id!==selectedWire.id)),section:d.section,style:{...d.style,ferruleColor:resolveFerruleColor(d,d.section)}});}
 
+  function duplicateSelected(){const next=duplicateSelection(project,selectedIds);if(!next){setError('Нет свободного места справа или выбран заблокированный слой.');return;}commit(next.project);selectDevices(next.ids,false);setNotice('Группа скопирована вместе с внутренними соединениями.');}
   function removeSelection() {
+    if(selectedIds.length>1){const ids=new Set(selectedIds);if(project.devices.some(d=>ids.has(d.id)&&layerFlag(project,d.layerId,'locked'))||project.wires.some(w=>(ids.has(w.from.device)||ids.has(w.to.device))&&layerFlag(project,w.layerId,'locked'))){setError('Группа или связанные провода на заблокированном слое.');return;}commit({...project,devices:project.devices.filter(d=>!ids.has(d.id)),wires:project.wires.filter(w=>!ids.has(w.from.device)&&!ids.has(w.to.device))});resetTemporary();return;}
     if (!selection) return;
-    if(layerFlag(project,selectedDevice?.layerId??selectedWire?.layerId,'locked')){setError('Слой заблокирован.');return;}
+    if(layerFlag(project,selectedDevice?.layerId??selectedWire?.layerId,'locked')||(selectedDevice&&project.wires.some(w=>(w.from.device===selectedDevice.id||w.to.device===selectedDevice.id)&&layerFlag(project,w.layerId,'locked')))){setError('Слой заблокирован.');return;}
     if (selection.kind === 'wire') commit({ ...project, wires: project.wires.filter(wire => wire.id !== selection.id) });
     else commit({ ...project, devices: project.devices.filter(device => device.id !== selection.id), wires: project.wires.filter(wire => wire.from.device !== selection.id && wire.to.device !== selection.id) });
     resetTemporary();
@@ -209,6 +221,8 @@ function App({initial}:{initial:Project}) {
       const target = event.target as HTMLElement;
       if (target.closest('input,textarea,select,[contenteditable=true]')) return;
       if (event.ctrlKey || event.metaKey) {
+        if(event.code==='KeyD'&&page==='editor'&&!help&&mode==='select'&&selectedIds.length){event.preventDefault();duplicateSelected();}
+        if(event.code==='KeyA'&&page==='editor'&&!help&&mode==='select'){event.preventDefault();selectDevices(project.devices.filter(d=>visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')).map(d=>d.id),false);}
         if (event.code === 'KeyS') { event.preventDefault(); saveFile(); }
         if (event.code === 'KeyZ') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
         if (event.code === 'KeyY') { event.preventDefault(); redo(); }
@@ -233,7 +247,7 @@ function App({initial}:{initial:Project}) {
   const groups=[...groupMap].map(([name,items])=>({name,count:found.filter(m=>primary(m)===name).length,subgroups:[...items].map(([name,items])=>({name,items}))}));
   const model = selectedDevice && getModel(selectedDevice.model)!;
   function fitBoard(){if(!enclosure.free||!canvasArea.current||!devices.length){setView(initialView);return;}const visible=devices.filter(d=>visibleDevice(project,d));if(!visible.length){setView(initialView);return;}const bounds=visible.flatMap(d=>{const m=getModel(d.model)!;return [{x:d.x,y:d.y},{x:d.x+m.width,y:d.y+m.height}];}).concat(project.wires.filter(w=>includedWire(project,w)).flatMap(w=>wireRoute(devices,w,project)));const minX=Math.min(...bounds.map(p=>p.x)),maxX=Math.max(...bounds.map(p=>p.x)),minY=Math.min(...bounds.map(p=>p.y)),maxY=Math.max(...bounds.map(p=>p.y));const {width,height}=canvasArea.current.getBoundingClientRect();const zoom=clamp(Math.min((width-80)/Math.max(1,maxX-minX),(height-70)/Math.max(1,maxY-minY))/.85,.025,maxZoom),scale=zoom*.85;setView({zoom,x:-(minX+maxX)/2*scale,y:-(minY+maxY)/2*scale});}
-  const status = mode === 'wire' ? (wireStarts.length<drawingColors.length?`Начало жилы ${wireStarts.length+1} из ${drawingColors.length}`:`Конец жилы ${wireEnds.length+1} из ${drawingColors.length}`) : mode === 'pan' ? 'Потяни поле, чтобы сместить вид.' : 'Потяни модуль, чтобы переместить его.';
+  const status = mode === 'wire' ? (wireStarts.length<drawingColors.length?`Начало жилы ${wireStarts.length+1} из ${drawingColors.length}`:`Конец жилы ${wireEnds.length+1} из ${drawingColors.length}`) : mode === 'pan' ? 'Потяни поле, чтобы сместить вид.' : 'Рамка — выделение группы; Ctrl/Shift — добавить или убрать фигуру.';
   const exportWires=project.wires.filter(w=>includedWire(project,w));
   const equipment = catalog.map(item => ({ ...item, count: project.devices.filter(device => device.model === item.id&&!layerFlag(project,device.layerId,'exclude')).length })).filter(item => item.count);
   const exportLength=exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w,project)),0);
@@ -299,9 +313,9 @@ function App({initial}:{initial:Project}) {
           <div className="canvas-toolbar"><button className={'tool pane-toggle '+(leftOpen?'active':'')} title="Показать или скрыть каталог" aria-label="Показать или скрыть каталог" aria-pressed={leftOpen} onClick={()=>setLeftOpen(!leftOpen)}><Layers2 size={15}/></button><div className="toolbar-group">
             {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
           </div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
-          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button></div>
+          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button></div>
           <div className="canvas-wrap" ref={canvasArea}>
-            <Board project={project} devices={devices} selection={selection} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onCancelMove={() => setGhost(null)} onView={setView} onAdd={addDevice} onRouteChange={updateWire} />
+            <Board project={displayProject} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onCancelMove={() => {setGhost(null);setGroupGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} />
             <div className="zoom"><IconButton title="Уменьшить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom / 1.2, 0.55, maxZoom) })}><Minus size={16}/></IconButton><span>{Math.round(view.zoom * 100)}%</span><IconButton title="Увеличить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom * 1.2, 0.55, maxZoom) })}><Plus size={16}/></IconButton><i/><IconButton title="Показать весь щит" onClick={fitBoard}><Crosshair size={16}/></IconButton></div>
           </div>
           <div className="statusbar"><span>{status}</span><span>{project.devices.length} мод. <b>·</b> {project.wires.length} пров. <b>·</b> {millimeters(length)} мм</span></div>
@@ -309,13 +323,13 @@ function App({initial}:{initial:Project}) {
 
         {rightOpen&&<div className="pane-grip right-grip" role="separator" aria-label="Ширина свойств" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'right')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
         {rightOpen&&<aside className="inspector">
-          <div className="pane-heading"><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedDevice ? 'Модуль' : selectedWire ? 'Соединение' : 'Проект'}</p></div><IconButton title="Свернуть свойства" onClick={()=>setRightOpen(false)}><X size={15}/></IconButton></div>
-          {selectedDevice && model ? <div className="inspector-content" key={selectedDevice.id}>
+          <div className="pane-heading"><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedIds.length>1?'Группа':selectedDevice ? 'Модуль' : selectedWire ? 'Соединение' : 'Проект'}</p></div><IconButton title="Свернуть свойства" onClick={()=>setRightOpen(false)}><X size={15}/></IconButton></div>
+          {selectedIds.length>1?<div className="inspector-content"><div className="object-title"><h3>Выбрано: {selectedIds.length}</h3><p>Перетащите любую выбранную фигуру для перемещения группы.</p></div><label className="field">Перенести группу на слой<select aria-label="Слой группы" value="" onChange={e=>{const layer=e.target.value;if(!layer)return;const ids=new Set(selectedIds);if(layerFlag(project,layer,'locked')||layerFlag(project,layer,'hidden')||project.devices.some(d=>ids.has(d.id)&&layerFlag(project,d.layerId,'locked'))){setError('Слой недоступен.');return;}commit({...project,devices:project.devices.map(d=>ids.has(d.id)?{...d,layerId:layer}:d)});}}><option value="">Выберите слой</option>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><button className="button secondary" onClick={duplicateSelected}>Дублировать группу</button><button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить группу</button><button className="button secondary" onClick={()=>setSelection(null)}>Снять выделение</button></div>:selectedDevice && model ? <div className="inspector-content" key={selectedDevice.id}>
             <div className="object-title"><h3>{model.name}</h3><span>{model.code}</span>{!isCatalogModel(selectedDevice.model)&&<small>Архивная фигура из старого файла; в новом каталоге недоступна.</small>}{model.brand&&<small>{model.brand} {model.series}</small>}{model.parameters&&<p>{model.parameters}</p>}</div>{model.customId&&<button className="button secondary" onClick={()=>setFigureDraft(project.customFigures.find(f=>f.id===model.customId)!)}>Редактировать фигуру</button>}
             <label className="field">Слой<select aria-label="Слой модуля" value={selectedDevice.layerId??'base'} disabled={layerFlag(project,selectedDevice.layerId,'locked')} onChange={e=>updateDevice({...selectedDevice,layerId:e.target.value})}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><label className="field">Обозначение<input key={selectedDevice.label} aria-label="Обозначение" defaultValue={selectedDevice.label} maxLength={40} onBlur={event => { if (event.target.value.trim() !== selectedDevice.label) updateDevice({ ...selectedDevice, label: event.target.value.trim() }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}/></label>
             <label className="field">Описание<textarea key={selectedDevice.notes} aria-label="Описание" defaultValue={selectedDevice.notes} maxLength={250} placeholder="Например, освещение" onBlur={event => { if (event.target.value !== selectedDevice.notes) updateDevice({ ...selectedDevice, notes: event.target.value }); }}/></label>
             <dl className="metrics"><div><dt>Размер</dt><dd>{millimeters(model.width)} × {millimeters(model.height)} мм</dd></div><div><dt>X</dt><dd>{millimeters((ghost ?? selectedDevice).x)} мм</dd></div><div><dt>Y</dt><dd>{millimeters((ghost ?? selectedDevice).y)} мм</dd></div><div><dt>Контакты</dt><dd>{model.contacts.length}</dd></div></dl>
-            <button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить модуль</button>
+            <button className="button secondary" onClick={duplicateSelected}>Дублировать модуль</button><button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить модуль</button>
           </div> : selectedWire || mode === 'wire' ? <div className="inspector-content">
             <div className="object-title"><h3>{selectedWire ? `Провод ${wireIndex(project.wires,selectedWire)}` : 'Новый провод'}</h3><span>{selectedWire ? `${wireKindName(selectedWire)} · ${millimeters(routeLength(wireRoute(devices, selectedWire, project)))} мм по трассе` : status}</span></div>
             {selectedWire && <dl className="metrics"><div><dt>Откуда</dt><dd>{endpointName(devices, selectedWire.from)}</dd></div><div><dt>Куда</dt><dd>{endpointName(devices, selectedWire.to)}</dd></div></dl>}
