@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, ArrowRight, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
+import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
 import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan } from './model';
 import './styles.css';
 import { WireSettings } from './WireSettings';
@@ -346,4 +346,19 @@ function App({initial}:{initial:Project}) {
   </>;
 }
 
-void loadProjectLocal().then(initial=>createRoot(document.getElementById('root')!).render(<App initial={initial}/>));
+async function boot(){
+  const root=document.getElementById('root')!;
+  const embedded=document.getElementById('din-embedded-library');
+  try{
+    if(embedded){
+      root.textContent='Загрузка встроенной библиотеки оборудования…';
+      const bytes=Uint8Array.from(atob(embedded.textContent!.trim()),c=>c.charCodeAt(0));
+      const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      registerEmbeddedFigures(await new Response(stream).text());
+      embedded.remove();
+    }
+    const initial=await loadProjectLocal();
+    createRoot(root).render(<App initial={initial}/>);
+  }catch(error){root.textContent='Не удалось загрузить встроенную библиотеку: '+(error instanceof Error?error.message:String(error));}
+}
+void boot();
