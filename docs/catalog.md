@@ -15,3 +15,5 @@ P2: ленты Arlight и другие, MONO/CCT/RGB/RGBW/RGB+CCT/COB, 12/24/48 
 - EKF: JXB-ST в локальной библиотеке (покрытие частичное, многие исходные фигуры без контактов). Источники: https://ekfgroup.com/ru/catalog/klemmnye-kolodki-jxb-st-pruzhinnye и https://ekfgroup.com/ru/catalog/klemmnye-kolodki-jxb-vintovye .
 - DKC: в локальной библиотеке среди 25 фигур DKC нет DIN-клемм. Официальная серия Nuputuk: https://www.dkc.ru/ru/catalog/1792/ . Пилот VPR-1.5-GY, VPR-1.5-BU, VPR-2.5-TWIN-GY, VPR-2.5-TWIN-BU, VPR-4-BU, данные ширины/длины и количества выводов: https://www.dkc.ru/ru/catalog/1802/ . SVG собственной разработки; точки подключения условные.
 - Приёмка полного каталога: сопоставление уникальных SKU с официальными каталогами, настоящие размеры, контактная разметка, отдельные совместимые аксессуары, отсутствие дублей, ведомость по SKU. Phoenix Contact после этих двух производителей.
+
+Актуальный снимок и матрица охвата v0.4.15: [Аудит DIN-клемм EKF и DKC](terminal-catalog-audit.md).

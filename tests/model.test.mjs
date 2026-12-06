@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-const source=fs.readFileSync(new URL('../src/model.ts',import.meta.url),'utf8').replace("import equipmentLibrary from './equipment-library.json';",'const equipmentLibrary = '+fs.readFileSync(new URL('../src/equipment-library.json',import.meta.url),'utf8')+';');
+const source=fs.readFileSync(new URL('../src/model.ts',import.meta.url),'utf8').replace("import equipmentLibrary from './equipment-library.json';",'const equipmentLibrary = '+fs.readFileSync(new URL('../src/equipment-library.json',import.meta.url),'utf8')+';').replace("import terminalCatalogData from './terminal-catalog.json';",'const terminalCatalogData = '+fs.readFileSync(new URL('../src/terminal-catalog.json',import.meta.url),'utf8')+';');
 const js=stripTypeScriptTypes(source,{mode:'strip'});
 const m=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 const testBase = [ ['mcb1',18,1],['mcb2',36,2],['mcb3',54,3],['rcd4',72,4] ].map(([id,width,poles])=>({id,name:id,brand:'Test fixture',series:'',category:'Test fixture',code:id,prefix:'QF',width,height:60,svg:'<svg xmlns="http://www.w3.org/2000/svg"><rect width="18" height="60"/></svg>',source:'test only',license:'test',contacts:['top','bottom'].flatMap(side=>Array.from({length:poles},(_,pole)=>({side,id:side+'-'+pole,x:(pole+.5)*width/poles,y:side==='top'?0:60,name:String(pole*2+(side==='top'?1:2))}))),snapPoints:[],snapLines:[],variants:[]}));
@@ -89,4 +89,35 @@ test('terminal assembly uses manufacturer SKU dimensions and preserves connected
  assert.deepEqual(round(changed),changed);assert.equal(m.equipmentSummary(changed).find(r=>r.code==='VPR-1.5-GY').count,2);
  assert.throws(()=>m.changeTerminalAssembly(changed,'assembly-1',[{id:'b',model:blue}],'XT1','base'),/подключённую/);
  const duplicate=m.duplicateSelection(changed,['a','b','c']);assert.ok(duplicate);assert.notEqual(duplicate.project.devices.at(-1).assembly,'assembly-1');
+});
+test('official terminal snapshot has unique SKUs, complete direct-rail terminal dimensions and distinct SVG model IDs',()=>{
+ const records=m.terminalCatalog;assert.equal(new Set(records.map(r=>r.brand+':'+r.code.toLowerCase())).size,records.length);
+ for(const [brand,expected] of [['DKC',206],['EKF',136]]){
+  const terms=records.filter(r=>r.brand===brand&&r.kind==='terminal');assert.equal(terms.length,expected);assert.ok(terms.every(r=>m.terminalPlaceable(r)&&r.ports>0));
+  const models=m.terminalModels(brand).filter(model=>terms.some(r=>r.code===model.code));assert.equal(models.length,expected);assert.equal(new Set(models.map(x=>x.id)).size,expected);
+  for(const model of models){const r=m.terminalProduct(brand,model.code);assert.equal(model.width,r.width);assert.equal(model.height,r.length);assert.equal(model.contacts.length,r.ports);assert.ok(model.contacts.every(c=>c.x>=0&&c.x<=model.width&&c.y>=0&&c.y<=model.height));assert.ok(model.artwork.image.startsWith('data:image/svg+xml'));assert.ok(model.source.startsWith('https://'));}
+ }
+ assert.notEqual(m.terminalModels('EKF').find(x=>x.code==='plc-jxb-2.4/35gy').id,m.terminalModels('EKF').find(x=>x.code==='plc-jxb-2-4/35gy').id);
+ assert.equal(m.getModel('dkc-vpr-2-5-twin-gy').contacts[2].y,53.7);
+});
+test('terminal accessory BOM positions persist, aggregate, reorder and duplicate without occupying DIN space',()=>{
+ const p=m.blankProject('extras','free'),parts=[{id:'a',model:'dkc-vpr-1-5-gy'},{id:'b',model:'dkc-vpr-1-5-bu'},{id:'stop',model:'dkc-uk-e'}];
+ const extras=[{brand:'DKC',code:'SBF-2-3.5',count:2},{brand:'DKC',code:'UK-E',count:1},{brand:'EKF',code:'zb-st-1.5-0',count:3}];
+ const q=m.changeTerminalAssembly(p,'assembly',parts,'XT1','base',extras).project;
+ assert.deepEqual(round(q),q);assert.equal(q.devices.length,3);assert.equal(q.devices[2].x-q.devices[0].x,7);
+ const bom=m.equipmentSummary(q);assert.equal(bom.find(r=>r.code==='UK-E').count,2);assert.equal(bom.find(r=>r.code==='SBF-2-3.5').count,2);assert.equal(bom.find(r=>r.code==='zb-st-1.5-0').count,3);
+ const reordered=m.changeTerminalAssembly(q,'assembly',[parts[2],parts[1],parts[0]],'XT1','base').project;assert.deepEqual(reordered.devices[0].terminalExtras,extras);assert.equal(reordered.devices.filter(d=>d.terminalExtras).length,1);
+ const dup=m.duplicateSelection(reordered,reordered.devices.map(d=>d.id));assert.ok(dup);assert.equal(m.equipmentSummary(dup.project).find(r=>r.code==='SBF-2-3.5').count,4);
+ assert.throws(()=>m.validateTerminalExtras([{brand:'DKC',code:'not-a-real-sku',count:1}]));
+ assert.throws(()=>m.validateTerminalExtras([{brand:'DKC',code:'VPR-1.5-GY',count:1}]));
+ assert.throws(()=>m.validateTerminalExtras([{brand:'DKC',code:'SBF-2-3.5',count:0}]));
+ assert.throws(()=>m.validateTerminalExtras([extras[0],extras[0]]));
+});
+test('accessory candidate matches source SKU explicitly, not arbitrary same-brand equipment',()=>{
+ const plate=m.terminalProduct('EKF','sak-st-1.5/2.5'),model=m.terminalModels('EKF').find(m=>m.code==='plc-jxb-st-1.5');assert.ok(m.accessoryMatches(plate,[model]));assert.equal(m.accessoryMatches(plate,[m.getModel('dkc-vpr-1-5-gy')]),false);
+});
+test('end plate with official thickness and exact host match gets explicitly schematic envelope, not fabricated dimensions',()=>{
+ const r=m.terminalProduct('DKC','D-TUR-16'),d=m.terminalDrawableRecord(r);assert.equal(r.length,undefined);assert.equal(d.width,2.2);assert.equal(d.length,m.terminalProduct('DKC','TUR-16').length);assert.equal(d.envelope,true);
+ assert.ok(m.terminalModels('DKC').find(x=>x.code===r.code).parameters.includes('условная длина'));
+ assert.equal(m.terminalDrawableRecord(m.terminalProduct('DKC','SBF-2-3.5')),undefined);
 });

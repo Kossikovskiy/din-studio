@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { performance } from 'node:perf_hooks';
-const source=fs.readFileSync(new URL('../src/model.ts',import.meta.url),'utf8').replace("import equipmentLibrary from './equipment-library.json';",'const equipmentLibrary = '+fs.readFileSync(new URL('../src/equipment-library.json',import.meta.url),'utf8')+';');
+const source=fs.readFileSync(new URL('../src/model.ts',import.meta.url),'utf8').replace("import equipmentLibrary from './equipment-library.json';",'const equipmentLibrary = '+fs.readFileSync(new URL('../src/equipment-library.json',import.meta.url),'utf8')+';').replace("import terminalCatalogData from './terminal-catalog.json';",'const terminalCatalogData = '+fs.readFileSync(new URL('../src/terminal-catalog.json',import.meta.url),'utf8')+';');
 const m=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(source,{mode:'strip'})).toString('base64'));
 m.registerEmbeddedFigures(fs.readFileSync(process.env.DIN_STUDIO_LIBRARY || '../DIN Studio — библиотека Visio.json','utf8').replace(/^\uFEFF/,''));
 const p=m.blankProject('Тест DIN Studio — плотная компоновка (не монтажная схема)','free');

@@ -91,6 +91,7 @@ export function BoardArt({ devices, project, print = false }: { devices: Device[
 
 function DeviceLabel({ device }: { device: Device }) {
   const model = deviceModel(device)!;
+    if(device.assembly&&device.label){const x=model.width/2,y=-1.5;return <text x={x} y={y} transform={`rotate(-90 ${x} ${y})`} textAnchor="start" dominantBaseline="middle" className="device-label" style={{fontSize:Math.min(3.1,model.width*.72),strokeWidth:.35}}>{device.label}</text>;}
   return device.label ? <text x={model.width / 2} y="-6" textAnchor="middle" className="device-label">{device.label}</text> : null;
 }
 
