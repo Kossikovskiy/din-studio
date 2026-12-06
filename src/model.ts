@@ -4,7 +4,7 @@ import terminalCatalogData from './terminal-catalog.json';
 export type Point = { x: number; y: number };
 export type Side = 'top' | 'bottom';
 export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
-export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[] };
+export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[]; terminalPorts?:TerminalPortLayout };
 export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
 export type Guide = { id: string; axis: 'x' | 'y'; position: number };
 export type BusKind='bar'|'comb';
@@ -184,10 +184,40 @@ function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant
 const sameFigure=(a:CustomFigure,b:CustomFigure)=>JSON.stringify(a)===JSON.stringify(b);
 export function stripEmbeddedDuplicates(figures:CustomFigure[]){return figures.filter(f=>{const built=embeddedFigures.get(f.id);return !built||!sameFigure(built,f);});}
 function terminalRoutingAnchors(m:Model):Model{const known:Record<string,number>={'plc-jxb-st-1.5':2,'plc-jxb-st-1.5-pen':2,'plc-jxb-st-1.5-3':3,'plc-jxb-st-1.5-4':4,'plc-jxb-st-2.5-3':3,'plc-jxb-st-2.5-4':4};const n=known[m.code.toLowerCase()];if(!n||m.contacts.length||catalogBrand(m)!=='EKF')return m;return {...m,parameters:'Условные точки подключения, не координаты отверстий; число выводов по каталогу EKF',contacts:Array.from({length:n},(_,i)=>({id:'routing-'+(i+1),name:String(i+1),side:i<Math.floor(n/2)?'top':'bottom',x:m.width/2,y:i<Math.floor(n/2)?i*7:m.height-(n-1-i)*7}))};}
-export type TerminalVisual={brand:'DKC'|'EKF';code:string;width:number;height:number;cadWidth:number;cadLength:number;source:string;license:string;svg:string};
+export type TerminalPortPlacement={id:string;x:number;y:number;side:Side};
+export type TerminalPortLayout={source:'manual'|'cad';ports:TerminalPortPlacement[]};
+export type TerminalVisual={brand:'DKC'|'EKF';code:string;width:number;height:number;cadWidth:number;cadLength:number;source:string;license:string;svg:string;portHints?:TerminalPortPlacement[];portHintBasis?:string};
 const terminalVisuals=new Map<string,TerminalVisual>();
 export function terminalVisualCount(){return terminalVisuals.size;}
 export function hasTerminalVisual(m:Model){return terminalVisuals.has(m.id);}
+export function isTerminalPortDevice(d:Device){const m=getModel(d.model);return !!m&&terminalSkuRecord(m)?.kind==='terminal'&&m.contacts.length>0&&m.contacts.every(c=>typeof c.id==='string')&&new Set(m.contacts.map(c=>c.id)).size===m.contacts.length&&!d.frame&&!d.bus&&!d.cross;}
+export function validateTerminalPorts(raw:unknown,m:Model):TerminalPortLayout{
+ if(!isRecord(raw)||!['manual','cad'].includes(String(raw.source))||!Array.isArray(raw.ports)||!m.contacts.length||raw.ports.length!==m.contacts.length)throw Error('Требуется разметка всех существующих контактов.');
+ const seen=new Set<string>(),byId=new Map<string,TerminalPortPlacement>();
+ for(const p of raw.ports){
+  if(!isRecord(p)||typeof p.id!=='string'||!m.contacts.some(c=>c.id===p.id)||seen.has(p.id)||!inRange(p.x,0,m.width)||!inRange(p.y,0,m.height)||(p.side!=='top'&&p.side!=='bottom'))throw Error('Некорректный контакт: ID, сторона или координаты.');
+  if([...byId.values()].some(q=>Math.hypot(q.x-Number(p.x),q.y-Number(p.y))<.1))throw Error('Две точки подключения совпадают.');
+  seen.add(p.id);byId.set(p.id,{id:p.id,x:p.x,y:p.y,side:p.side});
+ }
+ return {source:raw.source as TerminalPortLayout['source'],ports:m.contacts.map(c=>byId.get(c.id!)!)};
+}
+export function terminalCadLayout(m:Model):TerminalPortLayout|undefined{const h=terminalVisuals.get(m.id)?.portHints;return h?{source:'cad',ports:h.map(p=>({...p}))}:undefined;}
+export function terminalCadBasis(m:Model){return terminalVisuals.get(m.id)?.portHintBasis;}
+export function withNewTerminalPorts(d:Device):Device{const m=getModel(d.model),hint=m&&terminalCadLayout(m);return hint&&isTerminalPortDevice(d)?{...d,terminalPorts:hint}:d;}
+export function deviceTerminalContacts(d:Device,m:Model):Contact[]{return d.terminalPorts?m.contacts.map(c=>{const p=d.terminalPorts!.ports.find(p=>p.id===c.id);return p?{...c,...p}:c}):m.contacts;}
+export function changeTerminalPorts(project:Project,id:string,raw:TerminalPortLayout|undefined):Project{
+ const old=project.devices.find(d=>d.id===id);if(!old||!isTerminalPortDevice(old)||layerFlag(project,old.layerId,'locked'))throw Error('Разметка этой клеммы недоступна.');
+ const base=getModel(old.model)!,prev=deviceModel(old)!;
+ const next:Device={...old};if(raw===undefined)delete next.terminalPorts;else next.terminalPorts=validateTerminalPorts(raw,base);
+ const model=deviceModel(next)!;
+ const move=(e:Endpoint,w:Wire)=>{if(e.device!==id)return {endpoint:e,changed:false};const cid=e.contactId??contactId(prev,e.side,e.pole),a=prev.contacts.find(c=>c.id===cid),b=model.contacts.find(c=>c.id===cid);if(!a||!b)throw Error('Контакт не найден.');
+  const pole=contactsOn(model,b.side).indexOf(b),changed=a.x!==b.x||a.y!==b.y||a.side!==b.side||pole!==e.pole;
+  if(changed&&layerFlag(project,w.layerId,'locked'))throw Error('Подключённый провод заблокирован.');
+  return {endpoint:{...e,contactId:cid,side:b.side,pole},changed};
+ };
+ const wires=project.wires.map(w=>{const a=move(w.from,w),b=move(w.to,w);if(!a.changed&&!b.changed)return w;const {sourceRoute,...rest}=w;return {...rest,from:a.endpoint,to:b.endpoint};});
+ return {...project,devices:project.devices.map(d=>d.id===id?next:d),wires};
+}
 /** A local artwork-only overlay. Model IDs, dimensions, contact IDs and contact points are invariant. */
 export function registerTerminalVisuals(text:string){
  if(text.length>24*1024*1024)throw Error('Пакет CAD-визуалов слишком большой.');
@@ -199,14 +229,15 @@ export function registerTerminalVisuals(text:string){
   if(!inRange(v.width,.1,1000)||!inRange(v.height,.1,1000)||Math.abs(v.width-model.width)>.001||Math.abs(v.height-model.height)>.001||!inRange(v.cadWidth,.1,1000)||!inRange(v.cadLength,.1,1000)||Math.abs(v.cadWidth-model.width)>Math.max(.5,model.width*.02)||Math.abs(v.cadLength-model.height)>Math.max(.8,model.height*.015))throw Error('CAD-габариты не соответствуют модели '+r.code+'.');
   const svg=validateSvg(v.svg),view=svg.match(/<svg[^>]*\bviewBox\s*=\s*["']([^"']+)["']/)?.[1].trim().split(/[\s,]+/).map(Number);
   if(!view||view.length!==4||view.some(x=>!Number.isFinite(x))||Math.abs(view[0])>.001||Math.abs(view[1])>.001||Math.abs(view[2]-model.width)>.001||Math.abs(view[3]-model.height)>.001)throw Error('Неверный viewBox CAD-визуала '+r.code+'.');
-  pending.set(model.id,{brand:r.brand,code:r.code,width:model.width,height:model.height,cadWidth:v.cadWidth,cadLength:v.cadLength,source:safeText(v.source,500),license:safeText(v.license,500),svg});
+  const hints=v.portHints===undefined?undefined:validateTerminalPorts({source:'cad',ports:v.portHints},model).ports;if(hints&&(r.kind!=='terminal'||!safeText(v.portHintBasis,500)))throw Error('Нет основания разметки CAD.');
+  pending.set(model.id,{brand:r.brand,code:r.code,width:model.width,height:model.height,cadWidth:v.cadWidth,cadLength:v.cadLength,source:safeText(v.source,500),license:safeText(v.license,500),svg,...(hints?{portHints:hints,portHintBasis:safeText(v.portHintBasis,500)}:{})});
  }
  const custom=catalog.filter(m=>!!m.customId);
  terminalVisuals.clear();for(const [id,v] of pending)terminalVisuals.set(id,v);resetCatalog(custom);
 }
 function applyTerminalVisual(m:Model):Model{
  const v=terminalVisuals.get(m.id);if(!v)return m;
- return {...m,parameters:'Фронтальная проекция официальной CAD-геометрии. Точки подключения сохранены из модели редактора; сверка отверстий отдельно.',attributes:{...m.attributes,'Графика':'Локальная проекция STEP; цвет условный','Источник визуала':v.source,'CAD W/L':v.cadWidth.toFixed(3)+' × '+v.cadLength.toFixed(3)+' мм','Права визуала':v.license},artwork:{x:0,y:0,width:m.width,height:m.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(v.svg)}};
+ return {...m,parameters:v.portHints?'Фронтальная CAD-проекция; для новых экземпляров доступна разметка центров вводов.':'Фронтальная проекция официальной CAD-геометрии. Точки подключения сохранены из модели редактора; сверка отверстий отдельно.',attributes:{...m.attributes,'Графика':'Локальная проекция STEP; цвет условный','Источник визуала':v.source,'CAD W/L':v.cadWidth.toFixed(3)+' × '+v.cadLength.toFixed(3)+' мм','Права визуала':v.license},artwork:{x:0,y:0,width:m.width,height:m.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(v.svg)}};
 }
 function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
 export function setCustomFigures(figures:CustomFigure[]){resetCatalog(stripEmbeddedDuplicates(figures).flatMap(f=>figureModels(f,true)));}
@@ -260,7 +291,7 @@ export function catalogType(model:Model):string{
  if(t.includes('щит')||t.includes('шкаф')||t.includes('рама')||t.includes('din-рейк'))return 'Корпуса и монтаж';
  return model.category||'Прочее';
 }
-export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m;}
+export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m&&d.terminalPorts?{...m,contacts:deviceTerminalContacts(d,m)}:m;}
 export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
@@ -428,7 +459,7 @@ function routeSingle(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'g
 const routeCache=new WeakMap<object,{devices:Device[];guides:Guide[];wires:Wire[];signature:string;routes:Map<string,Point[]>}>();
 export function wireRoute(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'guides'>):Point[]{
  if(wire.sourceRoute?.length||!project||!project.wires.includes(wire)||!wire.avoidObstacles||wire.waypoints?.length||wire.bundle)return routeSingle(devices,wire,project);
- const signature=JSON.stringify([devices.map(d=>[d.id,d.model,d.x,d.y,d.bus,d.cross]),project.wires,project.guides]);
+ const signature=JSON.stringify([devices.map(d=>[d.id,d.model,d.x,d.y,d.bus,d.cross,d.terminalPorts]),project.wires,project.guides]);
  let cache=routeCache.get(project);
  if(!cache||cache.devices!==devices||cache.guides!==project.guides||cache.wires!==project.wires||cache.signature!==signature){
   const routes=new Map<string,Point[]>(),traffic:RouteSegment[]=[];
@@ -471,7 +502,7 @@ function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
   const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
   if (!model || (board.free ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001)) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
-  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
+  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
   if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
@@ -556,6 +587,7 @@ export function equipmentVariants(model:Model):Model[]{
  return catalog.filter(m=>m.id!==model.id&&!!m.code&&m.code!==model.code&&m.width===model.width&&m.height===model.height&&contactLayout(m)===geometry&&((model.familyId&&m.familyId===model.familyId)||(model.source&&m.source===model.source&&catalogBrand(m)===catalogBrand(model)))).sort((a,b)=>a.code.localeCompare(b.code,'ru'));
 }
 export function changeEquipmentVariant(project:Project,deviceId:string,targetId:string):Project|undefined{
+ if(project.devices.find(d=>d.id===deviceId)?.terminalPorts)return;
  const d=project.devices.find(d=>d.id===deviceId),old=d&&getModel(d.model),target=getModel(targetId);if(!d||!old||!target||layerFlag(project,d.layerId,'locked')||!equipmentVariants(old).some(m=>m.id===targetId))return;
  const mapped=(e:Endpoint):Endpoint|undefined=>{if(e.device!==deviceId)return e;const c=e.contactId?old.contacts.find(c=>c.id===e.contactId):contactsOn(old,e.side)[e.pole];if(!c)return;const matches=target.contacts.filter(t=>t.side===c.side&&t.name===c.name&&t.x===c.x&&t.y===c.y);if(matches.length!==1)return;const t=matches[0],pole=contactsOn(target,t.side).indexOf(t);return {...e,side:t.side,pole,contactId:contactId(target,t.side,pole)};};
  const wires:Wire[]=[];for(const w of project.wires){if((w.from.device===deviceId||w.to.device===deviceId)&&layerFlag(project,w.layerId,'locked'))return;const from=mapped(w.from),to=mapped(w.to);if(!from||!to)return;wires.push({...w,from,to});}
@@ -716,7 +748,7 @@ export function changeTerminalAssembly(project:Project,assembly:string,parts:Ter
  const width=parts.reduce((sum,p)=>sum+getModel(p.model)!.width,0),height=Math.max(...parts.map(p=>getModel(p.model)!.height)),board=projectEnclosure(project);
  const anchor=old.length?{x:old[0].x,y:old[0].y+deviceModel(old[0])!.height/2-height/2}:findSlot({...getModel(parts[0].model)!,width,height,graphic:false},outside,board);
  if(!anchor)throw Error('Нет свободного места для сборки.');
- let x=anchor.x,num=0;const devices=parts.map(p=>{const m=getModel(p.model)!,prev=oldMap.get(p.id),d:Device={...prev,id:p.id,model:p.model,assembly,layerId,label:terminalKind(m)==='terminal'?label.trim()+':'+(++num):'',notes:prev?.notes??'',x,y:anchor.y+(height-m.height)/2};x+=m.width;return d;});
+ let x=anchor.x,num=0;const devices=parts.map(p=>{const m=getModel(p.model)!,prev=oldMap.get(p.id),d:Device={...prev,id:p.id,model:p.model,assembly,layerId,label:terminalKind(m)==='terminal'?label.trim()+':'+(++num):'',notes:prev?.notes??'',x,y:anchor.y+(height-m.height)/2};x+=m.width;return prev?d:withNewTerminalPorts(d);});
  for(const d of devices)delete d.terminalExtras;if(accessoryList.length)devices[0].terminalExtras=accessoryList;
  for(const d of devices){const m=deviceModel(d)!;if(!deviceFits(d,{...m,graphic:false},outside)||Math.abs(d.x)>FREE_LIMIT||Math.abs(d.y)>FREE_LIMIT||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT||!board.free&&(d.x<0||d.y<0||d.x+m.width>board.width+.001||d.y+m.height>board.height+.001))throw Error('Сборка пересекает оборудование или выходит за границы.');}
  const nextMap=new Map(devices.map(d=>[d.id,d]));

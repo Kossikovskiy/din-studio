@@ -135,3 +135,19 @@ test('local CAD visual overlay changes artwork only and survives catalog resets'
  assert.throws(()=>m.registerTerminalVisuals(pack([v,v])));
  m.registerTerminalVisuals(pack([]));assert.equal(m.terminalVisualCount(),0);assert.equal(m.getModel(old.id).artwork.image,old.artwork.image);
 });
+test('CAD port hints are opt-in per existing instance and default only on new terminals',()=>{
+ const model=m.getModel('dkc-vpr-2-5-twin-gy'),v={brand:'DKC',code:model.code,width:model.width,height:model.height,cadWidth:5.15,cadLength:60.64,source:'https://www.dkc.ru/ru/support/drawings/2248831/',license:'local fixture',svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${model.width} ${model.height}"><rect width="${model.width}" height="${model.height}"/></svg>`,portHints:[{id:'p1',x:2.81,y:7.09,side:'top'},{id:'p2',x:2.81,y:17.41,side:'top'},{id:'p3',x:2.82,y:55.01,side:'bottom'}],portHintBasis:'reviewed fixture'};
+ const pack=visuals=>JSON.stringify({format:'din-studio-terminal-visuals',version:1,visuals});m.registerTerminalVisuals(pack([v]));
+ const a=device('a',model.id,10,10);assert.deepEqual(m.deviceModel(a).contacts,model.contacts);
+ const b=m.withNewTerminalPorts(device('b',model.id,30,10));assert.equal(b.terminalPorts.source,'cad');assert.equal(m.deviceModel(b).contacts[1].side,'top');
+ const p=m.blankProject('port fixture','free');p.devices=[a,b];p.wires=[{id:'w',from:{device:'a',side:'bottom',pole:0,contactId:'p2'},to:{device:'b',side:'top',pole:0,contactId:'p1'},color:'#344055',section:1.5,index:1,layerId:'base',sourceRoute:[m.contactPoint(p.devices,{device:'a',side:'bottom',pole:0,contactId:'p2'}),m.contactPoint(p.devices,{device:'b',side:'top',pole:0,contactId:'p1'})]}];
+ const q=m.changeTerminalPorts(p,'a',m.terminalCadLayout(model));assert.equal(q.wires[0].from.contactId,'p2');assert.equal(q.wires[0].from.side,'top');assert.equal(q.wires[0].from.pole,1);assert.equal(q.wires[0].sourceRoute,undefined);assert.deepEqual(m.contactPoint(q.devices,q.wires[0].from),{x:12.81,y:27.41});
+ assert.deepEqual(round(q),q);
+ const lock={...p,layers:[{...m.defaultLayer},{id:'locked',name:'locked',hidden:false,locked:true,exclude:false}],wires:p.wires.map(w=>({...w,layerId:'locked'}))};assert.throws(()=>m.changeTerminalPorts(lock,'a',m.terminalCadLayout(model)),/заблокирован/);
+ const bad={source:'manual',ports:v.portHints.map((p,i)=>i===1?{...p,x:v.portHints[0].x,y:v.portHints[0].y}:p)};assert.throws(()=>m.validateTerminalPorts(bad,model),/совпадают/);
+ assert.throws(()=>m.validateTerminalPorts({source:'manual',ports:v.portHints.slice(0,2)},model));
+ assert.throws(()=>m.validateTerminalPorts({source:'manual',ports:v.portHints.map((p,i)=>i===1?{...p,id:'unknown'}:p)},model));
+ const reset=m.changeTerminalPorts(q,'a',undefined);assert.equal(reset.devices[0].terminalPorts,undefined);assert.equal(reset.wires[0].from.side,'bottom');assert.equal(reset.wires[0].from.contactId,'p2');
+ const newGroup=m.changeTerminalAssembly(m.blankProject('row','free'),'assembly-1',[{id:'c',model:model.id}], 'XT1','base').project;assert.equal(newGroup.devices[0].terminalPorts.source,'cad');
+ m.registerTerminalVisuals(pack([]));assert.deepEqual(round(q),q);assert.equal(m.contactPoint(q.devices,q.wires[0].from).y,27.41);
+});

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle } from './model';
+import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
@@ -193,11 +193,11 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         const isStart = !!start && equalEndpoint(start, end);
         const count=terminalWires(project.wires,end).length;const connected=count>0;
         if (mode !== 'wire'&&!showContacts) return null;
-        const radius = model.artwork ? 1.65 : 2.4;
-        return <g key={`${side}-${pole}`} transform={`translate(${x},${y})`} className={mode === 'wire' ? 'port-target' : ''} role={mode === 'wire' ? 'button' : undefined} aria-label={mode === 'wire' ? `Контакт ${endpointName(devices, end)}` : undefined} tabIndex={mode === 'wire' ? 0 : undefined} pointerEvents={mode === 'wire' ? 'bounding-box' : 'none'} onPointerDown={event => { if (mode === 'wire' && event.button === 0) event.stopPropagation(); }} onClick={() => mode === 'wire' && onContact(end)} onKeyDown={event => { if (mode === 'wire' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onContact(end); } }}>
+        const terminal=isTerminalPortDevice(device),radius=terminal?Math.min(1.35,model.width*.25):model.artwork?1.65:2.4;const hit=terminal?Math.min(3,model.width*.43):model.artwork?3:5;
+        return <g key={`${side}-${pole}`} transform={`translate(${x},${y})`} className={mode === 'wire' ? 'port-target' : ''} role={mode === 'wire' ? 'button' : undefined} aria-label={mode === 'wire' ? `Контакт ${endpointName(devices, end)}` : undefined} tabIndex={mode === 'wire' ? 0 : undefined} pointerEvents={mode === 'wire' ? terminal?'visiblePainted':'bounding-box' : 'none'} onPointerDown={event => { if (mode === 'wire' && event.button === 0) event.stopPropagation(); }} onClick={() => mode === 'wire' && onContact(end)} onKeyDown={event => { if (mode === 'wire' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onContact(end); } }}>
           <title>{contact.name}</title>
-          {mode==='wire'&&<circle r={model.artwork ? 3 : 5} fill="transparent" />}
-          {mode==='wire'&&<circle r={isStart ? radius + 1 : radius} fill={connected || isStart ? '#6651df' : '#fcfdff'} stroke={isStart ? '#bcb1ff' : '#6651df'} strokeWidth={isStart ? 1.4 : 0.85} />}
+          {mode==='wire'&&<circle r={hit} fill="transparent" />}
+          {mode==='wire'&&<circle r={isStart ? radius+(terminal ? .35 : 1) : radius} fill={connected || isStart ? '#6651df' : '#fcfdff'} stroke={isStart ? '#bcb1ff' : '#6651df'} strokeWidth={isStart ? 1.4 : 0.85} />}
           {count>1&&<text x="-4" y={side==='top'?'-4':'6'} className="contact-label" textAnchor="end">×{count}</text>}
           {(showContacts||mode==='wire')&&<g transform={`translate(0,${side==='top'?-3:3}) rotate(${side==='top'?-90:90})`} pointerEvents="none"><rect x="0" y="-1.9" width={Math.max(4.8,contact.name.length*1.9+1.5)} height="3.8" rx=".3" fill="#fff" stroke="#9aa4b6" strokeWidth=".3"/><text x=".8" y="0" dominantBaseline="central" fontSize="2.8" fill="#313b50">{contact.name}</text></g>}
         </g>;
