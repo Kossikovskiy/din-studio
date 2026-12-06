@@ -3,9 +3,11 @@ import equipmentLibrary from './equipment-library.json';
 export type Point = { x: number; y: number };
 export type Side = 'top' | 'bottom';
 export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
-export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig };
+export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig };
 export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
 export type Guide = { id: string; axis: 'x' | 'y'; position: number };
+export type BusKind='bar'|'comb';
+export type BusConfig={kind:BusKind;role:'generic'|'neutral'|'earth';width:number;height:number;pitch:number;firstX:number;contactY:number;side:Side;poles:number;contacts:{id:string;name:string}[]};
 export type FrameRail={id:string;y:number;height:number;left?:number;right?:number};
 export type FrameConfig={width:number;height:number;standWidth:number;standInset:number;standTop:number;standBottom:number;railLeft:number;railRight:number;rails:FrameRail[]};
 export const defaultFrame:FrameConfig={width:660,height:1660,standWidth:30,standInset:8,standTop:8,standBottom:8,railLeft:30,railRight:16,rails:[80,230,380,530,680,880,1030,1210,1600].map((y,i)=>({id:'rail-'+(i+1),y,height:35}))};
@@ -175,7 +177,7 @@ export function catalogType(model:Model):string{
  if(t.includes('щит')||t.includes('шкаф')||t.includes('рама')||t.includes('din-рейк'))return 'Корпуса и монтаж';
  return model.category||'Прочее';
 }
-export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m;}
+export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m;}
 export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
@@ -343,7 +345,7 @@ function routeSingle(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'g
 const routeCache=new WeakMap<object,{devices:Device[];guides:Guide[];wires:Wire[];signature:string;routes:Map<string,Point[]>}>();
 export function wireRoute(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'guides'>):Point[]{
  if(wire.sourceRoute?.length||!project||!project.wires.includes(wire)||!wire.avoidObstacles||wire.waypoints?.length||wire.bundle)return routeSingle(devices,wire,project);
- const signature=JSON.stringify([devices.map(d=>[d.id,d.model,d.x,d.y]),project.wires,project.guides]);
+ const signature=JSON.stringify([devices.map(d=>[d.id,d.model,d.x,d.y,d.bus]),project.wires,project.guides]);
  let cache=routeCache.get(project);
  if(!cache||cache.devices!==devices||cache.guides!==project.guides||cache.wires!==project.wires||cache.signature!==signature){
   const routes=new Map<string,Point[]>(),traffic:RouteSegment[]=[];
@@ -383,10 +385,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 const isCoordinate = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.model !== 'string' || typeof value.label !== 'string' || typeof value.notes !== 'string' || !isCoordinate(value.x) || !isCoordinate(value.y)) throw new Error('В файле есть некорректный модуль.');
-  const frame=value.frame===undefined?undefined:validateFrame(value.frame);const base=getModel(value.model);if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base;
+  const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);if(frame&&bus)throw new Error('Фигура не может быть рамой и шиной одновременно.');const base=getModel(value.model);if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base;
   if (!model || (board.free ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001)) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
-  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}) };
+  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
   if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
@@ -510,5 +512,48 @@ export function changeFrame(project:Project,id:string,raw:FrameConfig,moveAttach
  for(const d of devices)if(shifts.has(d.id)&&(!deviceFits(d,deviceModel(d)!,devices,d.id)||d.y < -FREE_LIMIT||d.y+deviceModel(d)!.height>FREE_LIMIT||(!board.free&&(d.y<0||d.y+deviceModel(d)!.height>board.height))))throw new Error('После перемещения рейки аппараты перекрываются. Измените расстояния или отключите перенос оборудования.');
  const wires=project.wires.map(w=>{const a=shifts.get(w.from.device),b=shifts.get(w.to.device);if(a===undefined||a!==b)return w;return {...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,y:p.y+a}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({...p,y:p.y+a}))}:{})};});
  return {...project,devices,wires};
+}
+
+
+export const isBusModel=(m:Model)=>/греб[её]н|шин[аок]/i.test(m.name)&&!/^(?:блок|групп|держател|крышк|изолятор|комплект)/i.test(m.name);
+export const isBusDevice=(d:Device)=>!!d.bus||!!(getModel(d.model)&&isBusModel(getModel(d.model)!));
+export const busName=(b:BusConfig)=>b.kind==='comb'?'Гребёнка '+b.poles+'P · '+b.contacts.length+' зуб. · '+b.width+' мм':'Шина'+(b.role==='neutral'?' N':b.role==='earth'?' PE':'')+' · '+b.contacts.length+' конт. · '+b.width+' мм';
+export function busContacts(b:BusConfig):Contact[]{return b.contacts.map((c,i)=>({...c,x:Math.round((b.firstX+i*b.pitch)*1000)/1000,y:b.contactY,side:b.side}));}
+export function validateBus(v:unknown):BusConfig{
+ if(!isRecord(v)||!['bar','comb'].includes(String(v.kind))||!inRange(v.width,1,10000)||!inRange(v.height,1,1000)||!inRange(v.pitch,.1,1000)||!inRange(v.firstX,0,v.width)||!inRange(v.contactY,0,v.height)||!['top','bottom'].includes(String(v.side))||!inRange(v.poles,1,4)||!Number.isInteger(v.poles)||!Array.isArray(v.contacts)||v.contacts.length<1||v.contacts.length>200||v.firstX+(v.contacts.length-1)*v.pitch>v.width+.0001)throw new Error('Проверьте размеры, шаг и количество контактов: все контакты должны помещаться на шине.');
+ const contacts=v.contacts.map(c=>{if(!isRecord(c)||typeof c.id!=='string'||!/^[a-zA-Z0-9_:-]{1,100}$/.test(c.id)||!safeText(c.name,100))throw new Error('Некорректный контакт шины.');return {id:c.id,name:safeText(c.name,100)};});
+ if(new Set(contacts.map(c=>c.id)).size!==contacts.length)throw new Error('Повтор идентификатора контакта.');
+ if(v.role!==undefined&&!['generic','neutral','earth'].includes(String(v.role)))throw new Error('Неизвестная роль шины.');return {kind:v.kind as BusKind,role:v.kind==='comb'?'generic':(v.role??'generic') as BusConfig['role'],width:v.width,height:v.height,pitch:v.pitch,firstX:v.firstX,contactY:v.contactY,side:v.side as Side,poles:v.kind==='bar'?1:v.poles,contacts};
+}
+export function busFromDevice(d:Device):BusConfig{
+ if(d.bus)return d.bus;const m=getModel(d.model);if(!m||!isBusModel(m))throw new Error('Эта фигура не является одиночной шиной или гребёнкой.');
+ const kind:BusKind=/греб[её]н|шина пин/i.test(m.name)?'comb':'bar';
+ const sorted=[...m.contacts].sort((a,b)=>a.x-b.x);
+ let pitch=kind==='comb'?(/шаг\s*([\d.,]+)/i.exec(m.name)?.[1]?Number(/шаг\s*([\d.,]+)/i.exec(m.name)![1].replace(',','.')):17.7):10;
+ const poleMatch=/([1-4])\s*[PР]/i.exec(m.name),poles=kind==='comb'&&poleMatch?Number(poleMatch[1]):1;
+ let firstX=Math.min(pitch/2,m.width/2),contactY=m.height,side:Side='bottom',contacts:{id:string;name:string}[]=[];
+ if(sorted.length){firstX=sorted[0].x;contactY=sorted[0].y;side=sorted[0].side;if(sorted.length>1)pitch=sorted[1].x-firstX;
+  if(pitch<=0||sorted.some((c,i)=>c.side!==side||Math.abs(c.y-contactY)>.001||Math.abs(c.x-firstX-i*pitch)>.001))throw new Error('Исходные контакты не образуют один ряд с равным шагом. Многорядная шина хранится без изменения.');
+  contacts=sorted.map(c=>({id:c.id??contactId(m,c.side,contactsOn(m,c.side).indexOf(c)),name:c.name}));
+ }else{const n=Math.max(1,Math.floor((m.width-firstX)/pitch)+1);contacts=Array.from({length:Math.min(200,n)},(_,i)=>({id:'p-'+(i+1),name:String(i+1)}));}
+ return validateBus({kind,role:/\bPE\b/i.test(m.name)?'earth':/\bN\b/i.test(m.name)?'neutral':'generic',width:m.width,height:m.height,pitch,firstX,contactY,side,poles,contacts});
+}
+export function changeBus(project:Project,id:string,raw:BusConfig):Project{
+ const d=project.devices.find(x=>x.id===id);if(!d||!isBusDevice(d)||layerFlag(project,d.layerId,'locked'))throw new Error('Шина недоступна для редактирования.');
+ const old=deviceModel(d)!,bus=validateBus(raw),next={...d,bus},model=deviceModel(next)!,board=projectEnclosure(project);
+ if(!deviceFits(next,model,project.devices,d.id)||next.x+model.width>FREE_LIMIT||next.y+model.height>FREE_LIMIT||(!board.free&&(next.x+model.width>board.width||next.y+model.height>board.height)))throw new Error('Шина перекрывает оборудование или выходит за границы поля.');
+ const map=(e:Endpoint,w:Wire):Endpoint=>{if(e.device!==id)return e;const oldId=e.contactId??contactId(old,e.side,e.pole);const c=model.contacts.find(c=>c.id===oldId);if(!c)throw new Error('Контакт '+(old.contacts.find(c=>c.id===oldId)?.name??oldId)+' подключён к проводу. Сначала перенесите подключение.');const pole=contactsOn(model,c.side).indexOf(c);const before=old.contacts.find(c=>c.id===oldId);if(layerFlag(project,w.layerId,'locked')&&(e.side!==c.side||e.pole!==pole||before?.x!==c.x||before?.y!==c.y))throw new Error('Связанный провод находится на заблокированном слое.');return {...e,side:c.side,pole,contactId:c.id};};
+ const wires=project.wires.map(w=>({...w,from:map(w.from,w),to:map(w.to,w)}));return {...project,devices:project.devices.map(x=>x.id===id?next:x),wires};
+}
+export function resizeBusContacts(b:BusConfig,count:number):BusConfig{
+ const n=clamp(Math.floor(count),1,200);const used=new Set(b.contacts.map(c=>c.id));const contacts=b.contacts.slice(0,n);
+ while(contacts.length<n){let id='p-'+uid();while(used.has(id))id='p-'+uid();used.add(id);contacts.push({id,name:String(contacts.length+1)});}
+ return {...b,contacts};
+}
+
+export function equipmentSummary(project:Project):Array<Model&{count:number}>{
+ const items=new Map<string,Model&{count:number}>();
+ for(const d of project.devices){if(layerFlag(project,d.layerId,'exclude')||!isCatalogModel(d.model))continue;const m=deviceModel(d);if(!m)continue;const b=d.bus;const key=b?d.model+'::'+JSON.stringify([b.kind,b.role,b.width,b.height,b.pitch,b.firstX,b.contactY,b.side,b.poles,b.contacts.length]):d.model;const row=items.get(key);if(row)row.count++;else items.set(key,{...m,id:key,count:1});}
+ return [...items.values()];
 }
 

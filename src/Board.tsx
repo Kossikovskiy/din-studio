@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, wireRoute, devicesInRectangle } from './model';
-import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig } from './model';
+import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, wireRoute, devicesInRectangle } from './model';
+import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
 export type Selection = { kind: 'device' | 'wire'; id: string } | null;
@@ -32,6 +32,12 @@ export function DeviceDrawing({ model }: { model: Model }) {
   </>;
 }
 
+export function BusDrawing({bus:b}:{bus:BusConfig}){
+ const c=busContacts(b),comb=b.kind==='comb',up=b.side==='top',body=comb?b.height*.55:b.height,by=comb&&up?b.height-body:0,r=Math.max(.25,Math.min(b.pitch*.28,b.height*.25,2.8));
+ return <g className="bus-drawing"><rect x="0" y={by} width={b.width} height={body} rx={Math.min(1.1,body*.1)} fill={comb?'#e0e4e8':b.role==='neutral'?'#8ac4e8':b.role==='earth'?'#c7d675':'#baa05b'} stroke="#675d3e" strokeWidth=".5"/>
+ {c.map((p,i)=>comb?<g key={p.id}><rect x={p.x-r*.7} y={up?p.y:by+body} width={r*1.4} height={Math.max(.3,up?by-p.y:p.y-(by+body))} fill="#c39443" stroke="#806638" strokeWidth=".25"/><circle cx={p.x} cy={p.y} r={Math.min(r,1.2)} fill="#82673b"/>{b.poles>1&&<text x={p.x} y={by+body/2} dominantBaseline="central" textAnchor="middle" fontSize={Math.min(2.8,body*.65,b.pitch*.4)} fill="#344055">{i%b.poles+1}</text>}</g>:<g key={p.id}><circle cx={p.x} cy={p.y} r={r} fill="#e7e2cb" stroke="#685c3f" strokeWidth=".38"/><path d={`M${p.x-r*.55} ${p.y}H${p.x+r*.55}`} stroke="#726446" strokeWidth=".4"/></g>)}
+ </g>;
+}
 export function FrameDrawing({frame:f}:{frame:FrameConfig}){
  const h=f.height-f.standTop-f.standBottom;
  return <g className="frame-drawing">
@@ -56,7 +62,7 @@ export function BoardArt({ devices, project, print = false }: { devices: Device[
   const enclosure = projectEnclosure(project);
   const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! }));
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
-    <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
+    <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
   return <>
     {!enclosure.free && (enclosure.panelParts ? <>{enclosure.panelParts.map((part,i)=><rect key={i} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.kind==='case'?4:1} fill={part.kind==='case'?'#f4f6fb':part.kind==='rail'?'#dee4ee':'none'} stroke={part.kind==='rail'?'#9aabc3':'#b3bfd2'} strokeWidth="0.8" strokeDasharray={part.kind==='door'||part.kind==='cover'?'3 2':undefined}/>)}</> : <><rect x="0" y="0" width={enclosure.width} height={enclosure.height} rx="5" fill={print ? '#fff' : '#f4f6fb'} stroke="#93a0ba" strokeWidth="0.65" />
     <rect x="8" y="8" width={enclosure.width - 16} height={enclosure.height - 16} rx="3" fill="none" stroke="#d3d9e7" strokeWidth="0.55" />
@@ -169,7 +175,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     const selected = selectedIds.includes(device.id);
     return <g key={device.id}>
       <g data-device={device.id} transform={`translate(${device.x},${device.y})`} role="button" aria-label={device.label ? `${device.label}, ${model.name}` : model.name} tabIndex={mode === 'select' ? 0 : -1} className="device-target" onPointerDown={event => dragDevice(event, device)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'device', id: device.id }); }}>
-        {device.frame?<FrameDrawing frame={device.frame}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
+        {device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
         {selected && <rect x="0" y="0" width={model.width} height={model.height} fill="none" stroke="#6651df" strokeWidth={1.5/scale} />}
       </g>
       {(['top', 'bottom'] as const).flatMap(side => contactsOn(model, side).map((contact, pole) => {
