@@ -106,13 +106,13 @@ export const catalog: Model[] = [
 ];
 const catalogById = new Map([...catalog,...compatibilityModels].map(model => [model.id, model]));
 const baseCatalog= [...catalog];
-const allowedTags=new Set('svg g path rect circle ellipse line polyline polygon text tspan defs linearGradient radialGradient stop clipPath mask title desc'.split(' '));
-const allowedAttrs=new Set('xmlns viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-miterlimit stroke-dashoffset fill-opacity fill-rule stroke-opacity opacity transform id font-family font-size font-weight text-anchor dominant-baseline dx dy offset stop-color stop-opacity gradientUnits gradientTransform clip-path clip-rule mask maskUnits preserveAspectRatio'.split(' '));
+const allowedTags=new Set('svg g path rect circle ellipse line polyline polygon text tspan defs linearGradient radialGradient stop clipPath mask title desc use'.split(' '));
+const allowedAttrs=new Set('xmlns viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-miterlimit stroke-dashoffset fill-opacity fill-rule stroke-opacity opacity transform id font-family font-size font-weight text-anchor dominant-baseline dx dy offset stop-color stop-opacity gradientUnits gradientTransform clip-path clip-rule mask maskUnits preserveAspectRatio href stroke-miterlimit font-stretch overflow'.split(' '));
 export function validateSvg(raw:unknown):string {
- if(typeof raw!=='string'||raw.length>250000)throw new Error('SVG отсутствует или превышает 250 КБ.');
+ if(typeof raw!=='string'||raw.length>2000000)throw new Error('SVG отсутствует или превышает 2 МБ.');
  const svg=raw.trim().replace(/^<\?xml[^?]*\?>\s*/i,'').replace(/<!--[\s\S]*?-->/g,'');
  if(!/^<svg(?:\s|>)/.test(svg)||!/<\/svg>\s*$/.test(svg)||/<!|<\?|javascript:|data:|https?:\/\/(?!www\.w3\.org\/2000\/svg)|\bon\w+\s*=|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/i.test(svg))throw new Error('SVG содержит неподдерживаемое или активное содержимое.');
- const stack:string[]=[];let count=0;let last=0;let roots=0;for(const m of svg.matchAll(/<([^<>]+)>/g)){if(svg.slice(last,m.index).includes('<')||svg.slice(last,m.index).includes('>'))throw new Error('Некорректный SVG.');last=m.index!+m[0].length;const token=m[1];const match=/^(\/?)([a-zA-Z]+)([\s\S]*)$/.exec(token);if(!match||!allowedTags.has(match[2])||++count>12000)throw new Error('Неподдерживаемый тег SVG.');const [,close,tag,tail]=match;if(close){if(tail.trim()||stack.pop()!==tag)throw new Error('Некорректная вложенность SVG.');continue;}if(!stack.length&&++roots>1)throw new Error('SVG должен иметь один корневой элемент.');const self=tail.trimEnd().endsWith('/');let attrs=self?tail.trimEnd().slice(0,-1):tail;while(attrs.trim()){const a=/^\s+([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attrs);if(!a||!allowedAttrs.has(a[1]))throw new Error('Неподдерживаемый атрибут SVG.');const v=a[2]??a[3];if(/url\s*\(/i.test(v)&&!/^url\(#[\w.-]+\)$/.test(v.trim()))throw new Error('SVG с внешними ресурсами запрещён.');attrs=attrs.slice(a[0].length);}if(!self)stack.push(tag);}
+ const stack:string[]=[];let count=0;let last=0;let roots=0;for(const m of svg.matchAll(/<([^<>]+)>/g)){if(svg.slice(last,m.index).includes('<')||svg.slice(last,m.index).includes('>'))throw new Error('Некорректный SVG.');last=m.index!+m[0].length;const token=m[1];const match=/^(\/?)([a-zA-Z]+)([\s\S]*)$/.exec(token);if(!match||!allowedTags.has(match[2])||++count>30000)throw new Error('Неподдерживаемый тег SVG.');const [,close,tag,tail]=match;if(close){if(tail.trim()||stack.pop()!==tag)throw new Error('Некорректная вложенность SVG.');continue;}if(!stack.length&&++roots>1)throw new Error('SVG должен иметь один корневой элемент.');const self=tail.trimEnd().endsWith('/');let attrs=self?tail.trimEnd().slice(0,-1):tail;while(attrs.trim()){const a=/^\s+([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attrs);if(!a||!allowedAttrs.has(a[1]))throw new Error('Неподдерживаемый атрибут SVG.');const v=a[2]??a[3];if(a[1]==='href'&&(tag!=='use'||!/^#[\w.-]+$/.test(v)))throw new Error('SVG допускает только локальные ссылки use.');if(/url\s*\(/i.test(v)&&!/^url\(#[\w.-]+\)$/.test(v.trim()))throw new Error('SVG с внешними ресурсами запрещён.');attrs=attrs.slice(a[0].length);}if(!self)stack.push(tag);}
  if(stack.length||last!==svg.length)throw new Error('Некорректный SVG.'); return svg;
 }
 const safeText=(v:unknown,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
@@ -130,7 +130,7 @@ export function validateFigure(v:unknown):CustomFigure {
 }
 export function figureModelIds(f:CustomFigure){return [f.id,...f.variants.map(v=>`${f.id}--${v.id}`)];}
 export function setCustomFigures(figures:CustomFigure[]) {catalog.splice(0,catalog.length,...baseCatalog);catalogById.clear();for(const m of [...baseCatalog,...compatibilityModels])catalogById.set(m.id,m);for(const f of figures){const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,customId:f.id,name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});for(const item of [make(),...f.variants.map(make)]){if(catalogById.has(item.id))throw new Error('Конфликт ID фигуры.');catalog.push(item);catalogById.set(item.id,item);}}}
-export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>500)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>[...baseCatalog,...compatibilityModels].some(b=>b.id===id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
+export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>3000)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>[...baseCatalog,...compatibilityModels].some(b=>b.id===id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
 export function importFigureLibrary(text:string):CustomFigure[]{const raw:unknown=JSON.parse(text);if(!isRecord(raw)||raw.format!=='panel-workbench-figures'||raw.version!==1)throw new Error('Неизвестный формат библиотеки.');return validateLibrary(raw.figures);}
 export type FigurePackageFile={name:string;text:string};
 export type ImportPlan={figures:CustomFigure[];incoming:CustomFigure[];added:number;unchanged:number;variants:number;brands:Record<string,number>};
@@ -154,6 +154,31 @@ export function prepareFigureImport(files:FigurePackageFile[],existing:CustomFig
 export function exportFigureLibrary(figures:CustomFigure[]){return JSON.stringify({format:'panel-workbench-figures',version:1,figures},null,2);}
 const neutralModelId=(id:string)=>id.replace(/^glaydino-/, 'visio-');
 export function getModel(id: string) { return catalogById.get(neutralModelId(id)); }
+export function catalogBrand(model:Model):string{
+ const text=((model.brand??'')+' '+model.name+' '+(model.series??'')).toLowerCase();
+ for(const [canonical,aliases] of [['Systeme Electric',['systeme electric','systeme9','city9']],['Schneider Electric',['schneider electric','schneider']],['Wiren Board',['wirenboard','wiren board']],['Mean Well',['mean well','meanwell']],['EKF',['ekf']],['IEK',['iek']],['ABB',['abb']],['DKC',['dkc']],['WAGO',['wago']],['Legrand',['legrand']],['Chint',['chint']],['Welrok',['welrok']],['Innel',['innel']],['Стример',['стример']]] as [string,string[]][])if(aliases.some(a=>text.includes(a)))return canonical;
+ return model.brand||'Без производителя';
+}
+export function catalogType(model:Model):string{
+ const t=(model.name+' '+(model.series??'')+' '+model.category+' '+(model.source??'')).toLowerCase();
+ if(t.includes('авдт')||t.includes('дифференциального тока')&&t.includes('автомат')||t.includes('дифференциальный автомат'))return 'АВДТ';
+ if(t.includes('узо')||t.includes('вдт')||t.includes('выключатель дифференциального тока')||t.includes('выключатели дифференциального тока'))return 'УЗО / ВДТ';
+ if(t.includes('узип')||t.includes('импульсных перенапряжений'))return 'УЗИП';
+ if(t.includes('уздп')||t.includes('дугового пробоя'))return 'УЗДП';
+ if(t.includes('выключатель нагрузки')||t.includes('выключатели нагрузки')||t.includes('рубильник'))return 'Выключатели нагрузки';
+ if(t.includes('автоматическ')||t.includes('автомат ')||t.includes('автомат 1p')||t.includes('ва 47-'))return 'Автоматические выключатели';
+ if(t.includes('контактор'))return 'Контакторы';
+ if(t.includes('блок питания')||t.includes('блоки питания')||t.includes('питание'))return 'Блоки питания';
+ if(t.includes('клемм')||t.includes('колодк'))return 'Клеммы';
+ if(t.includes('кросс-модул')||t.includes('распределительный блок'))return 'Распределительные блоки';
+ if(t.includes('шин')||t.includes('гребёнк'))return 'Шины и гребёнки';
+ if(t.includes('диммер')||t.includes('светорегулятор'))return 'Диммеры';
+ if(t.includes('контроллер'))return 'Контроллеры';
+ if(t.includes('счётчик')||t.includes('счетчик'))return 'Счётчики';
+ if(t.includes('реле'))return 'Реле';
+ if(t.includes('щит')||t.includes('шкаф')||t.includes('рама')||t.includes('din-рейк'))return 'Корпуса и монтаж';
+ return model.category||'Прочее';
+}
 export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
