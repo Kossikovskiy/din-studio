@@ -3,7 +3,7 @@ import equipmentLibrary from './equipment-library.json';
 export type Point = { x: number; y: number };
 export type Side = 'top' | 'bottom';
 export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
-export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig };
+export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string };
 export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
 export type Guide = { id: string; axis: 'x' | 'y'; position: number };
 export type BusKind='bar'|'comb';
@@ -93,7 +93,17 @@ const mapImported=(item:typeof equipmentLibrary.models[number]):Model=>({
 });
 const importedModels=equipmentLibrary.models.map(mapImported);
 const compatibilityModels:Model[]=equipmentLibrary.legacyModels.map(mapImported);
+/** Own schematic front views, official cell width/length; ports are routing anchors, not measured hole coordinates. */
+const dkcTerminals:Model[]=[
+ ['VPR-1.5-GY',3.5,45.5,'#9099a0',2],['VPR-1.5-BU',3.5,45.5,'#4089c9',2],
+ ['VPR-2.5-TWIN-GY',5.2,60.7,'#9099a0',3],['VPR-2.5-TWIN-BU',5.2,60.7,'#4089c9',3],['VPR-4-BU',6.2,55.9,'#4089c9',2]
+].map(([sku,w,h,color,count])=>{const width=Number(w),height=Number(h),code=String(sku),n=Number(count);
+ const contacts:Contact[]=Array.from({length:n},(_,i)=>({id:'p'+(i+1),name:String(i+1),side:i===0?'top':'bottom',x:width/2,y:i===0?0:height-(i-1)*7}));
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'"><rect x=".1" y=".1" width="'+(width-.2)+'" height="'+(height-.2)+'" rx=".4" fill="'+color+'" stroke="#404750" stroke-width=".2"/>'+contacts.map(c=>'<circle cx="'+c.x+'" cy="'+(c.side==='top'?2:c.y-2)+'" r="'+Math.min(width*.27,1.5)+'" fill="#343b42" stroke="#d6dce0" stroke-width=".2"/>').join('')+'<rect x=".4" y="'+(height/2-3)+'" width="'+(width-.8)+'" height="6" fill="#e4e7eb"/></svg>';
+ return {id:'dkc-'+code.toLowerCase().replace(/[^a-z0-9]+/g,'-'),name:'Клемма проходная Push-in '+code,brand:'DKC',series:'Nuputuk',category:'Клеммы и шины',code,prefix:'XT',width,height,contacts,source:'https://www.dkc.ru/ru/catalog/1802/',parameters:'Собственная схематическая фигура; координаты контактов условные',artwork:{x:0,y:0,width,height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}};
+});
 export const catalog: Model[] = [
+  ...dkcTerminals,
   ...importedModels,
 ];
 const catalogById = new Map([...catalog,...compatibilityModels].map(model => [model.id, model]));
@@ -128,7 +138,8 @@ export function figureModelIds(f:CustomFigure){return [f.id,...f.variants.map(v=
 function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.graphic?{graphic:true}:{}),...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
 const sameFigure=(a:CustomFigure,b:CustomFigure)=>JSON.stringify(a)===JSON.stringify(b);
 export function stripEmbeddedDuplicates(figures:CustomFigure[]){return figures.filter(f=>{const built=embeddedFigures.get(f.id);return !built||!sameFigure(built,f);});}
-function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog,...embeddedModels.filter(m=>!overrides.has(m.id)),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
+function terminalRoutingAnchors(m:Model):Model{const known:Record<string,number>={'plc-jxb-st-1.5':2,'plc-jxb-st-1.5-pen':2,'plc-jxb-st-1.5-3':3,'plc-jxb-st-1.5-4':4,'plc-jxb-st-2.5-3':3,'plc-jxb-st-2.5-4':4};const n=known[m.code.toLowerCase()];if(!n||m.contacts.length||catalogBrand(m)!=='EKF')return m;return {...m,parameters:'Условные точки подключения, не координаты отверстий; число выводов по каталогу EKF',contacts:Array.from({length:n},(_,i)=>({id:'routing-'+(i+1),name:String(i+1),side:i<Math.floor(n/2)?'top':'bottom',x:m.width/2,y:i<Math.floor(n/2)?i*7:m.height-(n-1-i)*7}))};}
+function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog,...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
 export function setCustomFigures(figures:CustomFigure[]){resetCatalog(stripEmbeddedDuplicates(figures).flatMap(f=>figureModels(f,true)));}
 export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>3000)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>protectedIds.has(id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
 export function registerEmbeddedFigures(text:string){const figures=importFigureLibrary(text);const models=figures.flatMap(f=>figureModels(f,false));embeddedFigures.clear();for(const f of figures)embeddedFigures.set(f.id,f);embeddedModels=models;resetCatalog([]);}
@@ -391,7 +402,7 @@ function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
   const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
   if (!model || (board.free ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001)) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
-  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}) };
+  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
   if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
@@ -449,7 +460,7 @@ export function duplicateSelection(project:Project,ids:string[],gap=10):{project
  if(!original.length||original.some(d=>!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked')))return;
  const left=Math.min(...original.map(d=>d.x)),right=Math.max(...original.map(d=>d.x+deviceModel(d)!.width)),board=projectEnclosure(project);
  const dx=right-left+gap,mapping=new Map<string,string>(),labels=new Set(project.devices.map(d=>d.label.toUpperCase()));
- const copies=original.map(d=>{const model=deviceModel(d)!,id=uid();mapping.set(d.id,id);let label=d.label;if(label){let i=1;while(labels.has((model.prefix+i).toUpperCase()))i++;label=model.prefix+i;labels.add(label.toUpperCase());}return {...d,id,label,x:d.x+dx};});
+ const assemblyCopies=new Map<string,string>();const copies=original.map(d=>{const model=deviceModel(d)!,id=uid();mapping.set(d.id,id);let label=d.label;if(label){let i=1;while(labels.has((model.prefix+i).toUpperCase()))i++;label=model.prefix+i;labels.add(label.toUpperCase());}if(d.assembly&&!assemblyCopies.has(d.assembly))assemblyCopies.set(d.assembly,uid());return {...d,id,label,x:d.x+dx,...(d.assembly?{assembly:assemblyCopies.get(d.assembly)}:{})};});
  if(copies.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT;}))return;
  const wires=normalizeWireIndices(project.wires),added:Wire[]=[],groups=new Map<string,string>(),bundles=new Map<string,string>();
  for(const w of project.wires){if(!selected.has(w.from.device)||!selected.has(w.to.device)||layerFlag(project,w.layerId,'locked'))continue;
@@ -607,4 +618,28 @@ export function convertCross(project:Project,id:string):Project{
 }
 export function resizeCrossContacts(r:CrossRow,count:number):CrossRow{
  const n=clamp(Math.floor(count),1,200),contacts=r.contacts.slice(0,n);while(contacts.length<n)contacts.push({id:'p-'+uid(),name:r.label+':'+(contacts.length+1),side:r.contacts[0]?.side??'bottom'});return {...r,contacts};
+}
+export type TerminalPart = {id:string;model:string};
+export function terminalKind(m:Model):'terminal'|'accessory'|undefined{
+ const n=m.name.toLowerCase(),c=m.category.toLowerCase();
+ if(/^(заглушка|торцев\w* пластин|ограничитель клемм|разделитель клемм)/i.test(n)&&/клемм|jxb|terminal/.test(n+' '+c))return 'accessory';
+ if(/^(колодка клеммная|клемма |terminal block)/i.test(n)&&!/смк|сигнализац|вводная|epro24/.test(n)&&/клемм|terminal/.test(c))return 'terminal';
+}
+export function terminalParts(project:Project,assembly:string){return project.devices.filter(d=>d.assembly===assembly).sort((a,b)=>a.x-b.x);}
+export function changeTerminalAssembly(project:Project,assembly:string,parts:TerminalPart[],label:string,layerId:string):{project:Project;ids:string[]}{
+ const old=terminalParts(project,assembly),oldIds=new Set(old.map(d=>d.id)),oldMap=new Map(old.map(d=>[d.id,d]));
+ if(!safeId(assembly)||!parts.length||parts.length>200||!label.trim()||label.trim().length>25||new Set(parts.map(p=>p.id)).size!==parts.length||parts.some(p=>!safeId(p.id)||!getModel(p.model)||!terminalKind(getModel(p.model)!)))throw Error('Некорректный состав сборки.');
+ if(layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')||old.some(d=>layerFlag(project,d.layerId,'locked')||!visibleDevice(project,d)))throw Error('Слой недоступен.');
+ const outside=project.devices.filter(d=>!oldIds.has(d.id));
+ if(parts.some(p=>outside.some(d=>d.id===p.id)||oldMap.has(p.id)&&oldMap.get(p.id)!.model!==p.model))throw Error('Модель существующей клеммы нельзя заменить; добавьте новую.');
+ const kept=new Set(parts.map(p=>p.id));
+ if(project.wires.some(w=>[w.from,w.to].some(e=>oldIds.has(e.device)&&!kept.has(e.device))))throw Error('Нельзя удалить подключённую клемму.');
+ const width=parts.reduce((sum,p)=>sum+getModel(p.model)!.width,0),height=Math.max(...parts.map(p=>getModel(p.model)!.height)),board=projectEnclosure(project);
+ const anchor=old.length?{x:old[0].x,y:old[0].y+deviceModel(old[0])!.height/2-height/2}:findSlot({...getModel(parts[0].model)!,width,height,graphic:false},outside,board);
+ if(!anchor)throw Error('Нет свободного места для сборки.');
+ let x=anchor.x,num=0;const devices=parts.map(p=>{const m=getModel(p.model)!,prev=oldMap.get(p.id),d:Device={...prev,id:p.id,model:p.model,assembly,layerId,label:terminalKind(m)==='terminal'?label.trim()+':'+(++num):'',notes:prev?.notes??'',x,y:anchor.y+(height-m.height)/2};x+=m.width;return d;});
+ for(const d of devices){const m=deviceModel(d)!;if(!deviceFits(d,{...m,graphic:false},outside)||Math.abs(d.x)>FREE_LIMIT||Math.abs(d.y)>FREE_LIMIT||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT||!board.free&&(d.x<0||d.y<0||d.x+m.width>board.width+.001||d.y+m.height>board.height+.001))throw Error('Сборка пересекает оборудование или выходит за границы.');}
+ const nextMap=new Map(devices.map(d=>[d.id,d]));
+ if(project.wires.some(w=>layerFlag(project,w.layerId,'locked')&&[w.from,w.to].some(e=>{const a=oldMap.get(e.device),b=nextMap.get(e.device);return a&&b&&(a.x!==b.x||a.y!==b.y||a.label!==b.label)})))throw Error('Связанный провод заблокирован.');
+ return {project:{...project,devices:[...outside,...devices]},ids:devices.map(d=>d.id)};
 }
