@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, wireRoute, devicesInRectangle } from './model';
-import type { Device, Endpoint, Model, Point, Project, Wire } from './model';
+import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, wireRoute, devicesInRectangle } from './model';
+import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
 export type Selection = { kind: 'device' | 'wire'; id: string } | null;
@@ -32,6 +32,14 @@ export function DeviceDrawing({ model }: { model: Model }) {
   </>;
 }
 
+export function FrameDrawing({frame:f}:{frame:FrameConfig}){
+ const h=f.height-f.standTop-f.standBottom;
+ return <g className="frame-drawing">
+ <rect x={f.standInset} y={f.standTop} width={f.standWidth} height={h} fill="#e7eaed" stroke="#75808d" strokeWidth=".6"/>
+ <rect x={f.width-f.standInset-f.standWidth} y={f.standTop} width={f.standWidth} height={h} fill="#e7eaed" stroke="#75808d" strokeWidth=".6"/>
+ {f.rails.map(r=>{const b=railBounds(f,r);return <g key={r.id}><rect {...b} fill="#eceef0" stroke="#737c86" strokeWidth=".8" rx=".6"/><path d={`M${b.x} ${b.y+b.height*.2}H${b.x+b.width}M${b.x} ${b.y+b.height*.8}H${b.x+b.width}`} stroke="#7b8592" strokeWidth=".6" fill="none"/><rect x={b.x+2} y={b.y+b.height*.31} width={Math.max(0,b.width-4)} height={b.height*.38} fill="#d8dde2" stroke="#8e96a0" strokeWidth=".35"/></g>;})}
+ </g>;
+}
 function pointAlong(points:Point[],distance:number):{point:Point;angle:number}{let remain=Math.max(0,distance);for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],len=Math.hypot(b.x-a.x,b.y-a.y);if(!len)continue;const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(remain<=len)return {point:{x:a.x+(b.x-a.x)*remain/len,y:a.y+(b.y-a.y)*remain/len},angle};remain-=len;}return {point:points.at(-1)!,angle:0};}
 function WireDecorations({wire,points,project,devices}:{wire:Wire;points:Point[];project:Project;devices:Device[]}){const s=wireStyle(wire);return <g pointerEvents="none">{(['start','end'] as const).map(end=>{const g=terminalGeometry(devices,wire,end,project.wires),label=wireLabel(devices,wire,project.wires,end),height=s.markWidth,loc=wireMarkGeometry(devices,wire,end,project.wires),len=loc.length,angle=loc.angle;return <g key={end}>{g.owner&&<g transform={`translate(${g.collarX},${g.tip.y}) scale(1,${g.dir})`}><rect x={-g.width*.31} y={g.pinStart} width={g.width*.62} height={g.collarStart+1-g.pinStart} rx=".18" fill="#aab5bf" stroke="#596575" strokeWidth=".22"/><path d={`M${-g.width/2} ${g.collarStart} H${g.width/2} V${g.collarStart+g.collarLength-1} L${g.width*.35} ${g.collarStart+g.collarLength} H${-g.width*.35} L${-g.width/2} ${g.collarStart+g.collarLength-1} Z`} fill={s.ferruleColor} stroke="#46556a" strokeWidth=".3"/><path d={`M${-g.width*.32} ${g.collarStart+.6} V${g.collarStart+g.collarLength-1.2}`} stroke="#ffffff" opacity=".38" strokeWidth=".35"/><title>{g.group?'Двойной':'Одинарный'} наконечник {ferruleSize(wire)} мм²</title></g>}{label&&loc&&<g transform={`translate(${loc.point.x},${loc.point.y}) rotate(${angle})`}><rect x={-len/2} y={-height/2} width={len} height={height} rx=".25" fill={s.markColor} stroke="#56504a" strokeWidth=".22"/><text textAnchor="middle" dominantBaseline="central" fontSize={Math.min(height*.76,(len-1)/Math.max(1,label.length)*1.65)} fill="#202935">{label}</text></g>}</g>;})}</g>;}
 
@@ -46,9 +54,9 @@ type Props = {
 
 export function BoardArt({ devices, project, print = false }: { devices: Device[]; project: Project; print?: boolean }) {
   const enclosure = projectEnclosure(project);
-  const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: getModel(device.model)! }));
+  const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! }));
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
-    <g key={device.id} transform={`translate(${device.x},${device.y})`}><DeviceDrawing model={model} /><DeviceLabel device={device} /></g>;
+    <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
   return <>
     {!enclosure.free && (enclosure.panelParts ? <>{enclosure.panelParts.map((part,i)=><rect key={i} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.kind==='case'?4:1} fill={part.kind==='case'?'#f4f6fb':part.kind==='rail'?'#dee4ee':'none'} stroke={part.kind==='rail'?'#9aabc3':'#b3bfd2'} strokeWidth="0.8" strokeDasharray={part.kind==='door'||part.kind==='cover'?'3 2':undefined}/>)}</> : <><rect x="0" y="0" width={enclosure.width} height={enclosure.height} rx="5" fill={print ? '#fff' : '#f4f6fb'} stroke="#93a0ba" strokeWidth="0.65" />
     <rect x="8" y="8" width={enclosure.width - 16} height={enclosure.height - 16} rx="3" fill="none" stroke="#d3d9e7" strokeWidth="0.55" />
@@ -68,7 +76,7 @@ export function BoardArt({ devices, project, print = false }: { devices: Device[
 }
 
 function DeviceLabel({ device }: { device: Device }) {
-  const model = getModel(device.model)!;
+  const model = deviceModel(device)!;
   return device.label ? <text x={model.width / 2} y="-6" textAnchor="middle" className="device-label">{device.label}</text> : null;
 }
 
@@ -156,12 +164,12 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
 
   const wires=project.wires.filter(w=>visibleWire(project,w)).map(wire=>({wire,selected:selection?.kind==='wire'&&wire.id===selection.id,points:wireRoute(devices,routeGhost?.id===wire.id?routeGhost:wire,project)}));
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
-  const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: getModel(device.model)! }));
+  const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! }));
   function drawDevice({ device, model }: (typeof figures)[number]) {
     const selected = selectedIds.includes(device.id);
     return <g key={device.id}>
       <g data-device={device.id} transform={`translate(${device.x},${device.y})`} role="button" aria-label={device.label ? `${device.label}, ${model.name}` : model.name} tabIndex={mode === 'select' ? 0 : -1} className="device-target" onPointerDown={event => dragDevice(event, device)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'device', id: device.id }); }}>
-        <DeviceDrawing model={model} /><DeviceLabel device={device} />
+        {device.frame?<FrameDrawing frame={device.frame}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
         {selected && <rect x="0" y="0" width={model.width} height={model.height} fill="none" stroke="#6651df" strokeWidth={1.5/scale} />}
       </g>
       {(['top', 'bottom'] as const).flatMap(side => contactsOn(model, side).map((contact, pole) => {

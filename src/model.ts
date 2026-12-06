@@ -3,9 +3,12 @@ import equipmentLibrary from './equipment-library.json';
 export type Point = { x: number; y: number };
 export type Side = 'top' | 'bottom';
 export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
-export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string };
+export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig };
 export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
 export type Guide = { id: string; axis: 'x' | 'y'; position: number };
+export type FrameRail={id:string;y:number;height:number;left?:number;right?:number};
+export type FrameConfig={width:number;height:number;standWidth:number;standInset:number;standTop:number;standBottom:number;railLeft:number;railRight:number;rails:FrameRail[]};
+export const defaultFrame:FrameConfig={width:660,height:1660,standWidth:30,standInset:8,standTop:8,standBottom:8,railLeft:30,railRight:16,rails:[80,230,380,530,680,880,1030,1210,1600].map((y,i)=>({id:'rail-'+(i+1),y,height:35}))};
 export type PanelConfig = { modulesPerRail: number; totalModules: number; rows: number; moduleWidth: number; rowSpacing: number; frameGap: number };
 export const defaultPanel: PanelConfig = { modulesPerRail: 12, totalModules: 72, rows: 3, moduleWidth: 18, rowSpacing: 125, frameGap: 50 };
 export const defaultLayer: Layer = { id: 'base', name: 'Основной', hidden: false, locked: false, exclude: false };
@@ -172,6 +175,7 @@ export function catalogType(model:Model):string{
  if(t.includes('щит')||t.includes('шкаф')||t.includes('рама')||t.includes('din-рейк'))return 'Корпуса и монтаж';
  return model.category||'Прочее';
 }
+export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m;}
 export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
@@ -228,7 +232,7 @@ export function deviceFits(position: Point, model: Model, devices: Device[], exc
   if (model.graphic) return true;
   return !devices.some(device => {
     if (device.id === except) return false;
-    const placed = getModel(device.model)!;
+    const placed = deviceModel(device)!;
     return !placed.graphic && position.x < device.x + placed.width - 0.001 && device.x < position.x + model.width - 0.001 &&
       position.y < device.y + placed.height - 0.001 && device.y < position.y + model.height - 0.001;
   });
@@ -259,7 +263,7 @@ export function findSlot(model: Model, devices: Device[], board: Enclosure): Poi
   }
 }
 function endpointContact(device: Device, endpoint: Endpoint) {
-  const model=getModel(device.model)!; return endpoint.contactId ? model.contacts.find(c=>c.id===endpoint.contactId)??contactsOn(model,endpoint.side)[endpoint.pole] : contactsOn(model,endpoint.side)[endpoint.pole];
+  const model=deviceModel(device)!; return endpoint.contactId ? model.contacts.find(c=>c.id===endpoint.contactId)??contactsOn(model,endpoint.side)[endpoint.pole] : contactsOn(model,endpoint.side)[endpoint.pole];
 }
 export function resolvePhaseColor(devices:Device[],from:Endpoint,to:Endpoint,draft:WireDraft,wires:Wire[]=[]):string{
  if(draft.style.kind!=='power'||draft.style.phaseMode==='manual')return draft.color;
@@ -274,7 +278,7 @@ export function contactPoint(devices: Device[], endpoint: Endpoint): Point {
 }
 export function endpointName(devices: Device[], endpoint: Endpoint) {
   const device = devices.find(item => item.id === endpoint.device)!;
-  return `${device.label || getModel(device.model)!.name}:${endpointContact(device, endpoint).name}`;
+  return `${device.label || deviceModel(device)!.name}:${endpointContact(device, endpoint).name}`;
 }
 export function equalEndpoint(a: Endpoint, b: Endpoint) { return a.device === b.device && a.side === b.side && a.pole === b.pole; }
 export function terminalGeometry(devices:Device[],wire:Wire,end:'start'|'end',wires:Wire[]=[]){
@@ -332,7 +336,7 @@ function routeSingle(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'g
  let middle:Point[];
  if(wire.waypoints?.length){const anchors=[a,...wire.waypoints,b];middle=anchors.slice(1).flatMap((v,i)=>orthogonal(anchors[i],v));}
  else if(wire.bundle){const {axis}=wire.bundle,position=wire.bundle.position+wireLane(wire,wires);middle=axis==='x'?[a,{x:position,y:a.y},{x:position,y:b.y},b]:[a,{x:a.x,y:position},{x:b.x,y:position},b];}
- else if(wire.avoidObstacles){const obstacles=devices.filter(d=>d.id!==wire.from.device&&d.id!==wire.to.device&&!getModel(d.model)?.graphic).map(d=>{const m=getModel(d.model)!;return {x:d.x-3,y:d.y-3,width:m.width+6,height:m.height+6};});middle=avoidRectangles(a,b,obstacles,traffic,s.laneSpacing);}
+ else if(wire.avoidObstacles){const obstacles=devices.filter(d=>d.id!==wire.from.device&&d.id!==wire.to.device&&!getModel(d.model)?.graphic).map(d=>{const m=deviceModel(d)!;return {x:d.x-3,y:d.y-3,width:m.width+6,height:m.height+6};});middle=avoidRectangles(a,b,obstacles,traffic,s.laneSpacing);}
  else{const x=s.guideX?near('x',(a.x+b.x)/2,s.guideDistanceX):undefined;if(wire.from.side===wire.to.side&&x===undefined){const lane=wireLane(wire,wires,true);const channel=wire.from.side==='top'?Math.min(a.y,b.y)-5-lane:Math.max(a.y,b.y)+5+lane;const y=s.guideY?near('y',channel,s.guideDistanceY)??channel:channel;middle=[a,{x:a.x,y},{x:b.x,y},b];}else{const k=(x??(a.x+b.x)/2)+wireLane(wire,wires),ya=s.guideY?near('y',a.y,s.guideDistanceY)??a.y:a.y,yb=s.guideY?near('y',b.y,s.guideDistanceY)??b.y:b.y;middle=[a,{x:a.x,y:ya},{x:k,y:ya},{x:k,y:yb},{x:b.x,y:yb},b];}}
  return compactPoints([...start,...middle,...finish]);
 }
@@ -351,7 +355,7 @@ export function wireRoute(devices:Device[],wire:Wire,project?:Pick<Project,'wire
  return cache.routes.get(wire.id)??routeSingle(devices,wire,project);
 }
 export function routeConflicts(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'guides'>):number{
- const rects=devices.filter(d=>d.id!==wire.from.device&&d.id!==wire.to.device&&!getModel(d.model)?.graphic).map(d=>{const m=getModel(d.model)!;return {x:d.x,y:d.y,width:m.width,height:m.height};});
+ const rects=devices.filter(d=>d.id!==wire.from.device&&d.id!==wire.to.device&&!getModel(d.model)?.graphic).map(d=>{const m=deviceModel(d)!;return {x:d.x,y:d.y,width:m.width,height:m.height};});
  return segmentsOf(wireRoute(devices,wire,project)).filter(({a,b})=>!segmentClear(a,b,rects)).length;
 }
 export function routeLength(points: Point[]) {
@@ -379,16 +383,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 const isCoordinate = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.model !== 'string' || typeof value.label !== 'string' || typeof value.notes !== 'string' || !isCoordinate(value.x) || !isCoordinate(value.y)) throw new Error('В файле есть некорректный модуль.');
-  const model = getModel(value.model);
+  const frame=value.frame===undefined?undefined:validateFrame(value.frame);const base=getModel(value.model);if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base;
   if (!model || (board.free ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001)) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
-  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y };
+  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
   if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
   const device = devices.get(value.device);
-  if (!device || (typeof value.contactId!=='string'&&(value.pole < 0 || !contactsOn(getModel(device.model)!, value.side)[value.pole]))) throw new Error('Провод ссылается на отсутствующий контакт.');
-  const model=getModel(device.model)!;if(typeof value.contactId==='string'){const contact=model.contacts.find(c=>c.id===value.contactId);if(!contact)throw new Error('Неизвестный идентификатор контакта.');return {device:value.device,side:contact.side,pole:contactsOn(model,contact.side).indexOf(contact),contactId:value.contactId};}const cid=contactId(model,value.side,value.pole);return { device: value.device, side: value.side, pole: value.pole,contactId:cid };
+  if (!device || (typeof value.contactId!=='string'&&(value.pole < 0 || !contactsOn(deviceModel(device)!, value.side)[value.pole]))) throw new Error('Провод ссылается на отсутствующий контакт.');
+  const model=deviceModel(device)!;if(typeof value.contactId==='string'){const contact=model.contacts.find(c=>c.id===value.contactId);if(!contact)throw new Error('Неизвестный идентификатор контакта.');return {device:value.device,side:contact.side,pole:contactsOn(model,contact.side).indexOf(contact),contactId:value.contactId};}const cid=contactId(model,value.side,value.pole);return { device: value.device, side: value.side, pole: value.pole,contactId:cid };
 }
 export function parseProject(text: string): Project {
   const source: unknown = JSON.parse(text);
@@ -405,7 +409,7 @@ function parseProjectData(source:unknown):Project {
   if(source.version===4&&source.wireDefaults!==undefined)project.wireDefaults=validateWireDraft(source.wireDefaults);
   const board = projectEnclosure(project);
   const devices = source.devices.map(value => parseDevice(value, board, project.layers));
-  if(source.version>=2){for(const d of devices)if(!deviceFits(d,getModel(d.model)!,devices,d.id))throw new Error('Модули перекрываются.');}
+  if(source.version>=2){for(const d of devices)if(!deviceFits(d,deviceModel(d)!,devices,d.id))throw new Error('Модули перекрываются.');}
   const byId = new Map(devices.map(device => [device.id, device]));
   if (byId.size !== devices.length) throw new Error('В файле повторяются идентификаторы модулей.');
   const wires: Wire[] = source.wires.map(value => {
@@ -426,22 +430,22 @@ export function translateSelection(project:Project,ids:string[],delta:Point):Pro
  if(!moving.length||moving.some(d=>layerFlag(project,d.layerId,'locked')||!visibleDevice(project,d))||project.wires.some(w=>(selected.has(w.from.device)||selected.has(w.to.device))&&layerFlag(project,w.layerId,'locked')))return;
  const external=project.devices.filter(d=>!selected.has(d.id)),board=projectEnclosure(project);
  const devices=moving.map(d=>({...d,x:d.x+delta.x,y:d.y+delta.y}));
- if(devices.some(d=>{const m=getModel(d.model)!;return !deviceFits(d,m,external)||(!board.free&&(d.x<0||d.y<0||d.x+m.width>board.width||d.y+m.height>board.height))||d.x < -FREE_LIMIT||d.y < -FREE_LIMIT||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT;}))return;
+ if(devices.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,external)||(!board.free&&(d.x<0||d.y<0||d.x+m.width>board.width||d.y+m.height>board.height))||d.x < -FREE_LIMIT||d.y < -FREE_LIMIT||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT;}))return;
  const map=new Map(devices.map(d=>[d.id,d]));
  return {...project,devices:project.devices.map(d=>map.get(d.id)??d),wires:project.wires.map(w=>selected.has(w.from.device)&&selected.has(w.to.device)&&!layerFlag(project,w.layerId,'locked')?{...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({x:p.x+delta.x,y:p.y+delta.y}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({x:p.x+delta.x,y:p.y+delta.y}))}:{})}:w)};
 }
 export function devicesInRectangle(project:Project,a:Point,b:Point):string[]{
  const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y),right=Math.max(a.x,b.x),bottom=Math.max(a.y,b.y);
- return project.devices.filter(d=>{const m=getModel(d.model)!;return visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')&&d.x>=x&&d.y>=y&&d.x+m.width<=right&&d.y+m.height<=bottom;}).map(d=>d.id);
+ return project.devices.filter(d=>{const m=deviceModel(d)!;return visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')&&d.x>=x&&d.y>=y&&d.x+m.width<=right&&d.y+m.height<=bottom;}).map(d=>d.id);
 }
 
 export function duplicateSelection(project:Project,ids:string[],gap=10):{project:Project;ids:string[]}|undefined{
  const selected=new Set(ids),original=project.devices.filter(d=>selected.has(d.id));
  if(!original.length||original.some(d=>!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked')))return;
- const left=Math.min(...original.map(d=>d.x)),right=Math.max(...original.map(d=>d.x+getModel(d.model)!.width)),board=projectEnclosure(project);
+ const left=Math.min(...original.map(d=>d.x)),right=Math.max(...original.map(d=>d.x+deviceModel(d)!.width)),board=projectEnclosure(project);
  const dx=right-left+gap,mapping=new Map<string,string>(),labels=new Set(project.devices.map(d=>d.label.toUpperCase()));
- const copies=original.map(d=>{const model=getModel(d.model)!,id=uid();mapping.set(d.id,id);let label=d.label;if(label){let i=1;while(labels.has((model.prefix+i).toUpperCase()))i++;label=model.prefix+i;labels.add(label.toUpperCase());}return {...d,id,label,x:d.x+dx};});
- if(copies.some(d=>{const m=getModel(d.model)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT;}))return;
+ const copies=original.map(d=>{const model=deviceModel(d)!,id=uid();mapping.set(d.id,id);let label=d.label;if(label){let i=1;while(labels.has((model.prefix+i).toUpperCase()))i++;label=model.prefix+i;labels.add(label.toUpperCase());}return {...d,id,label,x:d.x+dx};});
+ if(copies.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT;}))return;
  const wires=normalizeWireIndices(project.wires),added:Wire[]=[],groups=new Map<string,string>(),bundles=new Map<string,string>();
  for(const w of project.wires){if(!selected.has(w.from.device)||!selected.has(w.to.device)||layerFlag(project,w.layerId,'locked'))continue;
  if(w.groupId&&!groups.has(w.groupId))groups.set(w.groupId,uid());
@@ -463,5 +467,48 @@ export function changeEquipmentVariant(project:Project,deviceId:string,targetId:
  const mapped=(e:Endpoint):Endpoint|undefined=>{if(e.device!==deviceId)return e;const c=e.contactId?old.contacts.find(c=>c.id===e.contactId):contactsOn(old,e.side)[e.pole];if(!c)return;const matches=target.contacts.filter(t=>t.side===c.side&&t.name===c.name&&t.x===c.x&&t.y===c.y);if(matches.length!==1)return;const t=matches[0],pole=contactsOn(target,t.side).indexOf(t);return {...e,side:t.side,pole,contactId:contactId(target,t.side,pole)};};
  const wires:Wire[]=[];for(const w of project.wires){if((w.from.device===deviceId||w.to.device===deviceId)&&layerFlag(project,w.layerId,'locked'))return;const from=mapped(w.from),to=mapped(w.to);if(!from||!to)return;wires.push({...w,from,to});}
  return {...project,devices:project.devices.map(x=>x.id===deviceId?{...x,model:targetId}:x),wires};
+}
+
+
+export function validateFrame(raw:unknown):FrameConfig{
+ if(!isRecord(raw))throw new Error('Некорректные параметры рамы.');
+ const keys=['width','height','standWidth','standInset','standTop','standBottom','railLeft','railRight'] as const;
+ const f=Object.fromEntries(keys.map(k=>[k,raw[k]])) as unknown as FrameConfig;
+ if(!inRange(f.width,50,10000)||!inRange(f.height,50,10000)||!inRange(f.standWidth,1,500)||!inRange(f.standInset,0,5000)||!inRange(f.standTop,0,5000)||!inRange(f.standBottom,0,5000)||!inRange(f.railLeft,0,5000)||!inRange(f.railRight,0,5000)||2*(f.standInset+f.standWidth)>f.width||f.standTop+f.standBottom>=f.height||f.railLeft+f.railRight>=f.width||!Array.isArray(raw.rails)||raw.rails.length>100)throw new Error('Проверьте размеры рамы и отступы.');
+ f.rails=raw.rails.map(r=>{if(!isRecord(r)||!safeId(r.id)||!inRange(r.height,1,1000)||!inRange(r.y,r.height/2,f.height-r.height/2)||(r.left!==undefined&&!inRange(r.left,0,f.width))||(r.right!==undefined&&!inRange(r.right,0,f.width))||Number(r.left??f.railLeft)+Number(r.right??f.railRight)>=f.width)throw new Error('Рейка выходит за границы рамы.');return {id:String(r.id),y:r.y,height:r.height,...(typeof r.left==='number'?{left:r.left}:{}),...(typeof r.right==='number'?{right:r.right}:{})};}).sort((a,b)=>a.y-b.y);
+ if(new Set(f.rails.map(r=>r.id)).size!==f.rails.length||f.rails.some((r,i)=>i>0&&r.y-r.height/2<f.rails[i-1].y+f.rails[i-1].height/2))throw new Error('Рейки не должны перекрываться.');
+ return f;
+}
+export function railBounds(f:FrameConfig,r:FrameRail){const left=r.left??f.railLeft,right=r.right??f.railRight;return {x:left,y:r.y-r.height/2,width:f.width-left-right,height:r.height};}
+export function isFrameDevice(d:Device){const m=getModel(d.model);return !!d.frame||!!(m?.graphic&&m.contacts.length===0&&/рама.*DIN|рама.*рейк/i.test(m.name));}
+export function frameFromDevice(d:Device):FrameConfig{
+ if(d.frame)return d.frame;const m=getModel(d.model)!;
+ if(m.id==='visio-1-7726')return validateFrame({width:m.width,height:m.height,standWidth:30,standInset:8,standTop:7.539,standBottom:7.54,railLeft:30.65,railRight:15.945,rails:[82.539,232.539,382.539,532.539,682.539,882.539].map((y,i)=>({id:'rail-'+(i+1),y,height:35}))});
+ const f={...defaultFrame,width:m.width,height:m.height,rails:defaultFrame.rails.filter(r=>r.y+r.height/2<m.height)};return validateFrame(f);
+}
+export function convertFrame(project:Project,id:string):Project{
+ const d=project.devices.find(d=>d.id===id);if(!d||!isFrameDevice(d)||layerFlag(project,d.layerId,'locked'))throw new Error('Рама недоступна для редактирования.');
+ if(d.frame)return project;const f=frameFromDevice(d),mounted:string[]=[];
+ for(const other of project.devices){if(other.id===id||layerFlag(project,other.layerId,'locked')||project.wires.some(w=>w.from.device===other.id||w.to.device===other.id))continue;const m=getModel(other.model);if(!m?.graphic||!/^(?:DIN|дин)[ -]?рейка/i.test(m.name)||other.x<d.x-5||other.x+m.width>d.x+f.width+5||other.y<d.y||other.y+m.height>d.y+f.height)continue;const y=other.y+Math.min(m.height,35)/2-d.y;if(f.rails.some(r=>Math.abs(r.y-y)<25))continue;f.rails.push({id:'rail-'+other.id,y:Math.round(y*1000)/1000,height:35});mounted.push(other.id);}
+ return {...project,devices:project.devices.filter(x=>!mounted.includes(x.id)).map(x=>x.id===id?{...x,frame:validateFrame(f)}:x)};
+}
+export function frameRailAttachments(project:Project,frame:Device):Map<string,string>{
+ const f=frame.frame;if(!f)return new Map();const map=new Map<string,string>();
+ for(const d of project.devices){if(d.id===frame.id||!visibleDevice(project,d))continue;const m=deviceModel(d);if(!m||m.graphic)continue;const cx=d.x+m.width/2-frame.x,cy=d.y+m.height/2-frame.y;if(cx<0||cx>f.width||cy<0||cy>f.height)continue;
+ const candidates=f.rails.filter(r=>{const b=railBounds(f,r);return cx>=b.x-2&&cx<=b.x+b.width+2&&Math.abs(cy-r.y)<=Math.max(25,r.height/2);}).sort((a,b)=>Math.abs(cy-a.y)-Math.abs(cy-b.y));if(candidates[0])map.set(d.id,candidates[0].id);}
+ return map;
+}
+export function changeFrame(project:Project,id:string,raw:FrameConfig,moveAttached=true):Project{
+ const frame=project.devices.find(d=>d.id===id);if(!frame?.frame||layerFlag(project,frame.layerId,'locked'))throw new Error('Рама недоступна.');
+ const f=validateFrame(raw),old=frame.frame;
+ if(frame.x+f.width>FREE_LIMIT||frame.y+f.height>FREE_LIMIT)throw new Error('Рама выходит за границы холста.');
+ const board=projectEnclosure(project);if(!board.free&&(frame.x+f.width>board.width||frame.y+f.height>board.height))throw new Error('Рама выходит за монтажное поле.');
+ const attached=moveAttached?frameRailAttachments(project,frame):new Map<string,string>();const shifts=new Map<string,number>();
+ for(const [device,railId] of attached){const before=old.rails.find(r=>r.id===railId),after=f.rails.find(r=>r.id===railId);if(before&&after&&before.y!==after.y)shifts.set(device,after.y-before.y);}
+ if(project.devices.some(d=>shifts.has(d.id)&&layerFlag(project,d.layerId,'locked'))||project.wires.some(w=>(shifts.has(w.from.device)||shifts.has(w.to.device))&&layerFlag(project,w.layerId,'locked')))throw new Error('На перемещаемых рейках есть заблокированное оборудование или провода.');
+ const devices=project.devices.map(d=>d.id===id?{...d,frame:f}:shifts.has(d.id)?{...d,y:Math.round((d.y+shifts.get(d.id)!)*1000)/1000}:d);
+ for(const d of devices)if(shifts.has(d.id)&&(!deviceFits(d,deviceModel(d)!,devices,d.id)||d.y < -FREE_LIMIT||d.y+deviceModel(d)!.height>FREE_LIMIT||(!board.free&&(d.y<0||d.y+deviceModel(d)!.height>board.height))))throw new Error('После перемещения рейки аппараты перекрываются. Измените расстояния или отключите перенос оборудования.');
+ const wires=project.wires.map(w=>{const a=shifts.get(w.from.device),b=shifts.get(w.to.device);if(a===undefined||a!==b)return w;return {...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,y:p.y+a}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({...p,y:p.y+a}))}:{})};});
+ return {...project,devices,wires};
 }
 
