@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, wireRoute, devicesInRectangle } from './model';
-import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig } from './model';
+import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle } from './model';
+import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
 export type Selection = { kind: 'device' | 'wire'; id: string } | null;
@@ -32,6 +32,14 @@ export function DeviceDrawing({ model }: { model: Model }) {
   </>;
 }
 
+export function CrossDrawing({cross:c}:{cross:CrossConfig}){
+ const colors:Record<string,string>={generic:'#bba45d',L1:'#aa7855',L2:'#9196a0',L3:'#b5b6bc',N:'#84bce4',PE:'#b6cf71',PEN:'#c6d789'};
+ return <g className="cross-drawing"><rect x=".3" y=".3" width={c.width-.6} height={c.height-.6} rx="1" fill="#eef1f5" stroke="#53606e" strokeWidth=".6"/>
+ <rect x="0" y="0" width={c.holderWidth} height={c.height} fill="#c4cad3" stroke="#53606e" strokeWidth=".5"/><rect x={c.width-c.holderWidth} y="0" width={c.holderWidth} height={c.height} fill="#c4cad3" stroke="#53606e" strokeWidth=".5"/>
+ {c.rows.map(r=><g key={r.id}><rect x={r.x} y={r.y-r.height/2} width={r.width} height={r.height} rx=".5" fill={colors[r.role]} stroke="#76684b" strokeWidth=".5"/>{r.contacts.map((p,i)=>{const x=r.x+r.firstX+i*r.pitch,radius=Math.min(2.4,r.pitch*.3,r.height*.33);return <g key={p.id}><circle cx={x} cy={r.y} r={radius} fill={p.role==='input'?'#ece0aa':'#e6e5dc'} stroke="#5f5e53" strokeWidth=".4"/><path d={`M${x-radius*.6} ${r.y}H${x+radius*.6}`} stroke="#66614f" strokeWidth=".38"/></g>;})}</g>)}
+ {c.cover&&<rect x="1" y="1" width={c.width-2} height={c.height-2} rx="1" fill="#82b6db" fillOpacity=".2" stroke="#5196b9" strokeWidth=".6" strokeDasharray="2 1" pointerEvents="none"/>}
+ </g>;
+}
 export function BusDrawing({bus:b}:{bus:BusConfig}){
  const c=busContacts(b),comb=b.kind==='comb',up=b.side==='top',body=comb?b.height*.55:b.height,by=comb&&up?b.height-body:0,r=Math.max(.25,Math.min(b.pitch*.28,b.height*.25,2.8));
  return <g className="bus-drawing"><rect x="0" y={by} width={b.width} height={body} rx={Math.min(1.1,body*.1)} fill={comb?'#e0e4e8':b.role==='neutral'?'#8ac4e8':b.role==='earth'?'#c7d675':'#baa05b'} stroke="#675d3e" strokeWidth=".5"/>
@@ -62,7 +70,7 @@ export function BoardArt({ devices, project, print = false }: { devices: Device[
   const enclosure = projectEnclosure(project);
   const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! }));
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
-    <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
+    <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
   return <>
     {!enclosure.free && (enclosure.panelParts ? <>{enclosure.panelParts.map((part,i)=><rect key={i} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.kind==='case'?4:1} fill={part.kind==='case'?'#f4f6fb':part.kind==='rail'?'#dee4ee':'none'} stroke={part.kind==='rail'?'#9aabc3':'#b3bfd2'} strokeWidth="0.8" strokeDasharray={part.kind==='door'||part.kind==='cover'?'3 2':undefined}/>)}</> : <><rect x="0" y="0" width={enclosure.width} height={enclosure.height} rx="5" fill={print ? '#fff' : '#f4f6fb'} stroke="#93a0ba" strokeWidth="0.65" />
     <rect x="8" y="8" width={enclosure.width - 16} height={enclosure.height - 16} rx="3" fill="none" stroke="#d3d9e7" strokeWidth="0.55" />
@@ -175,7 +183,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     const selected = selectedIds.includes(device.id);
     return <g key={device.id}>
       <g data-device={device.id} transform={`translate(${device.x},${device.y})`} role="button" aria-label={device.label ? `${device.label}, ${model.name}` : model.name} tabIndex={mode === 'select' ? 0 : -1} className="device-target" onPointerDown={event => dragDevice(event, device)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'device', id: device.id }); }}>
-        {device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
+        {device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
         {selected && <rect x="0" y="0" width={model.width} height={model.height} fill="none" stroke="#6651df" strokeWidth={1.5/scale} />}
       </g>
       {(['top', 'bottom'] as const).flatMap(side => contactsOn(model, side).map((contact, pole) => {
