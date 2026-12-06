@@ -121,3 +121,17 @@ test('end plate with official thickness and exact host match gets explicitly sch
  assert.ok(m.terminalModels('DKC').find(x=>x.code===r.code).parameters.includes('условная длина'));
  assert.equal(m.terminalDrawableRecord(m.terminalProduct('DKC','SBF-2-3.5')),undefined);
 });
+test('local CAD visual overlay changes artwork only and survives catalog resets',()=>{
+ const old=m.getModel('dkc-vpr-1-5-gy'),source='https://www.dkc.ru/ru/support/drawings/3000362/';
+ const v={brand:'DKC',code:'VPR-1.5-GY',width:3.5,height:45.5,cadWidth:3.5,cadLength:45.2,source,license:'Local test fixture',svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3.5 45.5"><rect x="0" y="0" width="3.5" height="45.2" fill="#456"/></svg>'};
+ const pack=visuals=>JSON.stringify({format:'din-studio-terminal-visuals',version:1,visuals});
+ m.registerTerminalVisuals(pack([v]));const model=m.getModel(old.id);
+ assert.equal(m.terminalVisualCount(),1);assert.notEqual(model.artwork.image,old.artwork.image);assert.deepEqual(model.contacts,old.contacts);assert.equal(model.id,old.id);assert.equal(model.width,old.width);assert.equal(model.height,old.height);assert.equal(model.attributes['Источник визуала'],source);
+ m.setCustomFigures([]);assert.equal(m.getModel(old.id).artwork.image,model.artwork.image);
+ assert.throws(()=>m.registerTerminalVisuals(pack([{...v,cadLength:36}])));assert.equal(m.terminalVisualCount(),1);
+ assert.throws(()=>m.registerTerminalVisuals(pack([{...v,svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 45.5"><rect width="4" height="45.5"/></svg>'}])));
+ assert.throws(()=>m.registerTerminalVisuals(pack([{...v,svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3.5 45.5"><script>alert(1)</script></svg>'}])));
+ assert.throws(()=>m.registerTerminalVisuals(pack([{...v,code:'UNKNOWN'}])));
+ assert.throws(()=>m.registerTerminalVisuals(pack([v,v])));
+ m.registerTerminalVisuals(pack([]));assert.equal(m.terminalVisualCount(),0);assert.equal(m.getModel(old.id).artwork.image,old.artwork.image);
+});

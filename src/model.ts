@@ -184,7 +184,31 @@ function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant
 const sameFigure=(a:CustomFigure,b:CustomFigure)=>JSON.stringify(a)===JSON.stringify(b);
 export function stripEmbeddedDuplicates(figures:CustomFigure[]){return figures.filter(f=>{const built=embeddedFigures.get(f.id);return !built||!sameFigure(built,f);});}
 function terminalRoutingAnchors(m:Model):Model{const known:Record<string,number>={'plc-jxb-st-1.5':2,'plc-jxb-st-1.5-pen':2,'plc-jxb-st-1.5-3':3,'plc-jxb-st-1.5-4':4,'plc-jxb-st-2.5-3':3,'plc-jxb-st-2.5-4':4};const n=known[m.code.toLowerCase()];if(!n||m.contacts.length||catalogBrand(m)!=='EKF')return m;return {...m,parameters:'Условные точки подключения, не координаты отверстий; число выводов по каталогу EKF',contacts:Array.from({length:n},(_,i)=>({id:'routing-'+(i+1),name:String(i+1),side:i<Math.floor(n/2)?'top':'bottom',x:m.width/2,y:i<Math.floor(n/2)?i*7:m.height-(n-1-i)*7}))};}
-function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog,...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
+export type TerminalVisual={brand:'DKC'|'EKF';code:string;width:number;height:number;cadWidth:number;cadLength:number;source:string;license:string;svg:string};
+const terminalVisuals=new Map<string,TerminalVisual>();
+export function terminalVisualCount(){return terminalVisuals.size;}
+export function hasTerminalVisual(m:Model){return terminalVisuals.has(m.id);}
+/** A local artwork-only overlay. Model IDs, dimensions, contact IDs and contact points are invariant. */
+export function registerTerminalVisuals(text:string){
+ if(text.length>24*1024*1024)throw Error('Пакет CAD-визуалов слишком большой.');
+ const raw:unknown=JSON.parse(text);if(!isRecord(raw)||raw.format!=='din-studio-terminal-visuals'||raw.version!==1||!Array.isArray(raw.visuals)||raw.visuals.length>500)throw Error('Неизвестный формат пакета CAD-визуалов.');
+ const pending=new Map<string,TerminalVisual>();
+ for(const v of raw.visuals){
+  if(!isRecord(v)||typeof v.brand!=='string'||typeof v.code!=='string'||typeof v.source!=='string'||!/^https:\/\/(?:[a-z0-9-]+\.)?(?:dkc\.ru|ekfgroup\.com)\//i.test(v.source)||!safeText(v.license,500))throw Error('Нет подтверждённого источника CAD-визуала.');
+  const r=terminalProduct(v.brand,v.code),model=r&&officialTerminals.find(m=>m.id===terminalModelId(r));if(!r||!model||pending.has(model.id))throw Error('Неизвестный или повторный SKU CAD-визуала.');
+  if(!inRange(v.width,.1,1000)||!inRange(v.height,.1,1000)||Math.abs(v.width-model.width)>.001||Math.abs(v.height-model.height)>.001||!inRange(v.cadWidth,.1,1000)||!inRange(v.cadLength,.1,1000)||Math.abs(v.cadWidth-model.width)>Math.max(.5,model.width*.02)||Math.abs(v.cadLength-model.height)>Math.max(.8,model.height*.015))throw Error('CAD-габариты не соответствуют модели '+r.code+'.');
+  const svg=validateSvg(v.svg),view=svg.match(/<svg[^>]*\bviewBox\s*=\s*["']([^"']+)["']/)?.[1].trim().split(/[\s,]+/).map(Number);
+  if(!view||view.length!==4||view.some(x=>!Number.isFinite(x))||Math.abs(view[0])>.001||Math.abs(view[1])>.001||Math.abs(view[2]-model.width)>.001||Math.abs(view[3]-model.height)>.001)throw Error('Неверный viewBox CAD-визуала '+r.code+'.');
+  pending.set(model.id,{brand:r.brand,code:r.code,width:model.width,height:model.height,cadWidth:v.cadWidth,cadLength:v.cadLength,source:safeText(v.source,500),license:safeText(v.license,500),svg});
+ }
+ const custom=catalog.filter(m=>!!m.customId);
+ terminalVisuals.clear();for(const [id,v] of pending)terminalVisuals.set(id,v);resetCatalog(custom);
+}
+function applyTerminalVisual(m:Model):Model{
+ const v=terminalVisuals.get(m.id);if(!v)return m;
+ return {...m,parameters:'Фронтальная проекция официальной CAD-геометрии. Точки подключения сохранены из модели редактора; сверка отверстий отдельно.',attributes:{...m.attributes,'Графика':'Локальная проекция STEP; цвет условный','Источник визуала':v.source,'CAD W/L':v.cadWidth.toFixed(3)+' × '+v.cadLength.toFixed(3)+' мм','Права визуала':v.license},artwork:{x:0,y:0,width:m.width,height:m.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(v.svg)}};
+}
+function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
 export function setCustomFigures(figures:CustomFigure[]){resetCatalog(stripEmbeddedDuplicates(figures).flatMap(f=>figureModels(f,true)));}
 export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>3000)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>protectedIds.has(id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
 export function registerEmbeddedFigures(text:string){const figures=importFigureLibrary(text);const models=figures.flatMap(f=>figureModels(f,false));embeddedFigures.clear();for(const f of figures)embeddedFigures.set(f.id,f);embeddedModels=models;resetCatalog([]);}

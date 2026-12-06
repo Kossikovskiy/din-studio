@@ -1,5 +1,5 @@
 import {useMemo,useState} from 'react';
-import {catalog,catalogBrand,getModel,terminalKind,uid,terminalParts,terminalModels,terminalCatalog,terminalAccessory,terminalProduct,terminalPlaceable,accessoryMatches} from './model';
+import {catalog,catalogBrand,getModel,terminalKind,uid,terminalParts,terminalModels,terminalCatalog,terminalAccessory,terminalProduct,terminalPlaceable,accessoryMatches,hasTerminalVisual} from './model';
 import type {Project,TerminalPart,TerminalExtra,TerminalCatalogKind} from './model';
 const kinds:Record<TerminalCatalogKind,string>={terminal:'Клеммы',plate:'Торцевые пластины',bridge:'Перемычки',marker:'Маркировка',stop:'Ограничители',divider:'Разделители',cover:'Крышки',plug:'Штекеры',adapter:'Адаптеры',other:'Прочее'};
 export function TerminalEditor({project,assembly,onApply,onClose}:{project:Project;assembly:string;onApply:(parts:TerminalPart[],label:string,extras:TerminalExtra[])=>void;onClose:()=>void}){
@@ -9,7 +9,8 @@ export function TerminalEditor({project,assembly,onApply,onClose}:{project:Proje
  const [brand,setBrand]=useState(old.find(d=>d.label)?catalogBrand(getModel(old.find(d=>d.label)!.model)!):'EKF'),[series,setSeries]=useState('Все'),[search,setSearch]=useState(''),[count,setCount]=useState(1),[partType,setPartType]=useState<'all'|'terminal'|'accessory'>('all');
  const brandModels=useMemo(()=>terminalModels(brand),[brand,project.customFigures]);
  const availableSeries=Array.from(new Set(brandModels.map(m=>m.series||'Без серии'))).sort();
- const models=brandModels.filter(m=>series==='Все'||(m.series||'Без серии')===series).filter(m=>partType==='all'||terminalKind(m)===partType).filter(m=>(m.name+' '+m.code).toLowerCase().includes(search.toLowerCase()));
+ const [cadOnly,setCadOnly]=useState(false);
+ const models=brandModels.filter(m=>!cadOnly||hasTerminalVisual(m)).filter(m=>series==='Все'||(m.series||'Без серии')===series).filter(m=>partType==='all'||terminalKind(m)===partType).filter(m=>(m.name+' '+m.code).toLowerCase().includes(search.toLowerCase()));
  const [chosen,setChosen]=useState('');const model=models.find(m=>m.id===chosen)??models[0];
  const [extraBrand,setExtraBrand]=useState<'EKF'|'DKC'>(()=>brand==='DKC'?'DKC':'EKF'),[extraType,setExtraType]=useState<TerminalCatalogKind>('bridge'),[extraSearch,setExtraSearch]=useState(''),[extraId,setExtraId]=useState(''),[extraCount,setExtraCount]=useState(1),[matchingOnly,setMatchingOnly]=useState(false);
  const hostModels=parts.map(p=>getModel(p.model)!).filter(Boolean);
@@ -25,9 +26,9 @@ export function TerminalEditor({project,assembly,onApply,onClose}:{project:Proje
  <label className="field">Серия<select value={series} onChange={e=>{setSeries(e.target.value);setChosen('')}}><option>Все</option>{availableSeries.map(v=><option key={v}>{v}</option>)}</select></label>
  <label className="field">Тип компонента<select value={partType} onChange={e=>setPartType(e.target.value as typeof partType)}><option value="all">Все</option><option value="terminal">Клеммы</option><option value="accessory">Боковые элементы</option></select></label>
  <label className="field">Поиск<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Название или артикул"/></label>
- <small>Найдено: {models.length}{expected.length?' · официальный список клемм: '+expected.length:''}</small>
+ <label className="field"><span><input type="checkbox" checked={cadOnly} onChange={e=>{setCadOnly(e.target.checked);setChosen("")}}/> Только CAD-визуалы ({brandModels.filter(hasTerminalVisual).length})</span></label><small>Найдено: {models.length}{expected.length?' · официальный список клемм: '+expected.length:''}</small>
  {unavailable.length>0&&<details className="frame-rail"><summary>Без подтверждённых габаритов: {unavailable.length}</summary>{unavailable.map(r=><p key={r.code}><a href={r.source} target="_blank" rel="noreferrer">{r.code}</a></p>)}</details>}
- {model?<><label className="field">Компонент<select value={model.id} onChange={e=>setChosen(e.target.value)}>{models.map(m=><option key={m.id} value={m.id}>{m.name} · {m.code||'без артикула'} · {m.width} мм</option>)}</select></label>
+ {model?<><label className="field">Компонент<select value={model.id} onChange={e=>setChosen(e.target.value)}>{models.map(m=><option key={m.id} value={m.id}>{m.name} · {m.code||'без артикула'} · {m.width} мм{hasTerminalVisual(m)?' · CAD':''}</option>)}</select></label>
  <small>{model.contacts.length?'Точек подключения: '+model.contacts.length+(model.parameters?' · '+model.parameters:''):terminalKind(model)==='accessory'?(model.parameters??'Боковой монтажный элемент.'):'В исходной фигуре нет контактов; требуется разметка.'}{model.source?.startsWith('https://')&&<> · <a href={model.source} target="_blank" rel="noreferrer">Источник</a></>}</small>
  <label className="field">Количество<input type="number" min={1} max={200} value={count} onChange={e=>setCount(Number(e.target.value))}/></label><button className="button secondary" disabled={!Number.isInteger(count)||count<1||count+parts.length>200} onClick={()=>setParts(p=>[...p,...Array.from({length:count},()=>({id:uid(),model:model.id}))])}>Добавить в сборку</button></>:<p>Подходящих фигур нет.</p>}
  <p>Позиций: {parts.length} · ширина {parts.reduce((s,p)=>s+(getModel(p.model)?.width??0),0).toFixed(1)} мм</p>

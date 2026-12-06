@@ -12,7 +12,7 @@ import { FrameEditor } from './FrameEditor';
 import { BusEditor } from './BusEditor';
 import { CrossEditor } from './CrossEditor';
 import { TerminalEditor } from './TerminalEditor';
-import { changeTerminalAssembly, terminalParts, preferredCatalogModel } from './model';
+import { changeTerminalAssembly, terminalParts, preferredCatalogModel, registerTerminalVisuals, terminalVisualCount, hasTerminalVisual } from './model';
 import { FigureEditor, newFigure } from './FigureEditor';
 
 const storageKey = 'panel-workbench-v4';
@@ -305,7 +305,7 @@ function App({initial}:{initial:Project}) {
 
       {page === 'editor' ? <main className="workspace compact-workspace" style={{'--left-pane':leftOpen?leftWidth+'px':'0px','--right-pane':rightOpen?rightWidth+'px':'0px','--left-grip':leftOpen?'5px':'0px','--right-grip':rightOpen?'5px':'0px'} as CSSProperties}>
         {leftOpen&&<aside className="library">
-          <button className="button secondary" onClick={()=>{setTerminalAssembly(uid());setRightOpen(true)}}>+ Клеммная сборка</button><div className="pane-heading"><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Каталог</h2></div><IconButton title="Свернуть каталог" onClick={()=>setLeftOpen(false)}><X size={15}/></IconButton></div>
+          <button className="button secondary" onClick={()=>{setTerminalAssembly(uid());setRightOpen(true)}}>+ Клеммная сборка</button>{terminalVisualCount()>0&&<small className="catalog-cad-count">CAD-визуалов клемм: {terminalVisualCount()}</small>}<div className="pane-heading"><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Каталог</h2></div><IconButton title="Свернуть каталог" onClick={()=>setLeftOpen(false)}><X size={15}/></IconButton></div>
           <label className="search"><Search size={16}/><input aria-label="Поиск оборудования" placeholder="Поиск оборудования" value={search} onChange={event => setSearch(event.target.value)} />{search && <IconButton title="Очистить поиск" onClick={() => setSearch('')}><X size={14}/></IconButton>}</label>
           <div className="category-tabs" aria-label="Наборы фигур">{['Оборудование','Мои','Все'].map(item => <button key={item} className={item === library ? 'active' : ''} aria-pressed={item === library} onClick={() => {setLibrary(item);setCategory('Все категории');setBrand('Все производители');}}>{item}</button>)}</div>
           <div className="catalog-controls"><label className="catalog-filter"><span>Группировка</span><select aria-label="Группировка каталога" value={catalogOrder} onChange={e=>setCatalogOrder(e.target.value as 'brand'|'type')}><option value="brand">Производитель → тип</option><option value="type">Тип → производитель</option></select></label>
@@ -315,7 +315,7 @@ function App({initial}:{initial:Project}) {
           <div className="catalog">
             {groups.map(group=>{const expanded=expandedGroups[group.name]??(groups.length===1||found.length<=100);return <section className="catalog-group" key={group.name}><button className="catalog-group-toggle" aria-expanded={expanded} onClick={()=>setExpandedGroups(v=>({...v,[group.name]:!expanded}))}>{expanded?"▾":"▸"} {group.name}<span>{group.count}</span></button>{expanded&&group.subgroups.map(sub=><details open className="catalog-subgroup" key={sub.name}><summary>{sub.name}<span>{sub.items.length}</span></summary>{sub.items.slice(0,catalogLimit).map(item => <div key={item.id} className="catalog-wrap"><button className="catalog-item" draggable onDragStart={event => { event.dataTransfer.setData('application/x-panel-device', item.id); event.dataTransfer.effectAllowed = 'copy'; }} onClick={() => addDevice(item.id)} aria-label={`Добавить ${item.name}`}>
               <span className="catalog-art"><svg aria-hidden="true" viewBox={item.artwork ? `${item.artwork.x} ${item.artwork.y} ${item.artwork.width} ${item.artwork.height}` : `0 0 ${item.width} ${item.height}`}><DeviceDrawing model={item}/></svg></span>
-              <span className="catalog-copy"><strong title={item.name}>{item.name}</strong><small title={item.code || item.category}>{item.code || 'Без артикула'}</small></span><Plus size={16} className="catalog-plus"/>
+              <span className="catalog-copy"><strong title={item.name}>{item.name}</strong><small title={item.code || item.category}>{item.code || 'Без артикула'}{hasTerminalVisual(item)?' · CAD':''}</small></span><Plus size={16} className="catalog-plus"/>
             </button>{item.customId&&<button className="edit-figure" aria-label={`Редактировать ${item.name}`} onClick={()=>setFigureDraft(project.customFigures.find(f=>f.id===item.customId)!)}>✎</button>}</div>)}{sub.items.length>catalogLimit&&<button className="button secondary catalog-more" onClick={()=>setCatalogLimit(n=>n+100)}>Показать ещё ({sub.items.length-catalogLimit})</button>}</details>)}</section>})}
             {!found.length && <p className="no-result">По этому запросу ничего не найдено.</p>}
           </div>
@@ -383,6 +383,14 @@ async function boot(){
       const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
       registerEmbeddedFigures(await new Response(stream).text());
       embedded.remove();
+    }
+    const terminalVisuals=document.getElementById('din-terminal-visuals');
+    if(terminalVisuals){
+      root.textContent='Загрузка локальных CAD-визуалов клемм…';
+      const data=Uint8Array.from(atob(terminalVisuals.textContent!.trim()),c=>c.charCodeAt(0));
+      const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+      registerTerminalVisuals(await new Response(stream).text());
+      terminalVisuals.remove();
     }
     const initial=await loadProjectLocal();
     createRoot(root).render(<App initial={initial}/>);
