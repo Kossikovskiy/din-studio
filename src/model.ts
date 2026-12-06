@@ -68,25 +68,16 @@ export const wireColors = [
 ];
 export const sections = [0.14,0.2,0.25,0.34,0.5,0.75,1,1.5,2.5,4,6,10,16,25,35,50,70,95];
 
-const basicModels = [
-  { id: 'mcb1', name: 'Автомат 1P', category: 'Защита', code: 'АВ-1P', width: 18, poles: 1, cap: 'C16', bar: '#4d60ba', prefix: 'QF' },
-  { id: 'mcb3', name: 'Автомат 3P (условный)', category: 'Защита', code: 'АВ-3P', width: 54, poles: 3, cap: 'C16', bar: '#4d60ba', prefix: 'QF' },
-  { id: 'rcd4', name: 'УЗО 4P (условное)', category: 'Защита', code: 'УЗО-4P', width: 72, poles: 4, cap: '40 A', bar: '#21806e', prefix: 'QD' },
-  { id: 'mcb2', name: 'Автомат 2P', category: 'Защита', code: 'АВ-2P', width: 36, poles: 2, cap: 'C25', bar: '#4d60ba', prefix: 'QF' },
-  { id: 'rcd2', name: 'УЗО 2P', category: 'Защита', code: 'УЗО-2P', width: 36, poles: 2, cap: '30 mA', bar: '#21806e', prefix: 'QD' },
-  { id: 'terminal', name: 'Клемма', category: 'Коммутация', code: 'КЛ-1', width: 9, poles: 1, cap: 'X', bar: '#bb8841', prefix: 'X' },
-  { id: 'switch2', name: 'Рубильник 2P', category: 'Коммутация', code: 'ВН-2P', width: 36, poles: 2, cap: '40 A', bar: '#895da2', prefix: 'QS' },
-] as const;
 export type Contact = Point & { side: Side; name: string; id?:string; role?:'input'|'output'|'bidirectional'; maxSection?:number };
 export type SnapPoint = Point & {id:string; name:string; compatibility:string};
 export type SnapLine = {id:string; name:string; axis:'x'|'y'; position:number; from:number; to:number; compatibility:string};
-export type FigureVariant = {id:string; name:string; code:string; parameters:string; svg?:string};
-export type CustomFigure = {id:string;name:string;brand:string;series:string;category:string;code:string;prefix:string;width:number;height:number;svg:string;source:string;license:string;contacts:Contact[];snapPoints:SnapPoint[];snapLines:SnapLine[];variants:FigureVariant[]};
+export type FigureVariant = {id:string; name:string; code:string; parameters:string; svg?:string; attributes?:Record<string,string>};
+export type CustomFigure = {id:string;name:string;brand:string;series:string;category:string;code:string;prefix:string;width:number;height:number;svg:string;source:string;license:string;contacts:Contact[];snapPoints:SnapPoint[];snapLines:SnapLine[];variants:FigureVariant[];attributes?:Record<string,string>};
 export const contactId=(model:Model,side:Side,pole:number)=>contactsOn(model,side)[pole]?.id??`${side}:${pole}`;
 export type Model = {
   id: string; name: string; category: string; code: string; width: number; height: number; prefix: string;
   contacts: Contact[]; graphic?: boolean; basic?: { poles: number; cap: string; bar: string };
-  customId?:string; brand?:string; series?:string; variantName?:string; parameters?:string; source?:string; snapPoints?:SnapPoint[]; snapLines?:SnapLine[];
+  customId?:string; familyId?:string; attributes?:Record<string,string>; brand?:string; series?:string; variantName?:string; parameters?:string; source?:string; snapPoints?:SnapPoint[]; snapLines?:SnapLine[];
   artwork?: Point & { image: string; width: number; height: number };
 };
 const mapImported=(item:typeof equipmentLibrary.models[number]):Model=>({
@@ -95,13 +86,6 @@ const mapImported=(item:typeof equipmentLibrary.models[number]):Model=>({
 const importedModels=equipmentLibrary.models.map(mapImported);
 const compatibilityModels:Model[]=equipmentLibrary.legacyModels.map(mapImported);
 export const catalog: Model[] = [
-  ...basicModels.map(({ poles, cap, bar, ...model }) => ({
-    ...model, height: 60, basic: { poles, cap, bar },
-    contacts: (['top', 'bottom'] as const).flatMap(side => Array.from({ length: poles }, (_, pole) => ({
-      side, id:`${side}:${pole}`, x: (pole + 0.5) * model.width / poles, y: side === 'top' ? 0 : 60,
-      name: String(pole * 2 + (side === 'top' ? 1 : 2)),
-    }))),
-  })),
   ...importedModels,
 ];
 const catalogById = new Map([...catalog,...compatibilityModels].map(model => [model.id, model]));
@@ -121,6 +105,7 @@ export function validateSvg(raw:unknown):string {
 const safeText=(v:unknown,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const safeId=(v:unknown)=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
 const inRange=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+function validateAttributes(raw:unknown):Record<string,string>|undefined{if(raw===undefined)return undefined;if(!isRecord(raw)||Object.keys(raw).length>40||Object.entries(raw).some(([k,v])=>!safeText(k,60)||typeof v!=='string'||v.length>250))throw new Error('Некорректные параметры оборудования.');return Object.fromEntries(Object.entries(raw).map(([k,v])=>[safeText(k,60),safeText(v,250)]));}
 export function validateFigure(v:unknown):CustomFigure {
  if(!isRecord(v)||!safeId(v.id)||!safeText(v.name)||!inRange(v.width,1,10000)||!inRange(v.height,1,10000))throw new Error('Нужны название, идентификатор и положительные размеры фигуры.');const width=v.width,height=v.height;const svg=validateSvg(v.svg);
  if(!Array.isArray(v.contacts)||!Array.isArray(v.snapPoints)||!Array.isArray(v.snapLines)||!Array.isArray(v.variants)||v.contacts.length>200||v.snapPoints.length>200||v.snapLines.length>200||v.variants.length>100)throw new Error('Некорректные списки фигуры.');
@@ -128,11 +113,11 @@ export function validateFigure(v:unknown):CustomFigure {
  const contacts=v.contacts.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!inRange(c.x,0,width)||!inRange(c.y,0,height)||(c.side!=='top'&&c.side!=='bottom')||(c.role!==undefined&&!['input','output','bidirectional'].includes(String(c.role)))||(c.maxSection!==undefined&&!inRange(c.maxSection,.01,1000)))throw new Error('Некорректный контакт: проверьте координаты и параметры.');return {id:String(c.id),name:safeText(c.name),x:c.x,y:c.y,side:c.side as Side,...(c.role?{role:c.role as Contact['role']}:{ }),...(typeof c.maxSection==='number'?{maxSection:c.maxSection}:{})};});unique(contacts);
  const snapPoints=v.snapPoints.map(c=>{if(!isRecord(c)||!safeId(c.id)||!inRange(c.x,0,width)||!inRange(c.y,0,height))throw new Error('Некорректная точка привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),x:c.x,y:c.y};});unique(snapPoints);
  const snapLines=v.snapLines.map(c=>{if(!isRecord(c)||!safeId(c.id)||(c.axis!=='x'&&c.axis!=='y')||!inRange(c.position,0,c.axis==='x'?width:height)||!inRange(c.from,0,c.axis==='x'?height:width)||!inRange(c.to,c.from,c.axis==='x'?height:width))throw new Error('Некорректная линия привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),axis:c.axis as 'x'|'y',position:c.position,from:c.from,to:c.to};});unique(snapLines);
- const variants=v.variants.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!safeText(c.code))throw new Error('Вариант требует названия и артикула.');return {id:String(c.id),name:safeText(c.name),code:safeText(c.code),parameters:safeText(c.parameters,300),...(c.svg?{svg:validateSvg(c.svg)}:{})};});unique(variants);if(new Set(variants.map(v=>v.code.toLowerCase())).size!==variants.length)throw new Error('Повтор артикула варианта.');
- return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants};
+ const variants=v.variants.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!safeText(c.code))throw new Error('Вариант требует названия и артикула.');return {id:String(c.id),name:safeText(c.name),code:safeText(c.code),parameters:safeText(c.parameters,300),...(c.svg?{svg:validateSvg(c.svg)}:{}),...(c.attributes!==undefined?{attributes:validateAttributes(c.attributes)}:{})};});unique(variants);if(new Set(variants.map(v=>v.code.toLowerCase())).size!==variants.length)throw new Error('Повтор артикула варианта.');
+ return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants,...(v.attributes!==undefined?{attributes:validateAttributes(v.attributes)}:{})};
 }
 export function figureModelIds(f:CustomFigure){return [f.id,...f.variants.map(v=>`${f.id}--${v.id}`)];}
-function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
+function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
 const sameFigure=(a:CustomFigure,b:CustomFigure)=>JSON.stringify(a)===JSON.stringify(b);
 export function stripEmbeddedDuplicates(figures:CustomFigure[]){return figures.filter(f=>{const built=embeddedFigures.get(f.id);return !built||!sameFigure(built,f);});}
 function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog,...embeddedModels.filter(m=>!overrides.has(m.id)),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
@@ -198,8 +183,8 @@ export function exampleProject(): Project {
   return {
     ...blankProject('Квартирный щит'),
     devices: [
-      { id: 'demo-1', model: 'mcb2', label: 'QF1', notes: 'Ввод', x: 102, y: 46 },
-      { id: 'demo-2', model: 'mcb1', label: 'QF2', notes: 'Освещение', x: 210, y: 128 },
+      { id: 'demo-1', model: 'visio-1-8184', label: 'QF1', notes: 'Ввод', x: 102, y: 33.5 },
+      { id: 'demo-2', model: 'visio-1-8414', label: 'QF2', notes: 'Освещение', x: 210, y: 115.5 },
     ],
     wires: [{ id: 'demo-wire', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
   };
@@ -412,4 +397,18 @@ export function duplicateSelection(project:Project,ids:string[],gap=10):{project
  added.push({...w,id:uid(),index:nextWireIndex([...wires,...added]),from:{...w.from,device:mapping.get(w.from.device)!},to:{...w.to,device:mapping.get(w.to.device)!},...(w.groupId?{groupId:groups.get(w.groupId)}:{}),...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,x:p.x+dx}))}:{}),...(w.bundle?{bundle:{...w.bundle,name:bundles.get(w.bundle.name)!,position:w.bundle.position+(w.bundle.axis==='x'?dx:0)}}:{})});
  }
  return {project:{...project,devices:[...project.devices,...copies],wires:[...wires,...added]},ids:copies.map(d=>d.id)};
+}
+
+// Only explicit sibling variants or independently exported models with matching contact geometry
+// and source can be exchanged. No hypothetical SKU or electrical characteristic is synthesized.
+const contactLayout=(m:Model)=>JSON.stringify(m.contacts.map(c=>[c.side,c.name,c.x,c.y]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
+export function equipmentVariants(model:Model):Model[]{
+ const geometry=contactLayout(model);
+ return catalog.filter(m=>m.id!==model.id&&!!m.code&&m.code!==model.code&&m.width===model.width&&m.height===model.height&&contactLayout(m)===geometry&&((model.familyId&&m.familyId===model.familyId)||(model.source&&m.source===model.source&&catalogBrand(m)===catalogBrand(model)))).sort((a,b)=>a.code.localeCompare(b.code,'ru'));
+}
+export function changeEquipmentVariant(project:Project,deviceId:string,targetId:string):Project|undefined{
+ const d=project.devices.find(d=>d.id===deviceId),old=d&&getModel(d.model),target=getModel(targetId);if(!d||!old||!target||layerFlag(project,d.layerId,'locked')||!equipmentVariants(old).some(m=>m.id===targetId))return;
+ const mapped=(e:Endpoint):Endpoint|undefined=>{if(e.device!==deviceId)return e;const c=e.contactId?old.contacts.find(c=>c.id===e.contactId):contactsOn(old,e.side)[e.pole];if(!c)return;const matches=target.contacts.filter(t=>t.side===c.side&&t.name===c.name&&t.x===c.x&&t.y===c.y);if(matches.length!==1)return;const t=matches[0],pole=contactsOn(target,t.side).indexOf(t);return {...e,side:t.side,pole,contactId:contactId(target,t.side,pole)};};
+ const wires:Wire[]=[];for(const w of project.wires){if((w.from.device===deviceId||w.to.device===deviceId)&&layerFlag(project,w.layerId,'locked'))return;const from=mapped(w.from),to=mapped(w.to);if(!from||!to)return;wires.push({...w,from,to});}
+ return {...project,devices:project.devices.map(x=>x.id===deviceId?{...x,model:targetId}:x),wires};
 }
