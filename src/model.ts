@@ -288,19 +288,69 @@ export function wireLane(wire:Wire,wires:Wire[],oneSided=false):number{const sib
 export function shiftWireSegment(points:Point[],index:number,delta:number,startCount:number,endCount:number):Point[]{const a=points[index],b=points[index+1];if(!a||!b||index<startCount-1||index+1>points.length-endCount)return [];const axis=a.x===b.x?'x':'y';const inner=points.slice(startCount-1,points.length-endCount+1);const local=index-startCount+1;const moved=[...inner.slice(0,local),inner[local],{...a,[axis]:clamp(a[axis]+delta,-FREE_LIMIT,FREE_LIMIT)},{...b,[axis]:clamp(b[axis]+delta,-FREE_LIMIT,FREE_LIMIT)},inner[local+1],...inner.slice(local+2)];return compactPoints(moved).slice(1,-1);}
 function orthogonal(a:Point,b:Point):Point[]{return [a,{x:b.x,y:a.y},b];}
 function compactPoints(p:Point[]){return p.filter((v,i,a)=>!i||v.x!==a[i-1].x||v.y!==a[i-1].y);}
-export function avoidRectangles(a:Point,b:Point,rects:{x:number;y:number;width:number;height:number}[]):Point[]{
- const clear=(p:Point,q:Point)=>!rects.some(r=>{const left=r.x,right=r.x+r.width,top=r.y,bottom=r.y+r.height;return p.x===q.x?p.x>left&&p.x<right&&Math.min(p.y,q.y)<bottom&&Math.max(p.y,q.y)>top:p.y===q.y&&p.y>top&&p.y<bottom&&Math.min(p.x,q.x)<right&&Math.max(p.x,q.x)>left;});
- const xs=[a.x,b.x,...rects.flatMap(r=>[r.x,r.x+r.width])],ys=[a.y,b.y,...rects.flatMap(r=>[r.y,r.y+r.height])];const candidates:Point[][]=[[a,{x:b.x,y:a.y},b],[a,{x:a.x,y:b.y},b],...xs.map(x=>[a,{x,y:a.y},{x,y:b.y},b]),...ys.map(y=>[a,{x:a.x,y},{x:b.x,y},b])];const valid=candidates.filter(p=>p.slice(1).every((q,i)=>clear(p[i],q))).sort((x,y)=>routeLength(x)-routeLength(y));return compactPoints(valid[0]??orthogonal(a,b));
+type RouteRect={x:number;y:number;width:number;height:number};
+type RouteSegment={a:Point;b:Point};
+const segmentsOf=(p:Point[]):RouteSegment[]=>p.slice(1).map((b,i)=>({a:p[i],b}));
+export function segmentClear(p:Point,q:Point,rects:RouteRect[]):boolean{
+ return !rects.some(r=>{const left=r.x,right=r.x+r.width,top=r.y,bottom=r.y+r.height;return p.x===q.x?p.x>left&&p.x<right&&Math.min(p.y,q.y)<bottom&&Math.max(p.y,q.y)>top:p.y===q.y&&p.y>top&&p.y<bottom&&Math.min(p.x,q.x)<right&&Math.max(p.x,q.x)>left;});
 }
-export function wireRoute(devices: Device[], wire: Wire, project?:Pick<Project,'wires'|'guides'>): Point[] {
+function trafficCost(p:Point,q:Point,traffic:RouteSegment[],spacing:number){
+ const axis=p.x===q.x?'y':'x',other=axis==='x'?'y':'x',lo=Math.min(p[axis],q[axis]),hi=Math.max(p[axis],q[axis]);let cost=0;
+ for(const {a,b} of traffic){const parallel=a[other]===b[other];if(parallel){const overlap=Math.min(hi,Math.max(a[axis],b[axis]))-Math.max(lo,Math.min(a[axis],b[axis]));const distance=Math.abs(p[other]-a[other]);if(overlap>0&&distance<spacing)cost+=overlap*(distance<.01?4:1.6*(1-distance/spacing));}else if(a[axis]>lo&&a[axis]<hi&&p[other]>Math.min(a[other],b[other])&&p[other]<Math.max(a[other],b[other]))cost+=8;}
+ return cost;
+}
+function simplifyRoute(points:Point[]){const p=compactPoints(points);return p.filter((v,i)=>i===0||i===p.length-1||!((v.x===p[i-1].x&&v.x===p[i+1].x)||(v.y===p[i-1].y&&v.y===p[i+1].y)));}
+export function avoidRectangles(a:Point,b:Point,rects:RouteRect[],traffic:RouteSegment[]=[],spacing=4):Point[]{
+ // Sparse orthogonal coordinate graph. Try inexpensive channels before searching a maze.
+ const minX=Math.min(a.x,b.x),maxX=Math.max(a.x,b.x),minY=Math.min(a.y,b.y),maxY=Math.max(a.y,b.y);
+ const xs=new Set([a.x,b.x,(a.x+b.x)/2]),ys=new Set([a.y,b.y,(a.y+b.y)/2]);
+ for(const r of rects){xs.add(r.x);xs.add(r.x+r.width);ys.add(r.y);ys.add(r.y+r.height);}
+ for(const {a:p,b:q} of traffic){if(p.x===q.x&&p.x>=minX-40&&p.x<=maxX+40){xs.add(p.x-spacing);xs.add(p.x+spacing);}if(p.y===q.y&&p.y>=minY-40&&p.y<=maxY+40){ys.add(p.y-spacing);ys.add(p.y+spacing);}}
+ const xx=[...xs].sort((a,b)=>a-b),yy=[...ys].sort((a,b)=>a-b);
+ const score=(p:Point[])=>routeLength(p)+Math.max(0,simplifyRoute(p).length-2)*5+segmentsOf(p).reduce((sum,{a,b})=>sum+trafficCost(a,b,traffic,spacing),0);
+ const candidates=[orthogonal(a,b),[a,{x:a.x,y:b.y},b],...xx.map(x=>[a,{x,y:a.y},{x,y:b.y},b]),...yy.map(y=>[a,{x:a.x,y},{x:b.x,y},b])];
+ let best:Point[]|undefined,bestCost=Infinity;for(const p of candidates){if(!segmentsOf(p).every(({a,b})=>segmentClear(a,b,rects)))continue;const c=score(p);if(c<bestCost){best=p;bestCost=c;}}
+ if(best&&bestCost<=Math.abs(a.x-b.x)+Math.abs(a.y-b.y)+10)return simplifyRoute(best);
+ // A* state includes incoming direction, so turns have a stable cost.
+ const nx=xx.length,ny=yy.length;if(nx*ny>50000)return simplifyRoute(best??orthogonal(a,b));
+ const sx=xx.indexOf(a.x),sy=yy.indexOf(a.y),tx=xx.indexOf(b.x),ty=yy.indexOf(b.y);
+ const state=(x:number,y:number,d:number)=>(y*nx+x)*3+d, decode=(k:number)=>({d:k%3,x:Math.floor(k/3)%nx,y:Math.floor(Math.floor(k/3)/nx)});
+ const start=state(sx,sy,0),dist=new Map<number,number>([[start,0]]),prev=new Map<number,number>();
+ const queue:[number,number,number][]=[];function push(v:[number,number,number]){queue.push(v);let i=queue.length-1;while(i){const parent=(i-1)>>1;if(queue[parent][0]<=v[0])break;queue[i]=queue[parent];i=parent;}queue[i]=v;}
+ function pop(){const first=queue[0],last=queue.pop()!;if(queue.length){let i=0;while(i*2+1<queue.length){let j=i*2+1;if(j+1<queue.length&&queue[j+1][0]<queue[j][0])j++;if(queue[j][0]>=last[0])break;queue[i]=queue[j];i=j;}queue[i]=last;}return first;}
+ push([Math.abs(a.x-b.x)+Math.abs(a.y-b.y),0,start]);
+ let end:number|undefined,steps=0;while(queue.length&&steps++<12000){const [estimate,g,k]=pop();if(g!==dist.get(k)||estimate>=bestCost)continue;const {x,y,d}=decode(k);if(x===tx&&y===ty){end=k;bestCost=g;break;}
+ const p={x:xx[x],y:yy[y]};for(const [dx,dy,dir] of [[1,0,1],[-1,0,1],[0,1,2],[0,-1,2]]){const u=x+dx,v=y+dy;if(u<0||u>=nx||v<0||v>=ny)continue;const q={x:xx[u],y:yy[v]};if(!segmentClear(p,q,rects))continue;const next=state(u,v,dir),ng=g+Math.abs(q.x-p.x)+Math.abs(q.y-p.y)+(d&&d!==dir?5:0)+trafficCost(p,q,traffic,spacing);if(ng>=(dist.get(next)??Infinity))continue;dist.set(next,ng);prev.set(next,k);push([ng+Math.abs(q.x-b.x)+Math.abs(q.y-b.y),ng,next]);}}
+ if(end!==undefined){const points:Point[]=[];let k:number|undefined=end;while(k!==undefined){const {x,y}=decode(k);points.push({x:xx[x],y:yy[y]});k=prev.get(k);}return simplifyRoute(points.reverse());}
+ return simplifyRoute(best??orthogonal(a,b));
+}
+function routeSingle(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'guides'>,traffic:RouteSegment[]=[]):Point[]{
  const s=wireStyle(wire),wires=project?.wires??[],start=terminalGeometry(devices,wire,'start',wires).points,finish=terminalGeometry(devices,wire,'end',wires).points.reverse(),a=start.at(-1)!,b=finish[0];
  const near=(axis:'x'|'y',target:number,range:number)=>project?.guides.filter(g=>g.axis===axis&&Math.abs(g.position-target)<=range).sort((a,b)=>Math.abs(a.position-target)-Math.abs(b.position-target))[0]?.position;
  let middle:Point[];
  if(wire.waypoints?.length){const anchors=[a,...wire.waypoints,b];middle=anchors.slice(1).flatMap((v,i)=>orthogonal(anchors[i],v));}
  else if(wire.bundle){const {axis}=wire.bundle,position=wire.bundle.position+wireLane(wire,wires);middle=axis==='x'?[a,{x:position,y:a.y},{x:position,y:b.y},b]:[a,{x:a.x,y:position},{x:b.x,y:position},b];}
- else if(wire.avoidObstacles){const obstacles=devices.filter(d=>d.id!==wire.from.device&&d.id!==wire.to.device&&!getModel(d.model)?.graphic).map(d=>{const m=getModel(d.model)!;return {x:d.x-3,y:d.y-3,width:m.width+6,height:m.height+6};});middle=avoidRectangles(a,b,obstacles);}
+ else if(wire.avoidObstacles){const obstacles=devices.filter(d=>d.id!==wire.from.device&&d.id!==wire.to.device&&!getModel(d.model)?.graphic).map(d=>{const m=getModel(d.model)!;return {x:d.x-3,y:d.y-3,width:m.width+6,height:m.height+6};});middle=avoidRectangles(a,b,obstacles,traffic,s.laneSpacing);}
  else{const x=s.guideX?near('x',(a.x+b.x)/2,s.guideDistanceX):undefined;if(wire.from.side===wire.to.side&&x===undefined){const lane=wireLane(wire,wires,true);const channel=wire.from.side==='top'?Math.min(a.y,b.y)-5-lane:Math.max(a.y,b.y)+5+lane;const y=s.guideY?near('y',channel,s.guideDistanceY)??channel:channel;middle=[a,{x:a.x,y},{x:b.x,y},b];}else{const k=(x??(a.x+b.x)/2)+wireLane(wire,wires),ya=s.guideY?near('y',a.y,s.guideDistanceY)??a.y:a.y,yb=s.guideY?near('y',b.y,s.guideDistanceY)??b.y:b.y;middle=[a,{x:a.x,y:ya},{x:k,y:ya},{x:k,y:yb},{x:b.x,y:yb},b];}}
  return compactPoints([...start,...middle,...finish]);
+}
+const routeCache=new WeakMap<object,{devices:Device[];guides:Guide[];wires:Wire[];signature:string;routes:Map<string,Point[]>}>();
+export function wireRoute(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'guides'>):Point[]{
+ if(!project||!project.wires.includes(wire)||!wire.avoidObstacles||wire.waypoints?.length||wire.bundle)return routeSingle(devices,wire,project);
+ const signature=JSON.stringify([devices.map(d=>[d.id,d.model,d.x,d.y]),project.wires,project.guides]);
+ let cache=routeCache.get(project);
+ if(!cache||cache.devices!==devices||cache.guides!==project.guides||cache.wires!==project.wires||cache.signature!==signature){
+  const routes=new Map<string,Point[]>(),traffic:RouteSegment[]=[];
+  // Manual and explicit bundle paths are respected before automatic paths.
+  const order=[...project.wires].sort((a,b)=>Number(!!a.avoidObstacles&&!a.waypoints?.length&&!a.bundle)-Number(!!b.avoidObstacles&&!b.waypoints?.length&&!b.bundle)||(a.index??0)-(b.index??0)||a.id.localeCompare(b.id));
+  for(const w of order){const points=routeSingle(devices,w,project,traffic);routes.set(w.id,points);const start=terminalGeometry(devices,w,'start',project.wires).points.length,end=terminalGeometry(devices,w,'end',project.wires).points.length;traffic.push(...segmentsOf(points.slice(start-1,points.length-end+1)));}
+  cache={devices,guides:project.guides,wires:project.wires,signature,routes};routeCache.set(project,cache);
+ }
+ return cache.routes.get(wire.id)??routeSingle(devices,wire,project);
+}
+export function routeConflicts(devices:Device[],wire:Wire,project?:Pick<Project,'wires'|'guides'>):number{
+ const rects=devices.filter(d=>d.id!==wire.from.device&&d.id!==wire.to.device&&!getModel(d.model)?.graphic).map(d=>{const m=getModel(d.model)!;return {x:d.x,y:d.y,width:m.width,height:m.height};});
+ return segmentsOf(wireRoute(devices,wire,project)).filter(({a,b})=>!segmentClear(a,b,rects)).length;
 }
 export function routeLength(points: Point[]) {
   return points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
