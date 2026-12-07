@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig } from './model';
@@ -9,7 +9,7 @@ export type View = { zoom: number; x: number; y: number };
 export const initialView: View = { zoom: 1, x: 0, y: 0 };
 export const maxZoom = 10;
 
-export function DeviceDrawing({ model }: { model: Model }) {
+export const DeviceDrawing = memo(function DeviceDrawing({ model }: { model: Model }) {
   const { artwork, basic } = model;
   if (artwork) return <image href={artwork.image} x={artwork.x} y={artwork.y} width={artwork.width} height={artwork.height} preserveAspectRatio="none" />;
   if (!basic) return null;
@@ -30,34 +30,34 @@ export function DeviceDrawing({ model }: { model: Model }) {
       </g>;
     })}
   </>;
-}
+});
 
-export function CrossDrawing({cross:c}:{cross:CrossConfig}){
+export const CrossDrawing = memo(function CrossDrawing({cross:c}:{cross:CrossConfig}){
  const colors:Record<string,string>={generic:'#bba45d',L1:'#aa7855',L2:'#9196a0',L3:'#b5b6bc',N:'#84bce4',PE:'#b6cf71',PEN:'#c6d789'};
  return <g className="cross-drawing"><rect x=".3" y=".3" width={c.width-.6} height={c.height-.6} rx="1" fill="#eef1f5" stroke="#53606e" strokeWidth=".6"/>
  <rect x="0" y="0" width={c.holderWidth} height={c.height} fill="#c4cad3" stroke="#53606e" strokeWidth=".5"/><rect x={c.width-c.holderWidth} y="0" width={c.holderWidth} height={c.height} fill="#c4cad3" stroke="#53606e" strokeWidth=".5"/>
  {c.rows.map(r=><g key={r.id}><rect x={r.x} y={r.y-r.height/2} width={r.width} height={r.height} rx=".5" fill={colors[r.role]} stroke="#76684b" strokeWidth=".5"/>{r.contacts.map((p,i)=>{const x=r.x+r.firstX+i*r.pitch,radius=Math.min(2.4,r.pitch*.3,r.height*.33);return <g key={p.id}><circle cx={x} cy={r.y} r={radius} fill={p.role==='input'?'#ece0aa':'#e6e5dc'} stroke="#5f5e53" strokeWidth=".4"/><path d={`M${x-radius*.6} ${r.y}H${x+radius*.6}`} stroke="#66614f" strokeWidth=".38"/></g>;})}</g>)}
  {c.cover&&<rect x="1" y="1" width={c.width-2} height={c.height-2} rx="1" fill="#82b6db" fillOpacity=".2" stroke="#5196b9" strokeWidth=".6" strokeDasharray="2 1" pointerEvents="none"/>}
  </g>;
-}
-export function BusDrawing({bus:b}:{bus:BusConfig}){
+});
+export const BusDrawing = memo(function BusDrawing({bus:b}:{bus:BusConfig}){
  const c=busContacts(b),comb=b.kind==='comb',up=b.side==='top',body=comb?b.height*.55:b.height,by=comb&&up?b.height-body:0,r=Math.max(.25,Math.min(b.pitch*.28,b.height*.25,2.8));
  return <g className="bus-drawing"><rect x="0" y={by} width={b.width} height={body} rx={Math.min(1.1,body*.1)} fill={comb?'#e0e4e8':b.role==='neutral'?'#8ac4e8':b.role==='earth'?'#c7d675':'#baa05b'} stroke="#675d3e" strokeWidth=".5"/>
  {c.map((p,i)=>comb?<g key={p.id}><rect x={p.x-r*.7} y={up?p.y:by+body} width={r*1.4} height={Math.max(.3,up?by-p.y:p.y-(by+body))} fill="#c39443" stroke="#806638" strokeWidth=".25"/><circle cx={p.x} cy={p.y} r={Math.min(r,1.2)} fill="#82673b"/>{b.poles>1&&<text x={p.x} y={by+body/2} dominantBaseline="central" textAnchor="middle" fontSize={Math.min(2.8,body*.65,b.pitch*.4)} fill="#344055">{i%b.poles+1}</text>}</g>:<g key={p.id}><circle cx={p.x} cy={p.y} r={r} fill="#e7e2cb" stroke="#685c3f" strokeWidth=".38"/><path d={`M${p.x-r*.55} ${p.y}H${p.x+r*.55}`} stroke="#726446" strokeWidth=".4"/></g>)}
  </g>;
-}
-export function FrameDrawing({frame:f}:{frame:FrameConfig}){
+});
+export const FrameDrawing = memo(function FrameDrawing({frame:f}:{frame:FrameConfig}){
  const h=f.height-f.standTop-f.standBottom;
  return <g className="frame-drawing">
  <rect x={f.standInset} y={f.standTop} width={f.standWidth} height={h} fill="#e7eaed" stroke="#75808d" strokeWidth=".6"/>
  <rect x={f.width-f.standInset-f.standWidth} y={f.standTop} width={f.standWidth} height={h} fill="#e7eaed" stroke="#75808d" strokeWidth=".6"/>
  {f.rails.map(r=>{const b=railBounds(f,r);return <g key={r.id}><rect {...b} fill="#eceef0" stroke="#737c86" strokeWidth=".8" rx=".6"/><path d={`M${b.x} ${b.y+b.height*.2}H${b.x+b.width}M${b.x} ${b.y+b.height*.8}H${b.x+b.width}`} stroke="#7b8592" strokeWidth=".6" fill="none"/><rect x={b.x+2} y={b.y+b.height*.31} width={Math.max(0,b.width-4)} height={b.height*.38} fill="#d8dde2" stroke="#8e96a0" strokeWidth=".35"/></g>;})}
  </g>;
-}
+});
 function pointAlong(points:Point[],distance:number):{point:Point;angle:number}{let remain=Math.max(0,distance);for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],len=Math.hypot(b.x-a.x,b.y-a.y);if(!len)continue;const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(remain<=len)return {point:{x:a.x+(b.x-a.x)*remain/len,y:a.y+(b.y-a.y)*remain/len},angle};remain-=len;}return {point:points.at(-1)!,angle:0};}
-function WireDecorations({wire,points,project,devices}:{wire:Wire;points:Point[];project:Project;devices:Device[]}){const s=wireStyle(wire);return <g pointerEvents="none">{(['start','end'] as const).map(end=>{const g=terminalGeometry(devices,wire,end,project.wires),label=wireLabel(devices,wire,project.wires,end),height=s.markWidth,loc=wireMarkGeometry(devices,wire,end,project.wires),len=loc.length,angle=loc.angle;return <g key={end}>{g.owner&&<g transform={`translate(${g.collarX},${g.tip.y}) scale(1,${g.dir})`}><rect x={-g.width*.31} y={g.pinStart} width={g.width*.62} height={g.collarStart+1-g.pinStart} rx=".18" fill="#aab5bf" stroke="#596575" strokeWidth=".22"/><path d={`M${-g.width/2} ${g.collarStart} H${g.width/2} V${g.collarStart+g.collarLength-1} L${g.width*.35} ${g.collarStart+g.collarLength} H${-g.width*.35} L${-g.width/2} ${g.collarStart+g.collarLength-1} Z`} fill={s.ferruleColor} stroke="#46556a" strokeWidth=".3"/><path d={`M${-g.width*.32} ${g.collarStart+.6} V${g.collarStart+g.collarLength-1.2}`} stroke="#ffffff" opacity=".38" strokeWidth=".35"/><title>{g.group?'Двойной':'Одинарный'} наконечник {ferruleSize(wire)} мм²</title></g>}{label&&loc&&<g transform={`translate(${loc.point.x},${loc.point.y}) rotate(${angle})`}><rect x={-len/2} y={-height/2} width={len} height={height} rx=".25" fill={s.markColor} stroke="#56504a" strokeWidth=".22"/><text textAnchor="middle" dominantBaseline="central" fontSize={Math.min(height*.76,(len-1)/Math.max(1,label.length)*1.65)} fill="#202935">{label}</text></g>}</g>;})}</g>;}
+const WireDecorations = memo(function WireDecorations({wire,points,project,devices}:{wire:Wire;points:Point[];project:Project;devices:Device[]}){const s=wireStyle(wire);return <g pointerEvents="none">{(['start','end'] as const).map(end=>{const g=terminalGeometry(devices,wire,end,project.wires),label=wireLabel(devices,wire,project.wires,end),height=s.markWidth,loc=wireMarkGeometry(devices,wire,end,project.wires),len=loc.length,angle=loc.angle;return <g key={end}>{g.owner&&<g transform={`translate(${g.collarX},${g.tip.y}) scale(1,${g.dir})`}><rect x={-g.width*.31} y={g.pinStart} width={g.width*.62} height={g.collarStart+1-g.pinStart} rx=".18" fill="#aab5bf" stroke="#596575" strokeWidth=".22"/><path d={`M${-g.width/2} ${g.collarStart} H${g.width/2} V${g.collarStart+g.collarLength-1} L${g.width*.35} ${g.collarStart+g.collarLength} H${-g.width*.35} L${-g.width/2} ${g.collarStart+g.collarLength-1} Z`} fill={s.ferruleColor} stroke="#46556a" strokeWidth=".3"/><path d={`M${-g.width*.32} ${g.collarStart+.6} V${g.collarStart+g.collarLength-1.2}`} stroke="#ffffff" opacity=".38" strokeWidth=".35"/><title>{g.group?'Двойной':'Одинарный'} наконечник {ferruleSize(wire)} мм²</title></g>}{label&&loc&&<g transform={`translate(${loc.point.x},${loc.point.y}) rotate(${angle})`}><rect x={-len/2} y={-height/2} width={len} height={height} rx=".25" fill={s.markColor} stroke="#56504a" strokeWidth=".22"/><text textAnchor="middle" dominantBaseline="central" fontSize={Math.min(height*.76,(len-1)/Math.max(1,label.length)*1.65)} fill="#202935">{label}</text></g>}</g>;})}</g>;});
 
-function WireStroke({wire,points,selected=false}:{wire:Wire;points:Point[];selected?:boolean}){const s=wireStyle(wire),width=s.lineWidth/3.78,path=pathData(points,s.rounding/3.78);return <><path d={path} fill="none" stroke={selected?'#b2a5f5':'#f5f6fa'} strokeWidth={width+(selected?1.8:1.4)} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke="#85909e" strokeWidth={width+.35} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke={wire.color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"/>{wire.color==='#93ad23'&&<path d={path} fill="none" stroke="#e8ce2d" strokeWidth={width} strokeDasharray="4 4" strokeLinecap="butt"/>}</>;}
+const WireStroke = memo(function WireStroke({wire,points,selected=false}:{wire:Wire;points:Point[];selected?:boolean}){const s=wireStyle(wire),width=s.lineWidth/3.78,path=pathData(points,s.rounding/3.78);return <><path d={path} fill="none" stroke={selected?'#b2a5f5':'#f5f6fa'} strokeWidth={width+(selected?1.8:1.4)} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke="#85909e" strokeWidth={width+.35} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke={wire.color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"/>{wire.color==='#93ad23'&&<path d={path} fill="none" stroke="#e8ce2d" strokeWidth={width} strokeDasharray="4 4" strokeLinecap="butt"/>}</>;});
 
 type Props = {
   project: Project; devices: Device[]; selection: Selection; selectedIds:string[]; showContacts:boolean; mode: Mode; start: Endpoint | null; view: View;
@@ -66,7 +66,7 @@ type Props = {
   onRouteChange:(wire:Wire)=>void; onCancelMove: () => void; onView: (view: View) => void; onAdd: (model: string, position: Point) => void;
 };
 
-export function BoardArt({ devices, project, print = false }: { devices: Device[]; project: Project; print?: boolean }) {
+export const BoardArt = memo(function BoardArt({ devices, project, print = false }: { devices: Device[]; project: Project; print?: boolean }) {
   const enclosure = projectEnclosure(project);
   const figures = useMemo(()=>devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! })),[project,devices]);
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
@@ -87,7 +87,7 @@ export function BoardArt({ devices, project, print = false }: { devices: Device[
       {figures.filter(({ model }) => !model.graphic).map(printFigure)}
     </>}
   </>;
-}
+});
 
 function DeviceLabel({ device }: { device: Device }) {
   const model = deviceModel(device)!;
@@ -103,7 +103,8 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
   const gesture = useRef<null | { device: Device; start: Point; moved: boolean; ids:string[] } | { pan: View; start: Point } | {marquee:true;start:Point;additive:boolean}>(null);
   const [size, setSize] = useState<Point>({ x: 1, y: 1 });
   const [marquee,setMarquee]=useState<{a:Point;b:Point}|null>(null);
-  const [cursor, setCursor] = useState<Point | null>(null);
+  const cursorPreview = useRef<SVGPathElement>(null);
+  const clearPreview=()=>cursorPreview.current?.setAttribute("d","");
   const fit = enclosure.free ? 0.85 : Math.max(0.025, Math.min(2.35, (size.x - 60) / enclosure.width, (size.y - 70) / enclosure.height));
   const scale = fit * view.zoom;
   const origin=(factor:number)=>enclosure.free?{x:size.x/2,y:size.y/2}:{x:(size.x-enclosure.width*factor)/2,y:(size.y-enclosure.height*factor)/2};
@@ -158,7 +159,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
   function move(event: ReactPointerEvent<SVGSVGElement>, done: boolean) {
     if(routeDrag.current){const {wire,index,segment}=routeDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10},next={...wire,sourceRoute:undefined,waypoints:segment?shiftWireSegment(segment.points,index,segment.points[index].x===segment.points[index+1].x?p.x-segment.start.x:p.y-segment.start.y,segment.startCount,segment.endCount):wire.waypoints!.map((v,i)=>i===index?point:v)};if(done){routeDrag.current=null;setRouteGhost(null);onRouteChange(next);}else setRouteGhost(next);return;}
     const point = local(event);
-    if (mode === 'wire') setCursor(world(point));
+    if (mode === 'wire' && startPoint && cursorPreview.current){const p=world(point);cursorPreview.current.setAttribute('d',"M"+startPoint.x+' '+startPoint.y+' V'+p.y+' H'+p.x);}
     const drag = gesture.current;
     if (!drag) return;
     if (done) gesture.current = null;
@@ -180,6 +181,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
   const routedWires=useMemo(()=>project.wires.filter(w=>visibleWire(project,w)).map(wire=>({wire,points:wireRoute(devices,routeGhost?.id===wire.id?routeGhost:wire,project)})),[project,devices,routeGhost]);
   const wires=routedWires.map(w=>({...w,selected:selection?.kind==='wire'&&w.wire.id===selection.id}));
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
+  useEffect(()=>{clearPreview();},[start,mode,startPoint?.x,startPoint?.y,scale,offset.x,offset.y]);
   const figures = useMemo(()=>devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! })),[project,devices]);
   function drawDevice({ device, model }: (typeof figures)[number]) {
     const selected = selectedIds.includes(device.id);
@@ -205,7 +207,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     </g>;
   }
   return <div ref={surface} className={`board board-${mode}`} onDragOver={event => event.preventDefault()} onDrop={drop}>
-    <svg ref={scrollCapture} width="100%" height="100%" aria-label="Рабочее поле щита" onPointerDown={panStart} onPointerMove={event => move(event, false)} onPointerUp={event => move(event, true)} onPointerCancel={() => { gesture.current = null; setMarquee(null); routeDrag.current=null;setRouteGhost(null); onCancelMove(); }} onPointerLeave={() => setCursor(null)}>
+    <svg ref={scrollCapture} width="100%" height="100%" aria-label="Рабочее поле щита" onPointerDown={panStart} onPointerMove={event => move(event, false)} onPointerUp={event => move(event, true)} onPointerCancel={() => { gesture.current = null; setMarquee(null); routeDrag.current=null;setRouteGhost(null); onCancelMove();clearPreview(); }} onPointerLeave={clearPreview}>
       <defs>
         <pattern id="small-grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" stroke="#e1e5f1" fill="none" /></pattern>
         <pattern id="large-grid" width="80" height="80" patternUnits="userSpaceOnUse"><rect width="80" height="80" fill="url(#small-grid)"/><path d="M80 0H0V80" stroke="#d4daea" fill="none"/></pattern>
@@ -223,7 +225,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         </g>)}
         {selection?.kind==='wire'&&mode==='select'&&project.wires.filter(w=>w.id===selection.id&&!layerFlag(project,w.layerId,'locked')).flatMap(w=>(routeGhost?.id===w.id?routeGhost.waypoints:w.waypoints)?.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={5/scale} fill="#fff" stroke="#6651df" strokeWidth={2/scale} style={{cursor:'move'}} role="button" aria-label={`Переместить точку маршрута ${i+1}`} onPointerDown={e=>{e.stopPropagation();routeDrag.current={wire:w,index:i};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>)??[])}
         {mode==='select'&&wires.filter(v=>v.selected&&!layerFlag(project,v.wire.layerId,'locked')).flatMap(({wire,points})=>{const a=terminalGeometry(devices,wire,'start',project.wires).points.length,b=terminalGeometry(devices,wire,'end',project.wires).points.length;return points.slice(0,-1).map((p,i)=>{const q=points[i+1];if(i<a-1||i+1>points.length-b||Math.hypot(q.x-p.x,q.y-p.y)<8)return null;return <rect key={'segment'+i} x={(p.x+q.x)/2-3/scale} y={(p.y+q.y)/2-3/scale} width={6/scale} height={6/scale} fill="#fff" stroke="#6651df" strokeWidth={1.5/scale} role="button" aria-label={'Переместить участок '+(i+1)} style={{cursor:p.x===q.x?'ew-resize':'ns-resize'}} onPointerDown={e=>{e.stopPropagation();routeDrag.current={wire,index:i,segment:{points,start:world(local(e)),startCount:a,endCount:b}};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>;});})}
-        {startPoint && cursor && <path d={`M${startPoint.x} ${startPoint.y} V${cursor.y} H${cursor.x}`} fill="none" stroke="#6651df" strokeWidth="1.4" strokeDasharray="3 2" pointerEvents="none" />}
+        {mode==="wire" && startPoint && <path key={start!.device+":"+start!.side+":"+start!.pole} ref={cursorPreview} d="" fill="none" stroke="#6651df" strokeWidth="1.4" strokeDasharray="3 2" pointerEvents="none" />}
         {figures.filter(({ model }) => !model.graphic).map(drawDevice)}
       </g>
       {marquee&&<rect x={Math.min(marquee.a.x,marquee.b.x)} y={Math.min(marquee.a.y,marquee.b.y)} width={Math.abs(marquee.a.x-marquee.b.x)} height={Math.abs(marquee.a.y-marquee.b.y)} fill="#6651df22" stroke="#6651df" strokeDasharray="4 3" pointerEvents="none"/>}
