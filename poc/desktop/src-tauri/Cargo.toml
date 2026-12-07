@@ -1,0 +1,11 @@
+[package]
+name = "din-studio-desktop-poc"
+version = "0.5.0-alpha.1"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
