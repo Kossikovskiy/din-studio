@@ -24,3 +24,6 @@ Use -PrepareOnly to stage and verify HTML without compiling. The generated dist,
 - Smoke test: launch without server, inspect catalog, create blank project, add two apparatus, connect contacts, undo/redo, save JSON and reopen, import allowed catalog, print and reload; verify previous project is not modified.
 - Compare browser and WebView2 behavior, startup and memory; verify that CSP does not break SVG/PixiJS rendering and user data cannot reach privileged native APIs.
 - Record errors and observations before accepting an ADR. Browser build stays supported.
+
+## Alpha 4 update
+The original zero-IPC experiment has gained five narrowly scoped project commands. See ../../docs/desktop-foundation.md. No generic file plugin: native state holds paths from dialogs/recent records. The frontend validates project content before accepting the path. Browser fallback remains available.

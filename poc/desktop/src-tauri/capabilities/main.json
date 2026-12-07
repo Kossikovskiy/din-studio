@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Browser-style PoC only; no native API permissions.",
+  "description": "Project-specific native dialogs and session file state only.",
   "windows": ["main"],
-  "permissions": []
+  "permissions": ["allow-project-open", "allow-project-accept", "allow-project-save", "allow-project-recent", "allow-project-clear"]
 }

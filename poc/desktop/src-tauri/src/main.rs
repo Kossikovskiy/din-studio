@@ -1,7 +1,159 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use serde::{Deserialize, Serialize};
+use std::{fs, io::{Read, Write}, path::{Path,PathBuf}, sync::Mutex};
+use tauri::{AppHandle, Manager};
 
+const LIMIT: usize = 150_000_000;
+type Res<T> = Result<T,String>;
+fn err(e:impl std::fmt::Display)->String { e.to_string() }
+
+#[derive(Default)]
+struct Files { current: Option<PathBuf>, pending: Option<PathBuf>, recent: Vec<PathBuf> }
+#[derive(Serialize)]
+struct Opened { text: String, name: String }
+#[derive(Serialize)]
+struct Recent { index: usize, name: String, path: String }
+#[derive(Serialize,Deserialize)]
+struct Recents { paths: Vec<PathBuf> }
+
+fn name(path:&Path)->String { path.file_name().map(|p|p.to_string_lossy().into_owned()).unwrap_or_default() }
+fn validate(text:&str)->Res<()> {
+    if text.len()>LIMIT { return Err("Project exceeds 150 MB".into()) }
+    let value:serde_json::Value=serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(err)?;
+    if !value.is_object() || !value["devices"].is_array() || !value["wires"].is_array() {return Err("Not a DIN Studio project".into())}
+    Ok(())
+}
+fn read_project(path:&Path)->Res<String> {
+    let mut data=Vec::new();
+    fs::File::open(path).map_err(err)?.take((LIMIT+1) as u64).read_to_end(&mut data).map_err(err)?;
+    if data.len()>LIMIT{return Err("Project exceeds 150 MB".into())}
+    let text=String::from_utf8(data).map_err(err)?;
+    validate(&text)?;
+    Ok(text.trim_start_matches('\u{feff}').to_owned())
+}
+fn atomic_write(path:&Path,bytes:&[u8])->Res<()> {
+    let parent=path.parent().ok_or("Missing parent directory")?;
+    let mut tmp=tempfile::NamedTempFile::new_in(parent).map_err(err)?;
+    tmp.write_all(bytes).map_err(err)?;
+    tmp.as_file().sync_all().map_err(err)?;
+    tmp.persist(path).map_err(err)?;
+    Ok(())
+}
+fn recent_path(app:&AppHandle)->Res<PathBuf> { Ok(app.path().app_data_dir().map_err(err)?.join("recent-projects.json")) }
+fn record(app:&AppHandle,state:&mut Files,path:PathBuf) {
+    state.recent.retain(|p|p!=&path);
+    state.recent.insert(0,path); state.recent.truncate(12);
+    if let Ok(file)=recent_path(app) {
+        if let Some(dir)=file.parent(){let _=fs::create_dir_all(dir);}
+        if let Ok(data)=serde_json::to_vec(&Recents{paths:state.recent.clone()}) {let _=atomic_write(&file,&data);}
+    }
+}
+#[tauri::command]
+async fn project_open(app:AppHandle,recent:Option<usize>)->Res<Option<Opened>>{
+    tauri::async_runtime::spawn_blocking(move || {
+        let store=app.state::<Mutex<Files>>();
+        let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+        state.pending=None;
+        let path=match recent {
+          Some(i)=>Some(state.recent.get(i).ok_or("Recent project not found")?.clone()),
+          None=>rfd::FileDialog::new().set_title("Open DIN Studio project").add_filter("DIN Studio JSON",&["json"]).pick_file(),
+        };
+        let Some(path)=path else{return Ok(None)};
+        let text=read_project(&path)?;
+        let result=Opened{text,name:name(&path)};
+        state.pending=Some(path);
+        Ok(Some(result))
+    }).await.map_err(err)?
+}
+#[tauri::command]
+fn project_accept(app:AppHandle)->Res<()>{
+    let store=app.state::<Mutex<Files>>();
+    let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+    let path=state.pending.take().ok_or("No project selected")?;
+    state.current=Some(path.clone());
+    record(&app,&mut state,path); Ok(())
+}
+#[tauri::command]
+async fn project_save(app:AppHandle,text:String,suggested:String,save_as:bool)->Res<Option<String>>{
+    tauri::async_runtime::spawn_blocking(move || {
+        validate(&text)?;
+        let store=app.state::<Mutex<Files>>();
+        let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+        let path=if !save_as&&state.current.is_some(){state.current.clone()}else{
+            let safe:String=suggested.chars().filter(|c|!c.is_control()&&!"<>:\"/\\|?*".contains(*c)).take(120).collect();
+            rfd::FileDialog::new().set_title("Save DIN Studio project").add_filter("DIN Studio JSON",&["json"]).set_file_name(format!("{}.json",if safe.trim().is_empty(){"Project"}else{safe.trim()})).save_file()
+        };
+        let Some(mut path)=path else{return Ok(None)};
+        if path.extension().is_none(){path.set_extension("json");}
+        if !path.extension().is_some_and(|x|x.eq_ignore_ascii_case("json")){return Err("Choose a .json project file".into())}
+        atomic_write(&path,text.as_bytes())?;
+        state.current=Some(path.clone()); let result=name(&path);
+        record(&app,&mut state,path); Ok(Some(result))
+    }).await.map_err(err)?
+}
+#[tauri::command]
+fn project_clear(app:AppHandle)->Res<()> {
+    let store=app.state::<Mutex<Files>>();let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+    state.current=None;state.pending=None;Ok(())
+}
+#[tauri::command]
+fn project_recent(app:AppHandle)->Res<Vec<Recent>>{
+    let store=app.state::<Mutex<Files>>();let state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+    Ok(state.recent.iter().enumerate().map(|(index,path)|Recent{index,name:name(path),path:path.to_string_lossy().into_owned()}).collect())
+}
 fn main() {
     tauri::Builder::default()
+        .manage(Mutex::new(Files::default()))
+        .setup(|app|{
+            if let Ok(file)=recent_path(app.handle()) {
+                if let Ok(data)=fs::read(file) {
+                    if data.len()<100_000 {if let Ok(recent)=serde_json::from_slice::<Recents>(&data){
+                        let store=app.state::<Mutex<Files>>();
+                        if let Ok(mut state)=store.lock(){state.recent=recent.paths.into_iter().filter(|p|p.is_absolute()&&p.extension().is_some_and(|x|x.eq_ignore_ascii_case("json"))).take(12).collect();};
+                    }}
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear])
         .run(tauri::generate_context!())
         .expect("DIN Studio desktop PoC failed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const VALID:&str = r#"{"version":4,"devices":[],"wires":[]}"#;
+    #[test]
+    fn validates_json_and_rejects_non_project() {
+        assert!(validate(VALID).is_ok());
+        assert!(validate("broken").is_err());
+        assert!(validate("{}").is_err());
+        assert!(validate(r#"{"devices":{},"wires":[]}"#).is_err());
+    }
+    #[test]
+    fn atomic_roundtrip_and_replace() {
+        let dir=tempfile::tempdir().unwrap();
+        let path=dir.path().join("test.json");
+        atomic_write(&path,VALID.as_bytes()).unwrap();
+        assert_eq!(read_project(&path).unwrap(),VALID);
+        let next=r#"{"version":4,"title":"updated","devices":[],"wires":[]}"#;
+        atomic_write(&path,next.as_bytes()).unwrap();
+        assert_eq!(read_project(&path).unwrap(),next);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(),1);
+    }
+    #[test]
+    fn invalid_utf8_and_invalid_json_are_rejected() {
+        let dir=tempfile::tempdir().unwrap();
+        let path=dir.path().join("bad.json");
+        fs::write(&path,[0xff,0xfe]).unwrap();assert!(read_project(&path).is_err());
+        fs::write(&path,b"bad JSON").unwrap();assert!(read_project(&path).is_err());
+    }
+    #[test]
+    fn failed_replace_keeps_existing_directory() {
+        let dir=tempfile::tempdir().unwrap();
+        let dest=dir.path().join("existing.json");fs::create_dir(&dest).unwrap();
+        assert!(atomic_write(&dest,VALID.as_bytes()).is_err());
+        assert!(dest.is_dir());
+    }
 }

@@ -15,6 +15,8 @@ import { TerminalEditor } from './TerminalEditor';
 import { TerminalContactEditor } from './TerminalContactEditor';
 import { changeTerminalAssembly, terminalParts, preferredCatalogModel, registerTerminalVisuals, terminalVisualCount, hasTerminalVisual, withNewTerminalPorts, isTerminalPortDevice, changeTerminalPorts } from './model';
 import { FigureEditor, newFigure } from './FigureEditor';
+import {nativeFiles} from './nativeFiles';
+import type {RecentProject} from './nativeFiles';
 
 const storageKey = 'panel-workbench-v4';
 const defaultsKey='din-studio-wire-defaults';
@@ -26,11 +28,11 @@ const tools: { mode: Mode; label: string; key: string; icon: typeof Hand }[] = [
 
 function loadInitial() {
   try { const saved = localStorage.getItem(storageKey) ?? localStorage.getItem('panel-workbench-v3') ?? localStorage.getItem('panel-workbench-v2') ?? localStorage.getItem('panel-workbench-v1'); if (saved) return parseProject(saved); } catch { /* Start with the example if this browser cannot read its copy. */ }
-  return blankProject('Новый проект','free');
+  return null;
 }
 let localDb:Promise<IDBDatabase>|undefined;
 function projectDb(){return localDb??=new Promise((resolve,reject)=>{try{const r=indexedDB.open('din-studio-projects',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('projects'))r.result.createObjectStore('projects');};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(new Error('IndexedDB blocked'));}catch(e){reject(e);}});}
-async function loadProjectLocal():Promise<Project>{try{const db=await projectDb();const value=await new Promise<unknown>((resolve,reject)=>{const r=db.transaction('projects','readonly').objectStore('projects').get('current');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});if(value)return parseProject(JSON.stringify(value));}catch{}return loadInitial();}
+async function loadProjectLocal():Promise<Project|null>{try{const db=await projectDb();const value=await new Promise<unknown>((resolve,reject)=>{const r=db.transaction('projects','readonly').objectStore('projects').get('current');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});if(value)return parseProject(JSON.stringify(value));}catch{}return loadInitial();}
 async function saveProjectLocal(project:Project):Promise<boolean>{try{const db=await projectDb();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(project,'current');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});return true;}catch{try{localStorage.setItem(storageKey,JSON.stringify(project));return true;}catch{return false;}}}
 function download(filename: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -50,8 +52,16 @@ function IconButton({ title, children, onClick, disabled }: { title: string; chi
   return <button className="icon-button" type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled}>{children}</button>;
 }
 
-function App({initial}:{initial:Project}) {
-  const [project, setProject] = useState(initial);
+function App({initial}:{initial:Project|null}) {
+  const [project,setProject]=useState<Project>(()=>blankProject('Новый проект','free'));
+  const [home,setHome]=useState(true);
+  const [recovery,setRecovery]=useState<Project|null>(initial);
+  const [nativeFile,setNativeFile]=useState<string|null>(null);
+  const [recents,setRecents]=useState<RecentProject[]>([]);
+  const [fileBusy,setFileBusy]=useState(false);
+  const busyRef=useRef(false);
+  const refreshRecents=()=>{if(nativeFiles)void nativeFiles.recent().then(setRecents).catch(()=>{});};
+  useEffect(()=>{refreshRecents();},[]);
   useMemo(()=>setCustomFigures(project.customFigures),[project.customFigures]);
   const [figureDraft,setFigureDraft]=useState<CustomFigure|null>(null);
   const libraryInput=useRef<HTMLInputElement>(null);
@@ -114,7 +124,7 @@ function App({initial}:{initial:Project}) {
   const printArt=useMemo(()=><BoardArt devices={project.devices} project={project} print />,[project]);
   const printBox=printPoints.length?(()=>{const x=Math.min(...printPoints.map(p=>p.x))-10,y=Math.min(...printPoints.map(p=>p.y))-10;return `${x} ${y} ${Math.max(...printPoints.map(p=>p.x))-x+10} ${Math.max(...printPoints.map(p=>p.y))-y+10}`;})():`0 0 ${enclosure.width} ${enclosure.height}`;
 
-  useEffect(() => {let active=true;const timer=window.setTimeout(()=>{saveProjectLocal(project).then(ok=>{if(active)setAutosave(ok);});},120);return()=>{active=false;window.clearTimeout(timer);};}, [project]);
+  useEffect(() => {if(home)return;let active=true;const timer=window.setTimeout(()=>{saveProjectLocal(project).then(ok=>{if(active)setAutosave(ok);});},120);return()=>{active=false;window.clearTimeout(timer);};}, [project,home]);
   useEffect(()=>{setCatalogLimit(100);setExpandedGroups({});},[brand,category,search,library,catalogOrder]);
   useEffect(() => {
     if (!notice) return;
@@ -204,31 +214,44 @@ function App({initial}:{initial:Project}) {
     else commit({ ...project, devices: project.devices.filter(device => device.id !== selection.id), wires: project.wires.filter(wire => wire.from.device !== selection.id && wire.to.device !== selection.id) });
     resetTemporary();
   }
-  function saveFile() {
-    download(`${filename(project.title)}.json`, JSON.stringify(project, null, 2), 'application/json;charset=utf-8');
-    dirty.current = false; setNotice('Файл проекта скачан');
+  async function fileOperation(action:()=>Promise<void>){
+    if(busyRef.current)return;
+    busyRef.current=true;setFileBusy(true);setError('');
+    try{await action();}catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
+    finally{busyRef.current=false;setFileBusy(false);}
   }
-  async function openFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      if (file.size > 150_000_000) throw new Error('Файл превышает лимит 150 МБ.');
-      const next = parseProject(await file.text());
-      if (dirty.current && !window.confirm('Открыть другой проект? Скачай текущий JSON заранее, если хочешь сохранить отдельную копию.')) return;
-      setProject(next);setWireDraft(loadWireDefaults(next)); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
-      setNotice(`Открыт проект «${next.title || 'Без названия'}»`);
-    } catch (reason) { setError(reason instanceof SyntaxError ? 'Файл не содержит корректный JSON.' : reason instanceof Error ? reason.message : 'Не удалось прочитать файл.'); }
+  function installProject(next:Project,file:string|null=null,changed=false){
+    setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');
   }
-  function newProject(kind: 'blank' | 'example'|'free'|'panel') {
-    setNewMenu(false);
-    if(kind==='panel'){setPanelDialog(true);return;}
-    if (dirty.current && !window.confirm('Заменить текущий проект? Скачай его JSON заранее, если хочешь сохранить отдельную копию.')) return;
-    const next = kind === 'example' ? exampleProject() : kind==='free'?blankProject('Свободный проект','free'):blankProject('Новый проект','free');
-    setProject({...next,customFigures:project.customFigures,wireDefaults:wireDraft}); setPast([]); setFuture([]); resetTemporary(); setView(initialView); setPage('editor'); dirty.current = false;
+  function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
+  function saveFile(saveAs=false){
+    if(home)return;
+    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
+    const snapshot=title===project.title?project:{...project,title};
+    if(!nativeFiles){download(filename(snapshot.title)+'.json',JSON.stringify(snapshot,null,2),'application/json;charset=utf-8');if(snapshot!==project)setProject(snapshot);dirty.current=false;setNotice('Файл проекта скачан');return;}
+    void fileOperation(async()=>{const result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),saveAs||!nativeFile);if(!result)return;if(snapshot!==project)setProject(snapshot);setNativeFile(result);dirty.current=false;setNotice('Проект сохранён: '+result);refreshRecents();});
   }
+  function chooseOpen(recent?:number){
+    if(!nativeFiles){fileInput.current?.click();return;}
+    if(!mayReplace())return;
+    void fileOperation(async()=>{const result=await nativeFiles!.open(recent);if(!result)return;const next=parseProject(result.text);await nativeFiles!.accept();installProject(next,result.name);setNotice('Открыт проект «'+next.title+'»');refreshRecents();});
+  }
+  async function openFile(event:ChangeEvent<HTMLInputElement>){
+    const file=event.target.files?.[0];event.target.value='';if(!file||!mayReplace())return;
+    await fileOperation(async()=>{if(file.size>150_000_000)throw Error('Файл превышает лимит 150 МБ.');const next=parseProject(await file.text());installProject(next);setNotice('Открыт проект «'+next.title+'»');});
+  }
+  function newProject(kind:'blank'|'example'|'free'|'panel'){
+    setNewMenu(false);if(kind==='panel'){setPanelDialog(true);return;}if(!mayReplace())return;
+    const next=kind==='example'?exampleProject():kind==='free'?blankProject('Свободный проект','free'):blankProject('Новый проект','free');
+    void fileOperation(async()=>{await nativeFiles?.clear();installProject({...next,customFigures:home?[]:project.customFigures,wireDefaults:wireDraft},null,true);});
+  }
+  function recoverProject(){if(!recovery)return;void fileOperation(async()=>{await nativeFiles?.clear();installProject(recovery,null,true);setNotice('Локальная копия восстановлена. Сохраните её в отдельный файл.');});}
+  function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();setRecovery(project);setNativeFile(null);setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
+      if(busyRef.current){event.preventDefault();return;}
+      if(event.ctrlKey||event.metaKey){if(event.code==='KeyO'){event.preventDefault();chooseOpen();return;}if(event.code==='KeyS'){event.preventDefault();saveFile(event.shiftKey);return;}}
+      if(home)return;
       if(importPlan&&event.key==='Escape'){setImportPlan(null);return;}if(figureDraft||importPlan||importBusy)return;
       if (event.key === 'Escape') { clearDrawing(); setSelection(null); setError(''); setHelp(false); setNewMenu(false); return; }
       const target = event.target as HTMLElement;
@@ -236,7 +259,6 @@ function App({initial}:{initial:Project}) {
       if (event.ctrlKey || event.metaKey) {
         if(event.code==='KeyD'&&page==='editor'&&!help&&mode==='select'&&selectedIds.length){event.preventDefault();duplicateSelected();}
         if(event.code==='KeyA'&&page==='editor'&&!help&&mode==='select'){event.preventDefault();selectDevices(project.devices.filter(d=>visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')).map(d=>d.id),false);}
-        if (event.code === 'KeyS') { event.preventDefault(); saveFile(); }
         if (event.code === 'KeyZ') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
         if (event.code === 'KeyY') { event.preventDefault(); redo(); }
         return;
@@ -266,7 +288,7 @@ function App({initial}:{initial:Project}) {
   const exportWires=useMemo(()=>project.wires.filter(w=>includedWire(project,w)),[project]);
   const equipment=useMemo(()=>equipmentSummary(project),[project]);
   const exportLength=useMemo(()=>exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w,project)),0),[exportWires,devices,project]);
-  function createPanel(){try{generatePanel(panelConfig);if(dirty.current&&!window.confirm('Создать новый проект? Скачайте текущий JSON заранее.'))return;setProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,wireDefaults:wireDraft,panel:{...panelConfig}});setPast([]);setFuture([]);setActiveLayer('base');resetTemporary();setView(initialView);setPanelDialog(false);dirty.current=false;}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
+  function createPanel(){try{generatePanel(panelConfig);if(!mayReplace())return;setProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,wireDefaults:wireDraft,panel:{...panelConfig}});setPast([]);setFuture([]);setActiveLayer('base');resetTemporary();setView(initialView);setPanelDialog(false);setNativeFile(null);setHome(false);dirty.current=true;void nativeFiles?.clear();}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
   function exportCsv() {
     const rows = [
       ['Оборудование', 'Модель', 'Количество, шт.'], ...equipment.map(item => [item.name, item.code, item.count]), [],
@@ -280,10 +302,21 @@ function App({initial}:{initial:Project}) {
     download(`${filename(project.title)} — ведомость.csv`, '\uFEFF' + rows.map(row => row.map(cell).join(';')).join('\r\n'), 'text/csv;charset=utf-8'); setNotice('Ведомость скачана');
   }
 
+  if(home)return <main className="start-screen">
+    <header className="start-top"><div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor"/></div><strong>DIN Studio</strong></div><span>Щитовая · {nativeFiles?'Windows':'HTML'}</span></header>
+    <section className="start-content"><div className="start-intro"><p className="start-kicker">РАБОЧЕЕ ПРОСТРАНСТВО</p><h1>Проекты</h1><p>Создайте новый щит или откройте существующий проект.</p></div>
+      <div className="start-actions"><button className="start-card" disabled={fileBusy} onClick={()=>newProject('blank')}><FilePlus2 size={25}/><strong>Создать проект</strong><span>Пустое рабочее поле</span></button><button className="start-card" disabled={fileBusy} onClick={()=>chooseOpen()}><FolderOpen size={25}/><strong>Открыть проект</strong><span>Выбрать JSON с компьютера · Ctrl+O</span></button><button className="start-card" disabled={fileBusy} onClick={()=>newProject('example')}><Grid2X2 size={25}/><strong>Открыть пример</strong><span>Демонстрационный щит</span></button></div>
+      <section className="start-recent"><h2>Недавние проекты</h2>{recents.length?recents.map(r=><button className="recent-row" key={r.path} disabled={fileBusy} onClick={()=>chooseOpen(r.index)}><FolderOpen size={18}/><div><strong>{r.name}</strong><small>{r.path}</small></div><ArrowRight size={17}/></button>):<p className="muted">Пока нет недавних файлов.</p>}</section>
+      {recovery&&<section className="start-recovery"><div><h2>Локальная копия</h2><p>{recovery.title} · {recovery.devices.length} мод. · {recovery.wires.length} пров.</p><small>Копия последнего рабочего проекта. Она не заменяет сохранённый файл.</small></div><button className="button secondary" disabled={fileBusy} onClick={recoverProject}>Восстановить проект</button></section>}
+      {error&&<p className="start-error" role="alert">{error}</p>}{fileBusy&&<p role="status">Операция с файлом…</p>}
+    </section>
+    <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" aria-label="Файл проекта" onChange={event=>void openFile(event)}/>
+  </main>;
+
   return <>
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor" strokeWidth={1.8} /></div><strong>Щитовая</strong></div>
+        <div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor" strokeWidth={1.8} /></div><button className="home-link" title="На стартовый экран" onClick={goHome}>DIN Studio</button></div>
         <nav className="navigation" aria-label="Разделы">
           <button className={page === 'editor' ? 'nav-active' : ''} onClick={() => setPage('editor')}><Grid2X2 size={16} /> Редактор</button>
           <button className={page === 'list' ? 'nav-active' : ''} onClick={() => setPage('list')}><List size={17} /> Ведомость</button>
@@ -291,8 +324,8 @@ function App({initial}:{initial:Project}) {
         <div className="file-actions">
           <div className="new-wrap"><IconButton title="Новый проект или пример" onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={18} /></IconButton>
             {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Пустой проект (свободный)</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
-          <button className="button secondary" onClick={() => fileInput.current?.click()}><FolderOpen size={17} /> <span>Открыть</span></button>
-          <button className="button primary" onClick={saveFile}><ArrowDownToLine size={17} /> <span>Скачать проект</span></button>
+          <button className="button secondary" onClick={() => chooseOpen()}><FolderOpen size={17} /> <span>Открыть</span></button>
+          <button className="button primary" onClick={()=>saveFile()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary" onClick={()=>saveFile(true)} disabled={fileBusy}>Сохранить как</button>}
         </div>
         <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
       </header>
@@ -302,7 +335,7 @@ function App({initial}:{initial:Project}) {
           <div className="project-mark"><Layers2 size={21}/></div>
           <div><label className="project-label" htmlFor="project-title">Проект</label><input id="project-title" key={project.title} defaultValue={project.title} placeholder="Без названия" maxLength={100} onBlur={event => { if (event.target.value.trim() !== project.title) commit({ ...project, title: event.target.value.trim() || 'Без названия' }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></div>
         </div>
-        <div className="project-actions"><span className="local-status"><span className={autosave ? 'status-dot' : 'status-dot caution'} />{autosave ? 'Хранится на этом компьютере' : 'Сохрани проект в файл'}</span><button className="button secondary" onClick={() => window.print()} title="Открыть печать или сохранить в PDF"><Printer size={16} /> <span>Печать</span></button></div>
+        <div className="project-actions"><span className="local-status"><span className={autosave ? 'status-dot' : 'status-dot caution'} />{nativeFile?nativeFile:autosave?'Локальная копия':'Сохраните проект в файл'}</span><button className="button secondary" onClick={() => window.print()} title="Открыть печать или сохранить в PDF"><Printer size={16} /> <span>Печать</span></button></div>
       </section>
 
       {page === 'editor' ? <main className="workspace compact-workspace" style={{'--left-pane':leftOpen?leftWidth+'px':'0px','--right-pane':rightOpen?rightWidth+'px':'0px','--left-grip':leftOpen?'5px':'0px','--right-grip':rightOpen?'5px':'0px'} as CSSProperties}>
@@ -365,12 +398,13 @@ function App({initial}:{initial:Project}) {
         <section className="table-card"><h2>Оборудование</h2><div className="table-scroll"><table><thead><tr><th>Наименование</th><th>Модель</th><th>Количество, шт.</th></tr></thead><tbody>{equipment.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.code}</td><td>{item.count}</td></tr>)}</tbody></table>{!equipment.length && <p>Оборудование ещё не добавлено.</p>}</div></section>
         <section className="table-card"><h2>Провода <span>{millimeters(exportLength)} мм всего</span></h2><div className="table-scroll"><table><thead><tr><th>№</th><th>Тип / жила</th><th>Откуда</th><th>Куда</th><th>Сечение, мм²</th><th>Цвет</th><th>Длина, мм</th><th>Маркировка</th></tr></thead><tbody>{exportWires.map((wire, i) => <tr key={wire.id}><td>{wireIndex(project.wires,wire)}</td><td>{wireKindName(wire)}{wire.conductor?` · ${wire.conductor}`:''}</td><td>{endpointName(project.devices, wire.from)}</td><td>{endpointName(project.devices, wire.to)}</td><td>{wire.section.toLocaleString('ru')}</td><td><span className="swatch" style={{ backgroundColor: wire.color }}/>{wireColors.find(color => color.value === wire.color)?.label}</td><td>{millimeters(routeLength(wireRoute(project.devices, wire, project)))}</td><td>{wireLabel(project.devices,wire,project.wires,'start')} / {wireLabel(project.devices,wire,project.wires,'end')}</td></tr>)}</tbody></table>{!exportWires.length && <p>Провода ещё не добавлены.</p>}</div></section><section className="table-card"><h2>Наконечники</h2><div className="table-scroll"><table><thead><tr><th>Тип и сечение</th><th>Количество, шт.</th></tr></thead><tbody>{ferruleSummary(exportWires).map(f=><tr key={f.name}><td>{f.name}</td><td>{f.count}</td></tr>)}</tbody></table></div></section>
       </main>}
+      {fileBusy&&<div className="file-busy-overlay" role="status">Операция с файлом…</div>}
       {notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}
       {error && <div className="toast toast-error" role="alert"><span>{error}</span><IconButton title="Закрыть сообщение" onClick={() => setError('')}><X size={16}/></IconButton></div>}
       {importPlan&&<div className="overlay"><section role="dialog" aria-modal="true" aria-label="Предпросмотр импорта" className="import-preview"><div className="dialog-title"><h2>Пакетный импорт фигур</h2><IconButton title="Отменить импорт" onClick={()=>setImportPlan(null)}><X size={19}/></IconButton></div><p>Техническая проверка пройдена. Источники и права использования задаёт автор пакета; электрическая точность не проверяется.</p><div className="import-metrics"><b>{importPlan.incoming.length} семейств</b><b>{importPlan.variants} вариантов</b><b>{importPlan.added} новых</b><b>{importPlan.unchanged} уже есть</b></div><p>{Object.entries(importPlan.brands).map(([brand,n])=>brand+': '+n).join(' · ')}</p><div className="import-figures">{importPlan.incoming.slice(0,60).map(f=><article key={f.id}><img alt="" src={'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(f.svg)}/><div><strong>{f.name}</strong><small>{f.code} · {f.width} × {f.height} мм · {f.contacts.length} контактов · {f.variants.length} вариантов</small><small>{f.brand} / {f.category}</small></div></article>)}</div>{importPlan.incoming.length>60&&<p>Показаны первые 60 фигур; будут импортированы все {importPlan.incoming.length} прошедших проверку.</p>}<div className="import-actions"><button className="button secondary" onClick={()=>setImportPlan(null)}>Отмена</button><button className="button primary" onClick={applyFigureImport}>Импортировать {importPlan.added} фигур</button></div></section></div>}
       {figureDraft&&<FigureEditor initial={figureDraft} onSave={saveFigure} onClose={()=>setFigureDraft(null)}/>}
       {panelDialog&&<div className="overlay"><section role="dialog" aria-label="Генератор щита" className="help-dialog"><div className="dialog-title"><h2>Генератор щита</h2><IconButton title="Закрыть генератор" onClick={()=>setPanelDialog(false)}><X size={19}/></IconButton></div><div className="panel-config">{([['modulesPerRail','Модулей на рейку'],['totalModules','Всего модулей'],['rows','Рядов на раму'],['moduleWidth','Ширина модуля, мм'],['rowSpacing','Шаг рядов, мм'],['frameGap','Зазор рам, мм']] as [keyof PanelConfig,string][]).map(([key,label])=><label className="field" key={key}>{label}<input type="number" min="1" value={panelConfig[key]} onChange={e=>setPanelConfig({...panelConfig,[key]:Number(e.target.value)})}/></label>)}</div><button className="button primary" onClick={createPanel}>Создать щит</button></section></div>}
-      {help && <div className="overlay" onClick={() => setHelp(false)}><section role="dialog" aria-modal="true" aria-label="Справка" className="help-dialog" onClick={event => event.stopPropagation()}><div className="dialog-title"><h2>Как работать со схемой</h2><IconButton title="Закрыть справку" onClick={() => setHelp(false)}><X size={19}/></IconButton></div><ul><li>Клик по карточке добавляет модуль на свободное место. Можно перетащить карточку сразу на нужную рейку.</li><li>В режиме <kbd>V</kbd> перетаскивай модули. <kbd>Alt</kbd> временно отключает привязку.</li><li>В режиме <kbd>W</kbd> кликни по началу и концу провода.</li><li>Колесо меняет масштаб, средняя кнопка или <kbd>H</kbd> смещает поле.</li><li><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменяет правку, <kbd>Ctrl</kbd> + <kbd>S</kbd> скачивает JSON.</li></ul></section></div>}
+      {help && <div className="overlay" onClick={() => setHelp(false)}><section role="dialog" aria-modal="true" aria-label="Справка" className="help-dialog" onClick={event => event.stopPropagation()}><div className="dialog-title"><h2>Как работать со схемой</h2><IconButton title="Закрыть справку" onClick={() => setHelp(false)}><X size={19}/></IconButton></div><ul><li>Клик по карточке добавляет модуль на свободное место. Можно перетащить карточку сразу на нужную рейку.</li><li>В режиме <kbd>V</kbd> перетаскивай модули. <kbd>Alt</kbd> временно отключает привязку.</li><li>В режиме <kbd>W</kbd> кликни по началу и концу провода.</li><li>Колесо меняет масштаб, средняя кнопка или <kbd>H</kbd> смещает поле.</li><li><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменяет правку, <kbd>Ctrl</kbd> + <kbd>S</kbd> сохраняет проект (Windows) или скачивает JSON (браузер).</li></ul></section></div>}
     </div>
     <div className="print-layout"><h1>{project.title}</h1><svg viewBox={printBox} aria-label="Лист компоновки">{printArt}</svg><p>{project.devices.length} мод. · {project.wires.length} пров. · Монтажное поле {enclosure.width} × {enclosure.height} мм</p></div>
   </>;
