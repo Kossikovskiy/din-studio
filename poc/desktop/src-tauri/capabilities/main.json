@@ -3,5 +3,11 @@
   "identifier": "main",
   "description": "Project-specific native dialogs and session file state only.",
   "windows": ["main"],
-  "permissions": ["allow-project-open", "allow-project-accept", "allow-project-save", "allow-project-recent", "allow-project-clear"]
+  "permissions": [
+    "allow-project-open", "allow-project-accept", "allow-project-save", "allow-project-recent", "allow-project-clear",
+    "allow-data-info", "allow-settings-get", "allow-settings-set",
+    "allow-backup-list", "allow-backup-create", "allow-backup-restore",
+    "allow-library-list", "allow-library-import", "allow-library-export",
+    "allow-portable-migrate"
+  ]
 }

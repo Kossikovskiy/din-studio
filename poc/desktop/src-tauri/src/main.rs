@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod portable;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::{Read, Write}, path::{Path,PathBuf}, sync::Mutex};
 use tauri::{AppHandle, Manager};
@@ -16,12 +17,15 @@ struct Recent { index: usize, name: String, path: String }
 #[derive(Serialize,Deserialize)]
 struct Recents { paths: Vec<PathBuf> }
 
+fn data_root(app:&AppHandle)->portable::DataRoot {
+    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf()));
+    let app_data = app.path().app_data_dir().ok();
+    portable::resolve_data_root(exe.as_deref(), app_data.as_deref())
+}
+fn recent_path(app:&AppHandle)->Res<PathBuf> { Ok(data_root(app).root.join(portable::RECENT_FILE)) }
 fn name(path:&Path)->String { path.file_name().map(|p|p.to_string_lossy().into_owned()).unwrap_or_default() }
 fn validate(text:&str)->Res<()> {
-    if text.len()>LIMIT { return Err("Project exceeds 150 MB".into()) }
-    let value:serde_json::Value=serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(err)?;
-    if !value.is_object() || !value["devices"].is_array() || !value["wires"].is_array() {return Err("Not a DIN Studio project".into())}
-    Ok(())
+    portable::validate_project(text)
 }
 fn read_project(path:&Path)->Res<String> {
     let mut data=Vec::new();
@@ -39,7 +43,6 @@ fn atomic_write(path:&Path,bytes:&[u8])->Res<()> {
     tmp.persist(path).map_err(err)?;
     Ok(())
 }
-fn recent_path(app:&AppHandle)->Res<PathBuf> { Ok(app.path().app_data_dir().map_err(err)?.join("recent-projects.json")) }
 fn record(app:&AppHandle,state:&mut Files,path:PathBuf) {
     state.recent.retain(|p|p!=&path);
     state.recent.insert(0,path); state.recent.truncate(12);
@@ -96,6 +99,60 @@ fn project_clear(app:AppHandle)->Res<()> {
     let store=app.state::<Mutex<Files>>();let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
     state.current=None;state.pending=None;Ok(())
 }
+
+#[derive(Serialize)]
+struct DataInfo { mode:String, root:String, writable:bool }
+
+#[tauri::command]
+fn data_info(app:AppHandle)->Res<DataInfo> {
+    let r=data_root(&app);
+    let writable=portable::ensure_dir_writable(&r.root);
+    Ok(DataInfo{ mode: if r.portable {"portable".to_string()} else {"standard".to_string()}, root: r.root.to_string_lossy().into_owned(), writable })
+}
+
+#[tauri::command]
+fn settings_get(app:AppHandle)->Res<serde_json::Value> {
+    Ok(portable::read_settings(&data_root(&app).root).unwrap_or(serde_json::Value::Object(serde_json::Map::new())))
+}
+
+#[tauri::command]
+async fn settings_set(app:AppHandle,value:serde_json::Value)->Res<()> {
+    tauri::async_runtime::spawn_blocking(move || portable::write_settings(&data_root(&app).root,&value)).await.map_err(err)?
+}
+
+#[tauri::command]
+fn backup_list(app:AppHandle)->Res<Vec<String>> { portable::backup_list(&data_root(&app).root) }
+
+#[tauri::command]
+async fn backup_create(app:AppHandle,text:String,suggested:String)->Res<String> {
+    tauri::async_runtime::spawn_blocking(move || portable::backup_create(&data_root(&app).root,&text,&suggested)).await.map_err(err)?
+}
+
+#[tauri::command]
+fn backup_restore(app:AppHandle,name:String)->Res<String> { portable::backup_read(&data_root(&app).root,&name) }
+
+#[tauri::command]
+fn library_list(app:AppHandle)->Res<Vec<String>> { portable::library_list(&data_root(&app).root) }
+
+#[tauri::command]
+async fn library_import(app:AppHandle,name:String,text:String)->Res<()> {
+    tauri::async_runtime::spawn_blocking(move || portable::library_import(&data_root(&app).root,&name,&text)).await.map_err(err)?
+}
+
+#[tauri::command]
+fn library_export(app:AppHandle,name:String)->Res<String> { portable::library_read(&data_root(&app).root,&name) }
+
+#[derive(Serialize)]
+struct MigrateReportOut { mode:String, source:String, dest:String, items:Vec<portable::MigrateItem>, deleted:bool }
+
+#[tauri::command]
+fn portable_migrate(app:AppHandle)->Res<MigrateReportOut> {
+    let r=data_root(&app);
+    let app_data=app.path().app_data_dir().ok().unwrap_or_default();
+    let rep=portable::migrate(&app_data,&r.root);
+    Ok(MigrateReportOut{ mode:rep.mode, source:rep.source, dest:rep.dest, items:rep.items, deleted:rep.deleted })
+}
+
 #[tauri::command]
 fn project_recent(app:AppHandle)->Res<Vec<Recent>>{
     let store=app.state::<Mutex<Files>>();let state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
@@ -115,7 +172,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear])
+        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,data_info,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
         .run(tauri::generate_context!())
         .expect("DIN Studio desktop PoC failed");
 }
