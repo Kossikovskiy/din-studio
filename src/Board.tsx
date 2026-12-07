@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig } from './model';
@@ -68,7 +68,7 @@ type Props = {
 
 export function BoardArt({ devices, project, print = false }: { devices: Device[]; project: Project; print?: boolean }) {
   const enclosure = projectEnclosure(project);
-  const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! }));
+  const figures = useMemo(()=>devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! })),[project,devices]);
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
     <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
   return <>
@@ -177,9 +177,10 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     onAdd(model.id, { x: point.x - model.width / 2, y: point.y - model.height / 2 });
   }
 
-  const wires=project.wires.filter(w=>visibleWire(project,w)).map(wire=>({wire,selected:selection?.kind==='wire'&&wire.id===selection.id,points:wireRoute(devices,routeGhost?.id===wire.id?routeGhost:wire,project)}));
+  const routedWires=useMemo(()=>project.wires.filter(w=>visibleWire(project,w)).map(wire=>({wire,points:wireRoute(devices,routeGhost?.id===wire.id?routeGhost:wire,project)})),[project,devices,routeGhost]);
+  const wires=routedWires.map(w=>({...w,selected:selection?.kind==='wire'&&w.wire.id===selection.id}));
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
-  const figures = devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! }));
+  const figures = useMemo(()=>devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! })),[project,devices]);
   function drawDevice({ device, model }: (typeof figures)[number]) {
     const selected = selectedIds.includes(device.id);
     return <g key={device.id}>
@@ -187,12 +188,11 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         {device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
         {selected && <rect x="0" y="0" width={model.width} height={model.height} fill="none" stroke="#6651df" strokeWidth={1.5/scale} />}
       </g>
-      {(['top', 'bottom'] as const).flatMap(side => contactsOn(model, side).map((contact, pole) => {
+      {(mode==='wire'||showContacts)&&(['top', 'bottom'] as const).flatMap(side => contactsOn(model, side).map((contact, pole) => {
         const end = { device: device.id, side, pole, contactId:contactId(model,side,pole) };
         const { x, y } = contactPoint(devices, end);
         const isStart = !!start && equalEndpoint(start, end);
         const count=terminalWires(project.wires,end).length;const connected=count>0;
-        if (mode !== 'wire'&&!showContacts) return null;
         const terminal=isTerminalPortDevice(device),radius=terminal?Math.min(1.35,model.width*.25):model.artwork?1.65:2.4;const hit=terminal?Math.min(3,model.width*.43):model.artwork?3:5;
         return <g key={`${side}-${pole}`} transform={`translate(${x},${y})`} className={mode === 'wire' ? 'port-target' : ''} role={mode === 'wire' ? 'button' : undefined} aria-label={mode === 'wire' ? `Контакт ${endpointName(devices, end)}` : undefined} tabIndex={mode === 'wire' ? 0 : undefined} pointerEvents={mode === 'wire' ? terminal?'visiblePainted':'bounding-box' : 'none'} onPointerDown={event => { if (mode === 'wire' && event.button === 0) event.stopPropagation(); }} onClick={() => mode === 'wire' && onContact(end)} onKeyDown={event => { if (mode === 'wire' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onContact(end); } }}>
           <title>{contact.name}</title>

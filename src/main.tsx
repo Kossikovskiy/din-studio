@@ -107,10 +107,11 @@ function App({initial}:{initial:Project}) {
   const selectedDevice = selection?.kind === 'device' ? project.devices.find(device => device.id === selection.id) : undefined;
   const selectedWire = selection?.kind === 'wire' ? project.wires.find(wire => wire.id === selection.id) : undefined;
   const displayProject=groupGhost??project;
-  const devices = groupGhost?groupGhost.devices:ghost ? project.devices.map(device => device.id === ghost.id ? ghost : device) : project.devices;
-  const length = project.wires.reduce((sum, wire) => sum + routeLength(wireRoute(devices, wire, project)), 0);
+  const devices = useMemo(()=>groupGhost?groupGhost.devices:ghost ? project.devices.map(device => device.id === ghost.id ? ghost : device) : project.devices,[groupGhost,ghost,project.devices]);
+  const length = useMemo(()=>project.wires.reduce((sum, wire) => sum + routeLength(wireRoute(devices, wire, project)), 0),[devices,project]);
   const enclosure = projectEnclosure(project);
-  const printPoints=project.layout==='free'?devices.flatMap(d=>{const m=deviceModel(d)!;return [{x:d.x-20,y:d.y-20},{x:d.x+m.width+20,y:d.y+m.height+20}];}).concat(project.wires.flatMap(w=>wireRoute(devices,w,project))):[];
+  const printPoints=useMemo(()=>project.layout==='free'?devices.flatMap(d=>{const m=deviceModel(d)!;return [{x:d.x-20,y:d.y-20},{x:d.x+m.width+20,y:d.y+m.height+20}];}).concat(project.wires.flatMap(w=>wireRoute(devices,w,project))):[],[devices,project]);
+  const printArt=useMemo(()=><BoardArt devices={project.devices} project={project} print />,[project]);
   const printBox=printPoints.length?(()=>{const x=Math.min(...printPoints.map(p=>p.x))-10,y=Math.min(...printPoints.map(p=>p.y))-10;return `${x} ${y} ${Math.max(...printPoints.map(p=>p.x))-x+10} ${Math.max(...printPoints.map(p=>p.y))-y+10}`;})():`0 0 ${enclosure.width} ${enclosure.height}`;
 
   useEffect(() => {let active=true;const timer=window.setTimeout(()=>{saveProjectLocal(project).then(ok=>{if(active)setAutosave(ok);});},120);return()=>{active=false;window.clearTimeout(timer);};}, [project]);
@@ -262,9 +263,9 @@ function App({initial}:{initial:Project}) {
   const railCounts:Record<string,number>={};if(selectedDevice?.frame)for(const id of frameRailAttachments(project,selectedDevice).values())railCounts[id]=(railCounts[id]??0)+1;
   function fitBoard(){if(!enclosure.free||!canvasArea.current||!devices.length){setView(initialView);return;}const visible=devices.filter(d=>visibleDevice(project,d));if(!visible.length){setView(initialView);return;}const bounds=visible.flatMap(d=>{const m=deviceModel(d)!;return [{x:d.x,y:d.y},{x:d.x+m.width,y:d.y+m.height}];}).concat(project.wires.filter(w=>includedWire(project,w)).flatMap(w=>wireRoute(devices,w,project)));const minX=Math.min(...bounds.map(p=>p.x)),maxX=Math.max(...bounds.map(p=>p.x)),minY=Math.min(...bounds.map(p=>p.y)),maxY=Math.max(...bounds.map(p=>p.y));const {width,height}=canvasArea.current.getBoundingClientRect();const zoom=clamp(Math.min((width-80)/Math.max(1,maxX-minX),(height-70)/Math.max(1,maxY-minY))/.85,.025,maxZoom),scale=zoom*.85;setView({zoom,x:-(minX+maxX)/2*scale,y:-(minY+maxY)/2*scale});}
   const status = mode === 'wire' ? (wireStarts.length<drawingColors.length?`Начало жилы ${wireStarts.length+1} из ${drawingColors.length}`:`Конец жилы ${wireEnds.length+1} из ${drawingColors.length}`) : mode === 'pan' ? 'Потяни поле, чтобы сместить вид.' : 'Рамка — выделение группы; Ctrl/Shift — добавить или убрать фигуру.';
-  const exportWires=project.wires.filter(w=>includedWire(project,w));
-  const equipment=equipmentSummary(project);
-  const exportLength=exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w,project)),0);
+  const exportWires=useMemo(()=>project.wires.filter(w=>includedWire(project,w)),[project]);
+  const equipment=useMemo(()=>equipmentSummary(project),[project]);
+  const exportLength=useMemo(()=>exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w,project)),0),[exportWires,devices,project]);
   function createPanel(){try{generatePanel(panelConfig);if(dirty.current&&!window.confirm('Создать новый проект? Скачайте текущий JSON заранее.'))return;setProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,wireDefaults:wireDraft,panel:{...panelConfig}});setPast([]);setFuture([]);setActiveLayer('base');resetTemporary();setView(initialView);setPanelDialog(false);dirty.current=false;}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
   function exportCsv() {
     const rows = [
@@ -371,7 +372,7 @@ function App({initial}:{initial:Project}) {
       {panelDialog&&<div className="overlay"><section role="dialog" aria-label="Генератор щита" className="help-dialog"><div className="dialog-title"><h2>Генератор щита</h2><IconButton title="Закрыть генератор" onClick={()=>setPanelDialog(false)}><X size={19}/></IconButton></div><div className="panel-config">{([['modulesPerRail','Модулей на рейку'],['totalModules','Всего модулей'],['rows','Рядов на раму'],['moduleWidth','Ширина модуля, мм'],['rowSpacing','Шаг рядов, мм'],['frameGap','Зазор рам, мм']] as [keyof PanelConfig,string][]).map(([key,label])=><label className="field" key={key}>{label}<input type="number" min="1" value={panelConfig[key]} onChange={e=>setPanelConfig({...panelConfig,[key]:Number(e.target.value)})}/></label>)}</div><button className="button primary" onClick={createPanel}>Создать щит</button></section></div>}
       {help && <div className="overlay" onClick={() => setHelp(false)}><section role="dialog" aria-modal="true" aria-label="Справка" className="help-dialog" onClick={event => event.stopPropagation()}><div className="dialog-title"><h2>Как работать со схемой</h2><IconButton title="Закрыть справку" onClick={() => setHelp(false)}><X size={19}/></IconButton></div><ul><li>Клик по карточке добавляет модуль на свободное место. Можно перетащить карточку сразу на нужную рейку.</li><li>В режиме <kbd>V</kbd> перетаскивай модули. <kbd>Alt</kbd> временно отключает привязку.</li><li>В режиме <kbd>W</kbd> кликни по началу и концу провода.</li><li>Колесо меняет масштаб, средняя кнопка или <kbd>H</kbd> смещает поле.</li><li><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменяет правку, <kbd>Ctrl</kbd> + <kbd>S</kbd> скачивает JSON.</li></ul></section></div>}
     </div>
-    <div className="print-layout"><h1>{project.title}</h1><svg viewBox={printBox} aria-label="Лист компоновки"><BoardArt devices={project.devices} project={project} print /></svg><p>{project.devices.length} мод. · {project.wires.length} пров. · Монтажное поле {enclosure.width} × {enclosure.height} мм</p></div>
+    <div className="print-layout"><h1>{project.title}</h1><svg viewBox={printBox} aria-label="Лист компоновки">{printArt}</svg><p>{project.devices.length} мод. · {project.wires.length} пров. · Монтажное поле {enclosure.width} × {enclosure.height} мм</p></div>
   </>;
 }
 
