@@ -29,7 +29,7 @@ async function loadModel(file) {
   return { file, error: 'timeout' };
 }
 
-for (const file of ['IfcOpenHouse_IFC4.ifc', 'AC20-FZK-Haus.ifc']) {
+for (const file of ['IfcOpenHouse_IFC4.ifc']) {
   const r = await loadModel(file);
   console.log(JSON.stringify(r && { file: r.file, ms: r.ms, schema: r.state?.schema, units: r.state?.units, elementCount: r.state?.elementCount, counts: r.state?.elementCounts, storeys: r.state?.storeyCount, tris: r.state?.triangleCount, parseMs: r.state?.timings?.parseMs }));
   if (r && r.state) {

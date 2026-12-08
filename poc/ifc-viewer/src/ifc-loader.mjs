@@ -1,11 +1,23 @@
-// Загрузчик IFC на web-ifc: открывает модель из ArrayBuffer, извлекает этажи,
-// элементы по категориям, их габариты (в IFC-мм) и геометрию (в метрах, Y-up,
-// как её отдаёт web-ifc). Чистых зависимостей от three здесь нет.
+// Загрузчик IFC на web-ifc: валидирует вход, открывает модель из ArrayBuffer,
+// извлекает этажи, элементы по категориям, их габариты (в IFC-мм) и геометрию
+// (в метрах, Y-up, как её отдаёт web-ifc).
+//
+// Гарантии:
+//  - недоверенный вход проверяется до разбора (размер, заголовок, секция DATA,
+//    терминатор), ошибки — ImportError с понятным текстом и кодом;
+//  - при любой ошибке разбора модель ЗАКРЫВАЕТСЯ (нет утечки WASM-памяти);
+//  - WASM-объекты (Vector<FlatMesh>, IfcGeometry) освобождаются явно;
+//  - ограничивается сложность модели (элементы/треугольники).
+// Чистых зависимостей от three здесь нет.
 
 import { IfcAPI } from 'web-ifc';
 import wasmUrl from 'web-ifc/web-ifc.wasm?url';
 import { TYPE, categoryFromTypeName } from './ifc-types.mjs';
-import { computeBbox } from './geometry-math.mjs';
+import { computeBbox, wallPlanFromPoints } from './geometry-math.mjs';
+import {
+  LIMITS, ImportError, safeText, isValidIfcGuid,
+} from './sanitize.mjs';
+import { validateIfcBytes } from './ifc-validate.mjs';
 
 const CONTAINMENT = 3242617779; // IFCRELCONTAINEDINSPATIALSTRUCTURE
 
@@ -21,7 +33,10 @@ export async function initIfc() {
   if (!initPromise) {
     const a = getIfcApi();
     // wasm инлайнится в сборку (data: URL) — офлайн, без CDN.
-    initPromise = a.Init(() => wasmUrl, true);
+    initPromise = a.Init(() => wasmUrl, true).catch((e) => {
+      initPromise = null;
+      throw new ImportError('WASM_INIT', 'Не удалось инициализировать модуль разбора IFC', { cause: String(e) });
+    });
   }
   return initPromise;
 }
@@ -58,6 +73,9 @@ function resolveRef(a, modelID, x) {
   return x;
 }
 
+// ---------------------------------------------------------------------------
+// Чтение структуры модели
+// ---------------------------------------------------------------------------
 function detectUnits(a, modelID) {
   const result = { lengthPrefix: null, scaleToMm: 1000, raw: [] };
   try {
@@ -87,12 +105,13 @@ function readStoreys(a, modelID) {
   const storeys = [];
   for (let i = 0; i < ids.size(); i++) {
     const id = ids.get(i);
-    const line = a.GetLine(modelID, id);
+    let line;
+    try { line = a.GetLine(modelID, id); } catch { continue; }
     storeys.push({
       id,
-      globalId: val(line.GlobalId),
-      name: val(line.Name) || `Этаж ${i + 1}`,
-      elevationRaw: numVal(line.Elevation),
+      globalId: safeText(val(line?.GlobalId), 64) || null,
+      name: safeText(val(line?.Name), LIMITS.maxLabelLength) || `Этаж ${i + 1}`,
+      elevationRaw: numVal(line?.Elevation),
     });
   }
   storeys.sort((x, y) => x.elevationRaw - y.elevationRaw);
@@ -105,9 +124,10 @@ function readContainment(a, modelID) {
   const map = new Map(); // productId -> storeyId
   const ids = a.GetLineIDsWithType(modelID, CONTAINMENT);
   for (let i = 0; i < ids.size(); i++) {
-    const rel = a.GetLine(modelID, ids.get(i));
-    const storeyId = idOf(rel.RelatingStructure);
-    const related = rel.RelatedElements || [];
+    let rel;
+    try { rel = a.GetLine(modelID, ids.get(i)); } catch { continue; }
+    const storeyId = idOf(rel?.RelatingStructure);
+    const related = rel?.RelatedElements || [];
     for (const r of related) {
       const pid = idOf(r);
       if (typeof pid === 'number' && typeof storeyId === 'number') map.set(pid, storeyId);
@@ -131,54 +151,55 @@ const INTEREST = [
 
 function collectProductIds(a, modelID) {
   const byCategory = new Map(); // category -> Set of ids
-  const all = new Set();
+  let total = 0;
   for (const [cat, baseType] of INTEREST) {
     const ids = a.GetLineIDsWithType(modelID, baseType, true); // includeInherited
     const set = new Set();
-    for (let i = 0; i < ids.size(); i++) {
-      const id = ids.get(i);
-      set.add(id);
-      all.add(id);
-    }
+    for (let i = 0; i < ids.size(); i++) set.add(ids.get(i));
+    total += set.size;
     byCategory.set(cat, set);
   }
-  return { byCategory, all };
+  return { byCategory, total };
 }
 
 // web-ifc отдаёт вершины интерлированными: 6 float на вершину
 // [px,py,pz, nx,ny,nz]. Применяем flatTransformation (column-major 4x4)
 // к позициям и её линейную часть — к нормалям, затем де-интерлируем.
+// Геометрия освобождается ВСЕГДА (finally), даже при ошибке.
 function bakeGeometry(a, modelID, pg) {
   const geo = a.GetGeometry(modelID, pg.geometryExpressID);
-  const vPtr = geo.GetVertexData();
-  const vSize = geo.GetVertexDataSize();
-  const iPtr = geo.GetIndexData();
-  const iSize = geo.GetIndexDataSize();
-  const heapF = a.wasmModule.HEAPF32;
-  const heapU = a.wasmModule.HEAPU32;
-  const src = new Float32Array(heapF.buffer, vPtr, vSize);
-  const vcount = Math.floor(vSize / 6);
-  const m = pg.flatTransformation;
-  const positions = new Float32Array(vcount * 3);
-  const normals = new Float32Array(vcount * 3);
-  for (let v = 0; v < vcount; v++) {
-    const o = v * 6;
-    const x = src[o], y = src[o + 1], z = src[o + 2];
-    positions[v * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
-    positions[v * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-    positions[v * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-    const nx = src[o + 3], ny = src[o + 4], nz = src[o + 5];
-    let tx = m[0] * nx + m[4] * ny + m[8] * nz;
-    let ty = m[1] * nx + m[5] * ny + m[9] * nz;
-    let tz = m[2] * nx + m[6] * ny + m[10] * nz;
-    const len = Math.hypot(tx, ty, tz) || 1;
-    normals[v * 3] = tx / len; normals[v * 3 + 1] = ty / len; normals[v * 3 + 2] = tz / len;
+  try {
+    const vPtr = geo.GetVertexData();
+    const vSize = geo.GetVertexDataSize();
+    const iPtr = geo.GetIndexData();
+    const iSize = geo.GetIndexDataSize();
+    const heapF = a.wasmModule.HEAPF32;
+    const heapU = a.wasmModule.HEAPU32;
+    const src = new Float32Array(heapF.buffer, vPtr, vSize);
+    const vcount = Math.floor(vSize / 6);
+    const m = pg.flatTransformation;
+    const positions = new Float32Array(vcount * 3);
+    const normals = new Float32Array(vcount * 3);
+    for (let v = 0; v < vcount; v++) {
+      const o = v * 6;
+      const x = src[o], y = src[o + 1], z = src[o + 2];
+      positions[v * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
+      positions[v * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+      positions[v * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      const nx = src[o + 3], ny = src[o + 4], nz = src[o + 5];
+      const tx = m[0] * nx + m[4] * ny + m[8] * nz;
+      const ty = m[1] * nx + m[5] * ny + m[9] * nz;
+      const tz = m[2] * nx + m[6] * ny + m[10] * nz;
+      const len = Math.hypot(tx, ty, tz) || 1;
+      normals[v * 3] = tx / len; normals[v * 3 + 1] = ty / len; normals[v * 3 + 2] = tz / len;
+    }
+    const indices = new Uint32Array(iSize);
+    const srcIdx = new Uint32Array(heapU.buffer, iPtr, iSize);
+    indices.set(srcIdx);
+    return { positions, normals, indices, vcount };
+  } finally {
+    try { geo.delete(); } catch { /* уже освобождён */ }
   }
-  const indices = new Uint32Array(iSize);
-  const srcIdx = new Uint32Array(heapU.buffer, iPtr, iSize);
-  indices.set(srcIdx);
-  geo.delete();
-  return { positions, normals, indices, vcount };
 }
 
 // По графическому bbox (м, Y-up) получить IFC-мм bbox.
@@ -191,41 +212,90 @@ function graphicBboxToIfc(gmin, gmax) {
   return computeBbox(corners);
 }
 
-export async function loadIfcModel(arrayBuffer, { fileName = 'model.ifc' } = {}) {
+// Сколько вершин стены держим для точной рамки (ограничение памяти).
+const MAX_PLAN_POINTS = 4000;
+
+export async function loadIfcModel(arrayBuffer, {
+  fileName = 'model.ifc',
+  limits = LIMITS,
+} = {}) {
   await initIfc();
   const a = getIfcApi();
   const data = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
-  const modelID = a.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+  validateIfcBytes(data, { maxBytes: limits.maxIfcBytes });
 
-  const schema = a.GetModelSchema(modelID);
+  let modelID;
+  try {
+    modelID = a.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+  } catch (e) {
+    throw new ImportError('PARSE_FAILED', 'Не удалось разобрать IFC-файл: повреждённый или неподдерживаемый формат',
+      { cause: String(e && e.message) });
+  }
+  if (!(typeof modelID === 'number' && modelID >= 0)) {
+    throw new ImportError('PARSE_FAILED', 'Не удалось разобрать IFC-файл: повреждённый или неподдерживаемый формат',
+      { modelID });
+  }
+
+  try {
+    return buildModelDataset(a, modelID, { fileName, limits, data });
+  } catch (e) {
+    // Любая ошибка разбора — закрываем модель, чтобы не текла WASM-память.
+    try { a.CloseModel(modelID); } catch { /* ignore */ }
+    if (e instanceof ImportError) throw e;
+    throw new ImportError('PARSE_FAILED', 'Не удалось прочитать IFC-модель: ' + safeText(e?.message, 160),
+      { cause: String(e && e.message) });
+  }
+}
+
+function buildModelDataset(a, modelID, { fileName, limits, data }) {
+  const schema = safeText(a.GetModelSchema(modelID), 40);
+  if (!schema) {
+    throw new ImportError('NO_SCHEMA', 'IFC-файл не содержит схемы (повреждённый или пустой)');
+  }
+  const projectIds = a.GetLineIDsWithType(modelID, TYPE.IFCPROJECT);
+  if (projectIds.size() === 0) {
+    throw new ImportError('NO_PROJECT', 'В IFC-файле нет проекта (IfcProject) — нечего отображать');
+  }
+
   const units = detectUnits(a, modelID);
-  const storeysRaw = readStoreys(a, modelID);
-  const containment = readContainment(a, modelID);
-
-  // Масштаб перевода «сырых» единиц модели в мм (для Elevation и т.п.)
-  const storeys = storeysRaw.map((s) => ({
+  const storeys = readStoreys(a, modelID).map((s) => ({
     id: s.id,
     globalId: s.globalId,
     name: s.name,
     elevationMm: s.elevationRaw * units.scaleToMm,
   }));
+  const containment = readContainment(a, modelID);
+  const { byCategory, total } = collectProductIds(a, modelID);
+  if (total > limits.maxElements) {
+    throw new ImportError('TOO_COMPLEX',
+      `Модель слишком сложная: ${total} элементов при лимите ${limits.maxElements}`);
+  }
 
-  const { byCategory } = collectProductIds(a, modelID);
-
-  // Собираем геометрию: LoadAllGeometry отдаёт всё, кроме помещений.
   const meshes = [];
   const elementMap = new Map(); // id -> element record
   const bboxAcc = new Map();    // id -> {min,max} в графических метрах
+  const planAcc = new Map();    // wallId -> вершины IFC-мм для точной рамки
+  let triangleCount = 0;
+  let meshCount = 0;
 
   function ensureElement(id) {
     if (elementMap.has(id)) return elementMap.get(id);
-    const line = a.GetLine(modelID, id);
-    const typeName = a.GetNameFromTypeCode(a.GetLineType(modelID, id));
+    let line = null;
+    try { line = a.GetLine(modelID, id); } catch { /* битая строка — элемент без атрибутов */ }
+    let typeName = 'UNKNOWN';
+    try { typeName = a.GetNameFromTypeCode(a.GetLineType(modelID, id)); } catch { /* ignore */ }
     const category = categoryFromTypeName(typeName);
-    let storeyId = containment.get(id) ?? null;
     const el = {
-      id, globalId: val(line?.GlobalId) || null, name: val(line?.Name) || null,
-      typeName, category, storeyId, bboxIFC: null, hasGeometry: false,
+      id,
+      globalId: safeText(val(line?.GlobalId), 64) || null,
+      name: safeText(val(line?.Name), LIMITS.maxLabelLength) || null,
+      typeName: safeText(typeName, 64),
+      category,
+      storeyId: containment.get(id) ?? null,
+      bboxIFC: null,
+      plan: null,
+      planAccuracy: null,
+      hasGeometry: false,
     };
     elementMap.set(id, el);
     return el;
@@ -234,21 +304,40 @@ export async function loadIfcModel(arrayBuffer, { fileName = 'model.ifc' } = {})
   function addGeometryForProduct(id, pg) {
     const g = bakeGeometry(a, modelID, pg);
     if (g.indices.length === 0) return;
+    triangleCount += g.indices.length / 3;
+    if (triangleCount > limits.maxTriangles) {
+      throw new ImportError('TOO_COMPLEX',
+        `Модель слишком сложная: больше ${limits.maxTriangles} треугольников`);
+    }
     const el = ensureElement(id);
+    meshCount++;
     // графический bbox
-    let mn = { x: Infinity, y: Infinity, z: Infinity }, mx = { x: -Infinity, y: -Infinity, z: -Infinity };
+    let mnx = Infinity, mny = Infinity, mnz = Infinity;
+    let mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
     for (let k = 0; k < g.positions.length; k += 3) {
       const x = g.positions[k], y = g.positions[k + 1], z = g.positions[k + 2];
-      if (x < mn.x) mn.x = x; if (x > mx.x) mx.x = x;
-      if (y < mn.y) mn.y = y; if (y > mx.y) mx.y = y;
-      if (z < mn.z) mn.z = z; if (z > mx.z) mx.z = z;
+      if (x < mnx) mnx = x; if (x > mxx) mxx = x;
+      if (y < mny) mny = y; if (y > mxy) mxy = y;
+      if (z < mnz) mnz = z; if (z > mxz) mxz = z;
     }
     const prev = bboxAcc.get(id);
     if (prev) {
-      prev.min.x = Math.min(prev.min.x, mn.x); prev.min.y = Math.min(prev.min.y, mn.y); prev.min.z = Math.min(prev.min.z, mn.z);
-      prev.max.x = Math.max(prev.max.x, mx.x); prev.max.y = Math.max(prev.max.y, mx.y); prev.max.z = Math.max(prev.max.z, mx.z);
+      prev.min.x = Math.min(prev.min.x, mnx); prev.min.y = Math.min(prev.min.y, mny); prev.min.z = Math.min(prev.min.z, mnz);
+      prev.max.x = Math.max(prev.max.x, mxx); prev.max.y = Math.max(prev.max.y, mxy); prev.max.z = Math.max(prev.max.z, mxz);
     } else {
-      bboxAcc.set(id, { min: mn, max: mx });
+      bboxAcc.set(id, { min: { x: mnx, y: mny, z: mnz }, max: { x: mxx, y: mxy, z: mxz } });
+    }
+    // вершины для точной рамки стены (IFC-мм, Z-up)
+    if (el.category === 'wall') {
+      let pts = planAcc.get(id);
+      if (!pts) { pts = []; planAcc.set(id, pts); }
+      if (pts.length < MAX_PLAN_POINTS) {
+        for (let k = 0; k < g.positions.length; k += 3) {
+          if (pts.length >= MAX_PLAN_POINTS) break;
+          const gx = g.positions[k], gy = g.positions[k + 1], gz = g.positions[k + 2];
+          pts.push({ x: gx * 1000, y: -gz * 1000, z: gy * 1000 });
+        }
+      }
     }
     const c = pg.color || { x: 0.8, y: 0.8, z: 0.8, w: 1 };
     meshes.push({
@@ -258,56 +347,76 @@ export async function loadIfcModel(arrayBuffer, { fileName = 'model.ifc' } = {})
     });
   }
 
-  // 1) Всё, кроме помещений
-  const all = a.LoadAllGeometry(modelID, true);
+  // 1) Всё, кроме помещений. Vector<FlatMesh> освобождаем явно.
   const interesting = new Set();
   for (const set of byCategory.values()) for (const id of set) interesting.add(id);
-  let meshCount = 0, triangleCount = 0;
-  for (let i = 0; i < all.size(); i++) {
-    const fm = all.get(i);
-    const id = fm.expressID;
-    if (!interesting.has(id)) continue;
-    const geoms = fm.geometries;
-    for (let j = 0; j < geoms.size(); j++) {
-      addGeometryForProduct(id, geoms.get(j));
-      meshCount++;
+  const all = a.LoadAllGeometry(modelID, true);
+  try {
+    for (let i = 0; i < all.size(); i++) {
+      const fm = all.get(i);
+      const id = fm.expressID;
+      if (!interesting.has(id)) continue;
+      const geoms = fm.geometries;
+      for (let j = 0; j < geoms.size(); j++) addGeometryForProduct(id, geoms.get(j));
     }
+  } finally {
+    try { all.delete?.(); } catch { /* ignore */ }
   }
-  // 2) Помещения (LoadAllGeometry их не отдаёт) — через GetFlatMesh поштучно
+
+  // 2) Помещения (LoadAllGeometry их не отдаёт) — через GetFlatMesh поштучно.
   const spaceIds = byCategory.get('space') || new Set();
   for (const id of spaceIds) {
+    const fm = a.GetFlatMesh(modelID, id, true);
     try {
-      const fm = a.GetFlatMesh(modelID, id, true);
-      const geoms = fm.geometries;
-      for (let j = 0; j < geoms.size(); j++) {
-        addGeometryForProduct(id, geoms.get(j));
-        meshCount++;
-      }
-    } catch (e) { /* помещение без тела — пропускаем */ }
+      const geoms = fm?.geometries;
+      if (!geoms) continue;
+      for (let j = 0; j < geoms.size(); j++) addGeometryForProduct(id, geoms.get(j));
+    } catch (e) {
+      // помещение без корректного тела — пропускаем
+    } finally {
+      try { fm?.delete?.(); } catch { /* ignore */ }
+    }
   }
 
-  // Перечислить ВСЕ элементы категорий (даже без body-геометрии), чтобы не терять
-  // окна/двери/помещения, у которых есть только Axis-представление.
-  for (const set of byCategory.values()) {
-    for (const id of set) ensureElement(id);
-  }
+  // Перечислить ВСЕ элементы категорий (даже без body-геометрии).
+  for (const set of byCategory.values()) for (const id of set) ensureElement(id);
 
-  // Финальный bbox элементов (IFC-мм) + счётчики треугольников
-  for (const [id, acc] of bboxAcc) {
-    const el = ensureElement(id);
-    el.bboxIFC = graphicBboxToIfc(acc.min, acc.max);
-    el.hasGeometry = true;
-  }
-  for (const m of meshes) triangleCount += m.indices.length / 3;
-
-  // Отнесение элементов без явного этажа — по центру Z к ближайшему этажу
+  // Габариты (IFC-мм) и точные рамки стен.
   const elements = [...elementMap.values()];
+  for (const el of elements) {
+    const acc = bboxAcc.get(el.id);
+    if (acc) {
+      el.bboxIFC = graphicBboxToIfc(acc.min, acc.max);
+      el.hasGeometry = true;
+    }
+    if (el.category === 'wall') {
+      const pts = planAcc.get(el.id);
+      const plan = pts ? wallPlanFromPoints(pts) : null;
+      if (plan) { el.plan = plan; el.planAccuracy = 'exact'; }
+      else if (el.bboxIFC) { el.planAccuracy = 'approx'; }
+    }
+  }
+  planAcc.clear();
+
+  // Отнесение элементов без явного этажа — по центру Z к ближайшему этажу.
   for (const el of elements) {
     if (el.storeyId == null && el.bboxIFC && storeys.length) {
       const z = el.bboxIFC.center.z;
       let best = storeys[0], bd = Infinity;
       for (const s of storeys) { const d = Math.abs(s.elevationMm - z); if (d < bd) { bd = d; best = s; } }
       el.storeyId = best.id;
+    }
+  }
+
+  // Уникальность GlobalId: дубликаты и пустые помечаем (по ним нельзя связывать).
+  const seenGuids = new Set();
+  for (const el of elements) {
+    if (el.globalId && isValidIfcGuid(el.globalId) && !seenGuids.has(el.globalId)) {
+      seenGuids.add(el.globalId);
+      el.guidUnique = true;
+    } else {
+      el.guidUnique = false;
+      if (!el.globalId || !isValidIfcGuid(el.globalId)) el.globalId = null;
     }
   }
 
@@ -320,7 +429,10 @@ export async function loadIfcModel(arrayBuffer, { fileName = 'model.ifc' } = {})
   }
 
   return {
-    modelID, schema, modelName: fileName,
+    modelID,
+    schema,
+    modelName: safeText(fileName, LIMITS.maxLabelLength) || 'model.ifc',
+    bytes: data.byteLength,
     units,
     storeys,
     elements,
@@ -328,13 +440,34 @@ export async function loadIfcModel(arrayBuffer, { fileName = 'model.ifc' } = {})
     stats: {
       elementCount: elements.length,
       meshCount,
+      withGeometry,
       triangleCount: Math.round(triangleCount),
       categoryCounts,
     },
   };
 }
 
-// Освободить/закрыть модель.
+// Закрыть модель и освободить WASM-память. Безопасно при повторном вызове.
 export function closeModel(modelID) {
-  try { getIfcApi().CloseModel(modelID); } catch (e) { /* ignore */ }
+  if (!(typeof modelID === 'number' && modelID >= 0)) return false;
+  try { getIfcApi().CloseModel(modelID); return true; } catch { return false; }
+}
+
+// Освободить все ресурсы модели (WASM). Геометрию Three.js освобождает Viewer.
+export function disposeModel(model) {
+  if (!model || model.disposed) return false;
+  const ok = closeModel(model.modelID);
+  model.disposed = true;
+  model.meshes = [];
+  model.elements = [];
+  return ok;
+}
+
+// Диагностика памяти WASM (для тестов на утечки).
+export function getWasmMemoryInfo() {
+  const a = getIfcApi();
+  const m = a.wasmModule;
+  return {
+    heapBytes: m?.HEAPU8?.buffer?.byteLength ?? null,
+  };
 }

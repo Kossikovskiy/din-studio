@@ -164,11 +164,33 @@ export class Viewer {
   clearModel() {
     for (const child of [...this.modelGroup.children]) {
       this.modelGroup.remove(child);
+      // Освобождаем геометрию и все материалы (в т.ч. карты/текстуры, если появятся).
       child.geometry?.dispose();
-      child.material?.dispose();
+      const mats = Array.isArray(child.material) ? child.material : (child.material ? [child.material] : []);
+      for (const mat of mats) {
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap']) {
+          mat[key]?.dispose?.();
+        }
+        mat.dispose?.();
+      }
     }
     this.elementMeshes.clear();
     this.selectedProductId = null;
+    this.model = null;
+  }
+
+  // Диагностика ресурсов GPU/памяти (для тестов на утечки при переоткрытии).
+  getResourceInfo() {
+    const info = this.renderer.info;
+    return {
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs?.length ?? 0,
+      modelMeshes: this.modelGroup.children.length,
+      pointMarkers: this.elecGroup.children.length,
+      cableLines: this.cableGroup.children.length,
+      sceneChildren: this.scene.children.length,
+    };
   }
 
   _computeBounds() {
@@ -414,6 +436,18 @@ export class Viewer {
   dispose() {
     cancelAnimationFrame(this._raf);
     window.removeEventListener('resize', this._onResize);
+    this.clearModel();
+    this.setElectricalPoints([]);
+    this.setCables([]);
+    if (this._hover) {
+      this.scene.remove(this._hover);
+      this._hover.geometry?.dispose();
+      this._hover.material?.dispose?.();
+      this._hover = null;
+    }
+    this.controls.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss?.();
+    this.renderer.domElement?.remove();
   }
 }

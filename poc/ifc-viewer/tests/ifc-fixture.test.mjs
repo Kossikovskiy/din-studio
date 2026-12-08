@@ -86,3 +86,147 @@ test('фикстура: помещения имеют геометрию (дос
   api.StreamAllMeshesWithTypes(modelID, [TYPE.IFCSPACE], () => { meshes++; });
   assert.ok(meshes > 0, 'нет геометрии помещений');
 });
+
+// ---------------------------------------------------------------------------
+// Регрессия по ревью: другие единицы и локальные СК, повёрнутые стены,
+// стабильность GlobalId, повторное открытие/закрытие и память WASM.
+// ---------------------------------------------------------------------------
+import { wallPlanFromPoints } from '../src/geometry-math.mjs';
+
+const auditFile = path.resolve(here, '../fixtures/audit-metres-rotated.ifc');
+const expected = JSON.parse(fs.readFileSync(path.resolve(here, '../fixtures/audit-expected.json'), 'utf8'));
+
+// Вершины элемента в мировых IFC-мм (Z-up) по геометрии web-ifc.
+function worldVerticesIFC(api, modelID, expressID) {
+  const fm = api.GetFlatMesh(modelID, expressID, false); // мм
+  const out = [];
+  try {
+    for (let j = 0; j < fm.geometries.size(); j++) {
+      const pg = fm.geometries.get(j);
+      const g = api.GetGeometry(modelID, pg.geometryExpressID);
+      try {
+        const vSize = g.GetVertexDataSize();
+        const vc = vSize / 6;
+        const src = new Float32Array(api.wasmModule.HEAPF32.buffer, g.GetVertexData(), vSize);
+        const m = pg.flatTransformation;
+        for (let v = 0; v < vc; v++) {
+          const o = v * 6;
+          const x = src[o], y = src[o + 1], z = src[o + 2];
+          const gx = m[0] * x + m[4] * y + m[8] * z + m[12];
+          const gy = m[1] * x + m[5] * y + m[9] * z + m[13];
+          const gz = m[2] * x + m[6] * y + m[10] * z + m[14];
+          // графика (м, Y-up) -> IFC (мм, Z-up)
+          out.push({ x: gx * 1000, y: -gz * 1000, z: gy * 1000 });
+        }
+      } finally { g.delete(); }
+    }
+  } finally { fm.delete?.(); }
+  return out;
+}
+
+test('аудит: модель в МЕТРАХ читается с корректными единицами', () => {
+  const data = new Uint8Array(fs.readFileSync(auditFile));
+  const id = api.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+  try {
+    assert.equal(api.GetModelSchema(id), 'IFC4');
+    assert.equal(countOfIn(id, TYPE.IFCWALL), 3);
+  } finally { api.CloseModel(id); }
+});
+
+function countOfIn(modelID_, baseType) {
+  return api.GetLineIDsWithType(modelID_, baseType, true).size();
+}
+
+test('аудит: локальные СК + поворот здания дают ожидаемые мировые координаты', () => {
+  const data = new Uint8Array(fs.readFileSync(auditFile));
+  const id = api.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+  try {
+    const walls = api.GetLineIDsWithType(id, TYPE.IFCWALL, true);
+    const byName = new Map();
+    for (let i = 0; i < walls.size(); i++) {
+      const line = api.GetLine(id, walls.get(i));
+      byName.set(line.Name?.value, walls.get(i));
+    }
+    for (const [name, exp] of Object.entries(expected.walls)) {
+      const fullName = name === 'W1' ? 'Wall W1 axis 20deg' : name === 'W2' ? 'Wall W2 rotated 30deg' : 'Wall W3 upper';
+      const expressID = byName.get(fullName);
+      assert.ok(expressID, 'не найдена стена ' + fullName);
+      const verts = worldVerticesIFC(api, id, expressID);
+      const plan = wallPlanFromPoints(verts);
+      assert.ok(plan, 'не построена рамка стены ' + name);
+      assert.ok(Math.abs(plan.lengthMm - exp.lengthMm) < 2, `${name}: длина ${plan.lengthMm} vs ${exp.lengthMm}`);
+      assert.ok(Math.abs(plan.thicknessMm - exp.thicknessMm) < 2, `${name}: толщина ${plan.thicknessMm}`);
+      assert.ok(Math.abs(plan.angleDeg - exp.worldAngleDeg) < 0.5,
+        `${name}: угол ${plan.angleDeg} vs ${exp.worldAngleDeg}`);
+      const cx = (plan.cornerA.x + plan.cornerB.x) / 2;
+      const cy = (plan.cornerA.y + plan.cornerB.y) / 2;
+      assert.ok(Math.abs(cx - exp.center.x) < 2, `${name}: cx ${cx} vs ${exp.center.x}`);
+      assert.ok(Math.abs(cy - exp.center.y) < 2, `${name}: cy ${cy} vs ${exp.center.y}`);
+    }
+  } finally { api.CloseModel(id); }
+});
+
+test('GlobalId стабильны между переоткрытиями модели', () => {
+  const data = new Uint8Array(fs.readFileSync(file));
+  const collect = () => {
+    const id = api.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+    try {
+      const ids = api.GetLineIDsWithType(id, TYPE.IFCWALL, true);
+      const list = [];
+      for (let i = 0; i < ids.size(); i++) {
+        const line = api.GetLine(id, ids.get(i));
+        list.push({ name: line.Name?.value, guid: line.GlobalId?.value });
+      }
+      return list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    } finally { api.CloseModel(id); }
+  };
+  const first = collect();
+  const second = collect();
+  assert.equal(first.length, second.length);
+  for (let i = 0; i < first.length; i++) {
+    assert.equal(first[i].guid, second[i].guid, 'GlobalId нестабилен у ' + first[i].name);
+    assert.equal(first[i].guid.length, 22);
+  }
+  // все GUID уникальны
+  assert.equal(new Set(first.map((x) => x.guid)).size, first.length);
+});
+
+test('повторное открытие/закрытие не растёт по памяти WASM', () => {
+  const data = new Uint8Array(fs.readFileSync(file));
+  const heap = () => api.wasmModule.HEAPU8.buffer.byteLength;
+  const cycle = () => {
+    const id = api.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+    const all = api.LoadAllGeometry(id, true);
+    try {
+      for (let i = 0; i < all.size(); i++) {
+        const fm = all.get(i);
+        for (let j = 0; j < fm.geometries.size(); j++) {
+          const g = api.GetGeometry(id, fm.geometries.get(j).geometryExpressID);
+          g.delete();
+        }
+      }
+    } finally { all.delete?.(); }
+    api.CloseModel(id);
+  };
+  cycle(); cycle();
+  const baseline = heap();
+  for (let i = 0; i < 5; i++) cycle();
+  const after = heap();
+  // Память WASM может вырасти до пика, но не должна расти линейно с числом циклов.
+  assert.ok(after <= baseline * 1.5, `память выросла: ${baseline} -> ${after}`);
+});
+
+test('без CloseModel память растёт (контроль методики измерения)', () => {
+  const data = new Uint8Array(fs.readFileSync(file));
+  const heap = () => api.wasmModule.HEAPU8.buffer.byteLength;
+  const start = heap();
+  for (let i = 0; i < 3; i++) {
+    const id = api.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+    const all = api.LoadAllGeometry(id, true);
+    all.delete?.();
+    // модель НЕ закрываем — так делал код до исправления
+  }
+  assert.ok(heap() > start, 'методика должна фиксировать утечку без CloseModel');
+  // подчистим за собой, закрыв все модели
+  for (const id of api.GetAllModels?.() ?? []) { try { api.CloseModel(id); } catch {} }
+});

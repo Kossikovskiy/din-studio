@@ -4,12 +4,12 @@
   "elementCount": 27,
   "triangles": 512,
   "timings": {
-    "parseMs": 805,
-    "buildMeshesMs": 8
+    "parseMs": 622,
+    "buildMeshesMs": 7
   },
-  "idleFps": 57.9,
-  "rotateFps": 60.1,
+  "idleFps": 60.4,
+  "rotateFps": 60.3,
   "headlessGPU": true,
   "viewport": "1440x900",
-  "when": "2026-12-07T22:32:59.555Z"
+  "when": "2026-12-08T17:58:43.217Z"
 }

@@ -85,5 +85,17 @@ await shot('05-selection.png', () => {
   window.__poc.selectElement(south.id);
 });
 
+// 6) Аудиторская модель: метры, локальные СК, повёрнутые стены (CC0).
+const auditPath = path.resolve(root, 'fixtures/audit-metres-rotated.ifc');
+if (fs.existsSync(auditPath)) {
+  const auditB64 = fs.readFileSync(auditPath).toString('base64');
+  await page.evaluate(async (b64) => { await window.__poc.loadBytes(b64, 'audit-metres-rotated.ifc'); }, auditB64);
+  await shot('06-audit-rotated.png', () => {
+    const v = window.__poc.app.viewer;
+    v.setCategoryVisible('slab', true); v.setCategoryVisible('roof', true);
+    window.__poc.setProjection('persp'); v.fitView();
+  });
+}
+
 await browser.close();
 console.log('done');

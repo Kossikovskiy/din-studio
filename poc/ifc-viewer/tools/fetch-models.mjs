@@ -4,11 +4,11 @@
 // ассеты с собственными условиями использования. Собственная тестовая модель
 // (fixtures/house.ifc, CC0) генерируется локально и коммитится.
 //
-// Источники:
+// Источник:
 //  - IfcOpenHouse (IfcOpenShell) — публичное достояние/CC0, небольшой жилой дом.
-//  - AC20-FZK-Haus (KIT / FZK) — эталонный односемейный дом для исследований
-//    (много стен/окон/дверей/помещений, 2 этажа). Права: тестовая модель KIT,
-//    использовать только для локальной проверки; не распространять.
+// Модели с ограничениями распространения (например, исследовательские модели
+// университетов) здесь СОЗНАТЕЛЬНО не используются: для проверок есть
+// собственные CC0-фикстуры (house.ifc, audit-metres-rotated.ifc).
 //
 // Запуск: node tools/fetch-models.mjs
 
@@ -23,7 +23,6 @@ fs.mkdirSync(outDir, { recursive: true });
 const RAW = 'https://raw.githubusercontent.com/ThatOpen/engine_web-ifc/main/tests/ifcfiles/public/';
 const MODELS = [
   { name: 'IfcOpenHouse_IFC4.ifc', url: RAW + 'IfcOpenHouse_IFC4.ifc', note: 'IfcOpenShell, public domain (CC0)' },
-  { name: 'AC20-FZK-Haus.ifc', url: RAW + 'AC20-FZK-Haus.ifc', note: 'KIT FZK-Haus, research/test model (do not redistribute)' },
 ];
 
 for (const m of MODELS) {

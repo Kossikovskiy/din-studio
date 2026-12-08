@@ -1,0 +1,57 @@
+{
+  "verifiedAt": "2026-12-08T18:01:57.892Z",
+  "engine": "WebView2 (Edge/Chromium)",
+  "runtime": "Edg/158.0.4370.61",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "webgl2": {
+    "ok": true,
+    "renderer": "WebKit WebGL",
+    "vendor": "WebKit"
+  },
+  "schema": "IFC4",
+  "units": {
+    "lengthPrefix": "MILLI",
+    "scaleToMm": 1,
+    "raw": [
+      "LENGTHUNIT",
+      "AREAUNIT",
+      "VOLUMEUNIT",
+      "PLANEANGLEUNIT"
+    ]
+  },
+  "elementCount": 27,
+  "elementCounts": {
+    "slab": 3,
+    "wall": 10,
+    "window": 7,
+    "door": 3,
+    "space": 4
+  },
+  "storeyCount": 2,
+  "triangles": 512,
+  "scenario": {
+    "panelOk": true,
+    "socketOk": true,
+    "wallAccuracy": "exact",
+    "distToCorner": 510,
+    "cables": 1,
+    "cableLengthMm": 4700
+  },
+  "memory": {
+    "wasmHeapBytes": 139788288,
+    "renderer": {
+      "geometries": 17,
+      "textures": 1,
+      "programs": 4,
+      "modelMeshes": 27,
+      "pointMarkers": 2,
+      "cableLines": 1,
+      "sceneChildren": 7
+    },
+    "modelID": 0,
+    "elements": 27
+  },
+  "pageErrors": [],
+  "screenshot": "results/screenshots/07-webview2.png",
+  "note": "Проверка движка WebView2 и автономной сборки; не покрывает интеграцию Tauri (CSP, диалоги, права)."
+}
