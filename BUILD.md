@@ -1,0 +1,123 @@
+# Build
+
+Verified instructions for building, testing and packaging DIN Studio. Every
+command below was actually run on the `origin/main` tree at commit
+`fa96d74` (2026-12-07). Results are recorded as observed, not estimated.
+
+## Prerequisites
+
+- **Node.js 24** (the project targets Node 24; tests rely on the standard Node
+  test runner and built-in TypeScript type stripping).
+- npm (comes with Node). No global install step; dependencies are project-local.
+- Optional, only for the full-library build: the private figure library JSON
+  file and, for terminal visuals, the local CAD pack. They are **not in the
+  repository** and are selected by environment variables (see below).
+
+## Standard sequence
+
+```powershell
+npm ci      # install exact dependency versions from package-lock.json
+npm test    # model tests
+npm run build
+```
+
+## What `npm test` does and what was observed
+
+- `package.json` → `"test": "node --test tests/model.test.mjs"`.
+- The test file reads `src/model.ts` source, strips TypeScript types with
+  `node:module`'s `stripTypeScriptTypes` (Node 24), and imports it as data
+  URL. It also reads `src/equipment-library.json` and `src/terminal-catalog.json`.
+- Observed result on the current tree: `tests 59`, `pass 59`, `fail 0`,
+  `duration_ms 1214.3578` (run in this worktree before the documentation commit).
+
+## What `npm run build` does and what was observed
+
+1. `tsc` — type-check (`tsconfig.json`: strict, noEmit, target ES2022,
+   `vite/client` types).
+2. `vite build` with `vite-plugin-singlefile` and `base: './'` — one standalone
+   HTML file. The build log is a Vite/Rollup output; a known, non-fatal advisory
+   appears about the module-level `"use client"` directive in `lucide-react`
+   (`node_modules/lucide-react/dist/esm/Icon.mjs`,
+   `context.mjs`) — it does not fail the build.
+3. `node tools/embed-visio.mjs` — without `DIN_STUDIO_LIBRARY` it warns
+   "Visio library is absent; building base catalog only" and exits 0. With the
+   variable it validates the figure library (`format:
+   panel-workbench-figures`, `version: 1`), enriches from `DIN_STUDIO_VISIO_RAW`
+   (observed property names only, ShapeSheet formulas never evaluated), gzips
+   and base64-embeds it into `dist/index.html` as
+   `<script id="din-embedded-library">`.
+4. `node tools/embed-terminal-visuals.mjs` — without `DIN_STUDIO_TERMINAL_VISUALS`
+   it logs "No local terminal CAD pack; built-in schematic graphics remain
+   available." With the variable it validates the pack (`format:
+   din-studio-terminal-visuals`, `version: 1`, ≤ 500 visuals, ≤ 24 MB),
+   gzips and embeds it as `<script id="din-terminal-visuals">`. The pack is
+   never bundled by default.
+
+Observed result on the current tree: `dist/index.html` **5,754.52 kB**
+(gzip 1,189.52 kB), `built in 3.98s`, exit 0, base catalog only (no private
+library, no CAD pack).
+
+## Environment variables (all optional, all local-path selectors)
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `DIN_STUDIO_LIBRARY` | Full Visio figure library JSON for the embed step | `<repo-parent>/DIN Studio — библиотека Visio.json` |
+| `DIN_STUDIO_VISIO_RAW` | Raw local Visio property export directory (`.json`) for observed attributes | `<repo-parent>/Visio-import/raw` |
+| `DIN_STUDIO_TERMINAL_VISUALS` | Local terminal CAD visual pack (never distributed) | none — absent means schematic graphics only |
+
+## Development server
+
+```
+npm run dev        # Vite on 127.0.0.1 (vite.config.ts: server.host 127.0.0.1)
+npm run preview    # vite preview --host 127.0.0.1
+```
+
+The served page and `dist/index.html` are the same editor. The standalone file
+is the offline artifact: no server, no network, no account. Browser storage
+(IndexedDB, localStorage fallback) holds a local working copy; the portable
+JSON project file is the transfer format.
+
+## Tooling in `tools/` (scripts, not build steps)
+
+- `embed-visio.mjs`, `embed-terminal-visuals.mjs` — called by the build (above).
+- `export-visio.ps1` — opens Visio stencils **read-only with macros disabled**;
+  requires desktop Microsoft Visio. `export-stencils.ps1` / `package-stencils.py`
+  / `package_visio.py` — stencil packaging by manufacturer, `source`/`license`
+  kept in the card. No ShapeSheet/macros execution.
+- `visio_plan.py` — re-export plan for the embedded `src/visio-equipment.json`.
+- `routing-fixture.mjs` — deterministic dense-pack routing test (21 devices / 25
+  connections); `perf-gen.mjs` — deterministic load fixtures; `perf-cull.mjs`,
+  `perf-measure.mjs` — measurement helpers. Generated fixtures under
+  `tools/perf-fixtures/` are gitignored (deterministic, reproducible).
+- `terminal-cad/` — local terminal CAD projection pipeline (offline; source CAD
+  not in Git).
+
+## Desktop proof of concept (`poc/desktop`) — separate, optional
+
+- Isolated Tauri 2.13.0 + Rust MSVC host of the **unchanged** v0.4.17 HTML
+  editor. No JS/Rust changes to the main editor; no native dependency is added
+  to the browser build.
+- Requires: MSVC build tools with Windows SDK, Rust stable MSVC
+  (`x86_64-pc-windows-msvc`), WebView2 Runtime, and a prebuilt `dist/index.html`.
+- Build: `./poc/desktop/build.ps1 -Html '../DIN Studio v0.4.17.html'` (or
+  `-PrepareOnly` to stage and verify without compiling). Output, when the native
+  build succeeds: `poc/desktop/src-tauri/target/release/din-studio-desktop-poc.exe`.
+- The script copies bytes and verifies SHA-256 of the chosen HTML; it does not
+  modify the original. A private local CAD build may be chosen only for local
+  testing — never distributed in the EXE without permission.
+- `poc/desktop/dist`, `target` and generated schemas are gitignored. The browser
+  build is unaffected and remains supported. This is a PoC, not a release.
+
+## Verification record (to repeat after changes)
+
+After any code change: `npm test` (expect 59 passing on this tree) and
+`npm run build` (expect `dist/index.html` written, exit 0). The numbers above
+are the baseline on `origin/main` at `fa96d74`; they are facts about that tree,
+not promises about future trees — re-run and record the actual output.
+
+## Not part of the build
+
+- No installer, no updater, no signing step in the main code.
+- No telemetry build step. The embedded build contains the application code and
+  direct runtime dependencies (see `THIRD_PARTY_NOTICES.md`); the optional
+  library and CAD pack are never embedded unless their variables are set.
