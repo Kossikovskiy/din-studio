@@ -119,7 +119,10 @@ not promises about future trees — re-run and record the actual output.
 
 ## Not part of the build
 
-- No installer, no updater, no signing step in the main code.
+- No updater, no signing step in the main code.
+- The Windows installer is built separately from the desktop PoC host (see
+  `docs/alpha-5-integration.md`): `npx @tauri-apps/cli@^2 build` from `poc/desktop`
+  produces an NSIS installer (Alpha 5). It is not part of `npm run build`.
 - No telemetry build step. The embedded build contains the application code and
   only the runtime packages actually imported (`react`, `react-dom`,
   `lucide-react`); `pixi.js` is declared in `package.json` but not imported, so

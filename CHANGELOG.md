@@ -5,6 +5,17 @@ is listed first. Planned features are not written as shipped. Experimental
 prototypes (`poc/desktop`, 3D research, ЭТМ read-only research) are not
 releases and are listed separately.
 
+## Unreleased — Alpha 5 integration (`integration/alpha-5`)
+
+- Unified desktop build: panel editor + IFC 3D workspace behind a workspace
+  switcher; portable storage mode; OSS documentation set.
+- Unified `.dinproj` container (panel `project.json` + `electrical/electrical.json`
+  + `architecture/model.ifc`), backward-compatible with Alpha 4 `.json` projects.
+- web-ifc + Three.js bundled into the single-file build (WASM inlined, offline).
+- Desktop host: binary `.dinproj` open/save, NSIS installer, CSP extended only for
+  inlined WASM (`wasm-unsafe-eval`, `connect-src data:`).
+- Details and verification: `docs/alpha-5-integration.md`.
+
 ## Unreleased — documentation review (OSS-DOCS-FIX-01)
 
 - No code, dependency, graphics or catalog-data changes.
