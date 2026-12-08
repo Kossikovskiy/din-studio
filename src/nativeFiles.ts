@@ -1,6 +1,16 @@
 export type RecentProject={index:number;name:string;path:string};
+
+/**
+ * Resolved storage location reported by the desktop host.
+ * `reason` explains the decision (`flag`, `legacy-store`, `pinned`, `default`,
+ * `fallback-unwritable`, `pinned-unavailable-fallback`); `degraded` is true when
+ * the intended portable root was unavailable and the standard directory is used
+ * instead — the UI must warn rather than silently accept the move.
+ */
+export type DataInfo={mode:'portable'|'standard';root:string;writable:boolean;reason:string;degraded:boolean};
+export type MigrateItem={file:string;status:string;bytes:number|null;sha256:string|null};
+export type MigrateReport={mode:string;source:string;dest:string;items:MigrateItem[];deleted:boolean};
 type Opened={text:string;name:string};
-type DataInfo={mode:string;root:string;writable:boolean};
 type Invoke=<T>(command:string,args?:Record<string,unknown>)=>Promise<T>;
 const invoke:Invoke|undefined=(window as Window&{__TAURI__?:{core?:{invoke?:Invoke}}}).__TAURI__?.core?.invoke;
 export const nativeFiles=invoke?{
@@ -10,13 +20,17 @@ export const nativeFiles=invoke?{
  recent:()=>invoke<RecentProject[]>('project_recent'),
  clear:()=>invoke<void>('project_clear'),
  dataInfo:()=>invoke<DataInfo>('data_info'),
+ /** Create `portable.flag` beside the EXE and return the newly resolved mode. */
+ portableEnable:()=>invoke<DataInfo>('portable_enable'),
  settingsGet:()=>invoke<Record<string,unknown>>('settings_get'),
  settingsSet:(value:Record<string,unknown>)=>invoke<void>('settings_set',{value}),
  backupList:()=>invoke<string[]>('backup_list'),
  backupCreate:(text:string,suggested:string)=>invoke<string>('backup_create',{text,suggested}),
  backupRestore:(name:string)=>invoke<string>('backup_restore',{name}),
  libraryList:()=>invoke<string[]>('library_list'),
- libraryImport:(name:string,text:string)=>invoke<void>('library_import',{name,text}),
+ /** Without `overwrite`, differing content is rejected instead of replaced. */
+ libraryImport:(name:string,text:string,overwrite=false)=>invoke<void>('library_import',{name,text,overwrite}),
  libraryExport:(name:string)=>invoke<string>('library_export',{name}),
- portableMigrate:()=>invoke<{mode:string;source:string;dest:string;items:{file:string;status:string;bytes:number|null}[];deleted:boolean}>('portable_migrate')
+ /** Copy-only migration; sources are never deleted. */
+ portableMigrate:()=>invoke<MigrateReport>('portable_migrate')
 }:null;
