@@ -1,10 +1,9 @@
 # DINPROJ container — proof of concept
 
-> **Status: proof of concept, format NOT approved.** This is an isolated
-> experiment for the research item in `../../docs/desktop-foundation.md`. It is
-> not wired into the editor's save/open flow, the browser build and existing
-> JSON projects are unchanged, and the on-disk format may still change. Treat it
-> as input for review and a future ADR, not as a stable file format.
+> **Status: proof of concept, format NOT approved.** Isolated experiment for the
+> research item in `../../docs/desktop-foundation.md`. Nothing here is wired into
+> the editor's save/open flow; the browser build and existing JSON projects are
+> unchanged. The on-disk format may still change.
 
 ## Goal
 
@@ -14,7 +13,7 @@ current `panel-workbench` JSON project.
 
 ## Container layout
 
-A `.dinproj` file is a ZIP archive (DEFLATE) with a fixed top-level layout:
+A `.dinproj` file is a ZIP archive with a fixed top-level layout:
 
 ```
 manifest.json          # envelope: format id, container version, project version, metadata
@@ -29,106 +28,143 @@ documents/             # generated/attached documents (PDF, etc.)
 
 `project.json` is exactly the current serialization
 (`JSON.stringify(project, null, 2)`), so an old `.json` project can be embedded
-verbatim and still opens through the existing `parseProject`. Only `manifest.json`
-and `project.json` are required right now; the directory entries are created so
-the intended structure exists.
+verbatim and still opens through the existing `parseProject` (v1→v4 migration).
+Only `manifest.json` and `project.json` are required; the directory entries are
+written so the intended structure exists.
 
 ### manifest.json
 
 ```jsonc
 {
   "format": "din-studio-dinproj", // fixed container id
-  "version": 1,                    // container format version (envelope)
-  "projectVersion": 4,             // project schema version inside project.json
+  "version": 1,                    // container (envelope) version
+  "projectVersion": 4,             // stored project schema version before migration
   "createdAt": "2026-12-08T00:00:00.000Z",
   "generator": "panel-workbench/dinproj-poc"
 }
 ```
 
-`version` is the archive envelope version; `projectVersion` mirrors
-`project.version` and is informational. Migration of the embedded project is
-delegated to `parseProject` (which already migrates v1→v4).
-
 ## API (`src/dinproj.ts`)
 
 - `packDinproj(project, options?) -> { bytes, manifest }` — validates the project
-  (via injected `parseProject`), writes the archive, enforces size limits.
-- `unpackDinproj(bytes, options?) -> { project, manifest, entries }` — validates
-  the envelope and entry paths, reads `project.json`, then validates/migrates the
-  project via injected `parseProject`.
-- `inspectDinproj(bytes, options?) -> { manifest, entries, projectBytes }` —
-  reads the envelope and file list without parsing the project body (useful for a
-  preview before opening).
-- `validateEntryPath(name) -> { name, directory }` — the standalone entry-name
-  guard (exported for testing).
-- `DINPROJ_FORMAT`, `DINPROJ_VERSION`, `DINPROJ_DIRECTORIES`, `defaultLimits`.
+  (via injected `parseProject`), writes the archive, enforces limits.
+- `unpackDinproj(bytes, options?) -> { project, manifest, entries, preserved }` —
+  validates the envelope and entry names, inflates only `manifest.json` and
+  `project.json` under a hard byte budget, then validates/migrates the project.
+- `inspectDinproj(bytes, options?) -> { manifest, entries, projectBytes, totalUncompressedBytes }`
+  — reads the central directory and manifest only; the project body is never
+  inflated (safe preview of untrusted files).
+- `validateEntryPath(name, limits?)` — standalone entry-name guard.
+- `preserved` / `options.preserve` — unknown-but-allowed entries carried as raw
+  compressed payload so a re-pack does not lose them.
+- `crc32`, `DINPROJ_FORMAT`, `DINPROJ_VERSION`, `DINPROJ_DIRECTORIES`,
+  `defaultLimits`, `DinprojError`.
 
 The project validator is **injected** (`options.parseProject`) so the container
-module has no hard dependency on the editor model and is easy to test. The real
-application would pass `parseProject` from `src/model.ts`.
+module has no dependency on the editor model. The application would pass
+`parseProject` from `src/model.ts`.
 
-## Validation and security
+## Why not JSZip
 
-The current JSON loader only sanitizes content; a ZIP adds path and size attack
-surface, so the container enforces:
+The first PoC used JSZip and the review showed it cannot provide the required
+guarantees for untrusted input:
 
-- **ZIP-slip / smuggling guard:** entry names may not be absolute, contain a drive
-  letter or backslash, contain `.`/`..`/empty segments, or fall outside the fixed
-  layout (`manifest.json`, `project.json`, and the six known directories).
-  Service files are only allowed at the archive root.
-- **Duplicate entries** with the same normalized name are rejected.
-- **Entry count limit** (`maxEntries`, default 2000).
-- **Archive size limit** (`maxArchiveBytes`, default 200 MB).
-- **project.json size limit** (`maxProjectBytes`, default 150 MB, matching the
-  existing HTML open limit) using the ZIP central-directory size when available
-  to avoid blind decompression of a bomb.
-- **CRC check** on load (`JSZip.loadAsync(..., { checkCRC32: true })`).
-- Only `manifest.json` / `project.json` are inflated by default; other payload is
-  not parsed unless explicitly requested.
+| JSZip behaviour | Consequence |
+|---|---|
+| `checkCRC32: true` decompresses every entry (`lib/load.js` → `checkEntryCRC32`) | limits are applied after the whole archive has been expanded |
+| entry names are normalized by `utils.resolve` before the caller sees them | `assets/../project.json` is collapsed to `project.json` and accepted |
+| entries are stored in an object keyed by name | duplicate names are silently merged, last one wins |
+| no bounded-inflate API; declared size compared only after decompression | a lying size header still allocates the full output |
 
-Not handled here (host responsibility): atomic write/rename, fsync, backups,
-filesystem permissions, and signing/encryption of the archive.
+Verified with the pre-fix code: duplicate names and `assets/../project.json` were
+accepted, and corrupting one byte of an **unused** entry made opening fail —
+proof that every entry had been inflated.
 
-## Atomic save and recovery
+The container therefore uses a small built-in reader/writer limited to a strict
+ZIP subset (single-disk, no ZIP64, no encryption, `store` and `deflate` only).
+JSZip remains a **devDependency**, used by the tests to cross-check that our
+archives are readable by a third-party implementation and to build hostile
+fixtures.
 
-Atomic and recovery guarantees belong to the host file layer, not the JS
-container:
+## Threat model and enforcement
 
-- Write the whole archive to a temp file in the **same directory**, flush
-  (`fsync`), then rename over the target — a partially written file never
-  replaces a good one. The existing Tauri `project_save` already does temp file +
-  `sync_all` + persist for JSON; the same path can carry `.dinproj` bytes.
-- Keep a `.bak` of the previous archive for recovery; on startup offer explicit
-  restore rather than silently overwriting the original (consistent with the
-  existing "local copy" recovery behavior).
-- `poc/dinproj-format/demo.mjs` demonstrates the write-temp → fsync → rename
-  pattern on Node for illustration only.
+Limits are enforced on **bytes actually produced**, not only on ZIP metadata:
 
-## Limits (defaults)
-
-| Limit | Default | Purpose |
+| Limit | Default | Enforced how |
 |---|---|---|
-| `maxArchiveBytes` | 200 MB | compressed archive size |
-| `maxProjectBytes` | 150 MB | `project.json` uncompressed size |
-| `maxEntries` | 2000 | file count (zip-bomb by count) |
+| `maxArchiveBytes` | 200 MB | input length before parsing |
+| `maxProjectBytes` | 150 MB | shared budget during inflate |
+| `maxManifestBytes` | 1 MB | shared budget during inflate |
+| `maxTotalBytes` | 256 MB | one budget for all inflated entries |
+| `maxEntries` | 2000 | central-directory count |
+| `maxNameBytes` | 512 | per-record name length |
 
-## Not done / open questions (for the ADR)
+The inflater counts output chunks and cancels the stream as soon as the budget is
+exceeded, so peak memory is bounded by the limit (plus one chunk) even when the
+declared uncompressed size is a lie. Besides that, the reader:
 
-- Format is not approved; versioning policy for the envelope and payload dirs is
+- rejects names that are absolute, contain a drive letter, backslash, NUL/control
+  characters, `.`/`..`/empty segments, or trailing dots/spaces (Windows strips
+  them, turning distinct names into one file);
+- rejects any entry outside the fixed layout and any service file not at the root;
+- rejects duplicate names **and** names that collide only by case (Windows FS);
+- rejects names without the UTF-8 flag that contain non-ASCII bytes (avoids
+  CP437/UTF-8 ambiguity);
+- requires the local header name to match the central-directory name (smuggling);
+- rejects multi-disk archives, ZIP64 markers, encrypted entries and compression
+  methods other than `store`/`deflate`;
+- verifies CRC32 per inflated entry, and reports truncated DEFLATE streams.
+
+Payload entries (anything except `manifest.json`/`project.json`) are **never
+inflated**. Their CRC is therefore not verified on open: checking it would
+require exactly the decompression the budget is meant to prevent. If a consumer
+needs verification, it must do so explicitly with its own limit.
+
+## Atomic save and recovery (`host-write.mjs`)
+
+Atomicity belongs to the host file layer, not to the JS container:
+
+- write the whole archive to a uniquely named temp file in the **same directory**,
+  `fsync`, then `rename` over the target — a crash or full disk never truncates
+  the previous archive;
+- on any failure the temp file is removed and the target is untouched
+  (covered by a regression test);
+- the previous version is copied to `<target>.bak` before the rename so a bad
+  save can be recovered explicitly.
+
+Windows: `rename` uses `MoveFileExW(REPLACE_EXISTING)` and replaces atomically on
+the same volume; it can fail with `EPERM`/`EBUSY` while another process (indexer,
+antivirus, open editor) holds the file — retry instead of truncating the target.
+Temp and target must stay on one volume, otherwise the rename degrades to
+copy+delete. The production host is Rust (`project_save` already uses
+temp file + `sync_all` + persist); `host-write.mjs` is the executable reference
+used by the PoC tests.
+
+## Browser / Tauri compatibility
+
+- No Node-only imports in `src/dinproj.ts` (asserted by a test); only
+  `TextEncoder`/`TextDecoder` and `CompressionStream`/`DecompressionStream`.
+- WebView2 (Chromium) supports `deflate-raw`; browsers without it can still read
+  and write `store`-only archives (the writer falls back to storing entries).
+- `host-write.mjs` and `demo.mjs` are Node-only and must not be bundled into the
+  browser entry point.
+
+## Limits of the PoC / open questions (for the ADR)
+
+- Format is not approved; envelope versioning and payload directory semantics are
   provisional.
-- Catalog/assets embedding policy (snapshot the catalog? reference by SKU/version?
-  licensing) is undecided.
-- Compression level, optional integrity/signing, encryption.
-- How/when to embed large assets and whether to store duplicate artwork.
-- UI integration (open/save/associate `.dinproj`) is intentionally **not**
-  implemented — pending the desktop ADR and PoC acceptance.
+- No ZIP64: archives ≥4 GB or with ≥65535 entries are rejected by design.
+- Catalog/assets embedding policy (snapshot vs reference, licensing) is undecided.
+- Signing/encryption of the archive is out of scope.
+- UI integration (open/save, `.dinproj` association) is intentionally absent.
 
 ## Run
 
 ```bash
-npm test                                   # includes tests/dinproj.test.mjs
-node poc/dinproj-format/demo.mjs           # pack → atomic write → read → verify
+npm test                              # includes tests/dinproj.test.mjs
+node poc/dinproj-format/demo.mjs      # pack → atomic write → read → verify
 ```
 
-Tests live in `tests/dinproj.test.mjs` and exercise the real `parseProject`
-(validation + legacy migration), ZIP-slip rejection, size limits and corruption.
+`tests/dinproj.test.mjs` builds hostile archives (duplicates, traversal, ZIP64,
+wrong CRC, ZIP bombs with lying headers, truncated streams) with small controlled
+limits — no test allocates more than a few megabytes.
