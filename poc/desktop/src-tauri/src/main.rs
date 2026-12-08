@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod portable;
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::{Read, Write}, path::{Path,PathBuf}, sync::Mutex};
 use tauri::{AppHandle, Manager};
 
 const LIMIT: usize = 150_000_000;
+const DINPROJ_LIMIT: usize = 200_000_000;
 type Res<T> = Result<T,String>;
 fn err(e:impl std::fmt::Display)->String { e.to_string() }
 
@@ -12,6 +14,8 @@ fn err(e:impl std::fmt::Display)->String { e.to_string() }
 struct Files { current: Option<PathBuf>, pending: Option<PathBuf>, recent: Vec<PathBuf> }
 #[derive(Serialize)]
 struct Opened { text: String, name: String }
+#[derive(Serialize)]
+struct OpenedBinary { data: String, name: String }
 #[derive(Serialize)]
 struct Recent { index: usize, name: String, path: String }
 #[derive(Serialize,Deserialize)]
@@ -35,6 +39,21 @@ fn read_project(path:&Path)->Res<String> {
     validate(&text)?;
     Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
+fn validate_dinproj(bytes:&[u8])->Res<()> {
+    if bytes.is_empty(){return Err("Empty DINPROJ archive".into())}
+    if bytes.len()>DINPROJ_LIMIT{return Err("DINPROJ archive exceeds 200 MB".into())}
+    // ZIP local header or empty-archive EOCD signature.
+    if !(bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06")) {return Err("Not a DINPROJ (ZIP) archive".into())}
+    Ok(())
+}
+fn read_dinproj(path:&Path)->Res<Vec<u8>> {
+    let mut data=Vec::new();
+    fs::File::open(path).map_err(err)?.take((DINPROJ_LIMIT+1) as u64).read_to_end(&mut data).map_err(err)?;
+    validate_dinproj(&data)?;
+    Ok(data)
+}
+fn base64_encode(bytes:&[u8])->String { base64::engine::general_purpose::STANDARD.encode(bytes) }
+fn base64_decode(text:&str)->Res<Vec<u8>> { base64::engine::general_purpose::STANDARD.decode(text).map_err(err) }
 fn atomic_write(path:&Path,bytes:&[u8])->Res<()> {
     let parent=path.parent().ok_or("Missing parent directory")?;
     let mut tmp=tempfile::NamedTempFile::new_in(parent).map_err(err)?;
@@ -90,6 +109,42 @@ async fn project_save(app:AppHandle,text:String,suggested:String,save_as:bool)->
         if path.extension().is_none(){path.set_extension("json");}
         if !path.extension().is_some_and(|x|x.eq_ignore_ascii_case("json")){return Err("Choose a .json project file".into())}
         atomic_write(&path,text.as_bytes())?;
+        state.current=Some(path.clone()); let result=name(&path);
+        record(&app,&mut state,path); Ok(Some(result))
+    }).await.map_err(err)?
+}
+#[tauri::command]
+async fn project_open_dinproj(app:AppHandle,recent:Option<usize>)->Res<Option<OpenedBinary>>{
+    tauri::async_runtime::spawn_blocking(move || {
+        let store=app.state::<Mutex<Files>>();
+        let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+        state.pending=None;
+        let path=match recent {
+          Some(i)=>Some(state.recent.get(i).ok_or("Recent project not found")?.clone()),
+          None=>rfd::FileDialog::new().set_title("Open DIN Studio project").add_filter("DIN Studio DINPROJ",&["dinproj"]).pick_file(),
+        };
+        let Some(path)=path else{return Ok(None)};
+        let bytes=read_dinproj(&path)?;
+        let result=OpenedBinary{data:base64_encode(&bytes),name:name(&path)};
+        state.pending=Some(path);
+        Ok(Some(result))
+    }).await.map_err(err)?
+}
+#[tauri::command]
+async fn project_save_dinproj(app:AppHandle,data:String,suggested:String,save_as:bool)->Res<Option<String>>{
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes=base64_decode(&data)?;
+        validate_dinproj(&bytes)?;
+        let store=app.state::<Mutex<Files>>();
+        let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+        let path=if !save_as&&state.current.is_some(){state.current.clone()}else{
+            let safe:String=suggested.chars().filter(|c|!c.is_control()&&!"<>:\"/\\|?*".contains(*c)).take(120).collect();
+            rfd::FileDialog::new().set_title("Save DIN Studio project").add_filter("DIN Studio DINPROJ",&["dinproj"]).set_file_name(format!("{}.dinproj",if safe.trim().is_empty(){"Project"}else{safe.trim()})).save_file()
+        };
+        let Some(mut path)=path else{return Ok(None)};
+        if path.extension().is_none(){path.set_extension("dinproj");}
+        if !path.extension().is_some_and(|x|x.eq_ignore_ascii_case("dinproj")){return Err("Choose a .dinproj project file".into())}
+        atomic_write(&path,&bytes)?;
         state.current=Some(path.clone()); let result=name(&path);
         record(&app,&mut state,path); Ok(Some(result))
     }).await.map_err(err)?
@@ -189,13 +244,13 @@ fn main() {
                 if let Ok(data)=fs::read(file) {
                     if data.len()<100_000 {if let Ok(recent)=serde_json::from_slice::<Recents>(&data){
                         let store=app.state::<Mutex<Files>>();
-                        if let Ok(mut state)=store.lock(){state.recent=recent.paths.into_iter().filter(|p|p.is_absolute()&&p.extension().is_some_and(|x|x.eq_ignore_ascii_case("json"))).take(12).collect();};
+                        if let Ok(mut state)=store.lock(){state.recent=recent.paths.into_iter().filter(|p|p.is_absolute()&&p.extension().is_some_and(|x|x.eq_ignore_ascii_case("json")||x.eq_ignore_ascii_case("dinproj"))).take(12).collect();};
                     }}
                 }
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
+        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_open_dinproj,project_save_dinproj,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
         .run(tauri::generate_context!())
         .expect("DIN Studio desktop PoC failed");
 }
@@ -235,5 +290,15 @@ mod tests {
         let dest=dir.path().join("existing.json");fs::create_dir(&dest).unwrap();
         assert!(atomic_write(&dest,VALID.as_bytes()).is_err());
         assert!(dest.is_dir());
+    }
+    #[test]
+    fn dinproj_validate_and_base64_roundtrip() {
+        assert!(validate_dinproj(b"PK\x03\x04rest").is_ok());
+        assert!(validate_dinproj(b"PK\x05\x06rest").is_ok());
+        assert!(validate_dinproj(b"not a zip").is_err());
+        assert!(validate_dinproj(b"").is_err());
+        let bytes:Vec<u8>=(0..=255u8).cycle().take(1000).collect();
+        let encoded=base64_encode(&bytes);
+        assert_eq!(base64_decode(&encoded).unwrap(),bytes);
     }
 }

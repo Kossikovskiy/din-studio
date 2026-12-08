@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode, CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowDownToLine, ArrowRight, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, Box, Building2, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
 import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
@@ -17,6 +17,10 @@ import { changeTerminalAssembly, terminalParts, preferredCatalogModel, registerT
 import { FigureEditor, newFigure } from './FigureEditor';
 import {nativeFiles} from './nativeFiles';
 import type {RecentProject} from './nativeFiles';
+import IfcWorkspace from './IfcWorkspace';
+import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
+import {getSession, setPanel, setElectrical} from './session';
+import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
 
 const storageKey = 'panel-workbench-v4';
 const defaultsKey='din-studio-wire-defaults';
@@ -42,6 +46,26 @@ function download(filename: string, text: string, type: string) {
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+function downloadBinary(filename: string, bytes: Uint8Array, type: string) {
+  const url = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type }));
+  const anchor = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function bytesToBase64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  return btoa(binary);
+}
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 function filename(title: string) { return title.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'Проект'; }
 function nextLabel(project: Project, prefix: string) {
   let number = 1;
@@ -63,6 +87,7 @@ function App({initial}:{initial:Project|null}) {
   const refreshRecents=()=>{if(nativeFiles)void nativeFiles.recent().then(setRecents).catch(()=>{});};
   useEffect(()=>{refreshRecents();},[]);
   useMemo(()=>setCustomFigures(project.customFigures),[project.customFigures]);
+  useEffect(()=>{setPanel(project);},[project]);
   const [figureDraft,setFigureDraft]=useState<CustomFigure|null>(null);
   const libraryInput=useRef<HTMLInputElement>(null);
   const [importPlan,setImportPlan]=useState<ImportPlan|null>(null);const [importBusy,setImportBusy]=useState(false);
@@ -91,6 +116,9 @@ function App({initial}:{initial:Project|null}) {
   function beginPaneResize(e:ReactPointerEvent<HTMLDivElement>,side:'left'|'right'){paneDrag.current={side,x:e.clientX,width:side==='left'?leftWidth:rightWidth};e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}
   function resizePane(e:ReactPointerEvent<HTMLDivElement>){const p=paneDrag.current;if(!p)return;const width=clamp(p.width+(e.clientX-p.x)*(p.side==='left'?1:-1),180,Math.max(190,Math.min(470,window.innerWidth*.34)));(p.side==='left'?setLeftWidth:setRightWidth)(Math.round(width));}
   const [page, setPage] = useState<'editor' | 'list'>('editor');
+  const [workspace, setWorkspace] = useState<'panel' | 'ifc'>('panel');
+  const ifcRef = useRef<IfcWorkspaceHandle>(null);
+  const dinprojInput = useRef<HTMLInputElement>(null);
   const [autosave, setAutosave] = useState(true);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -232,6 +260,7 @@ function App({initial}:{initial:Project|null}) {
     void fileOperation(async()=>{const result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),saveAs||!nativeFile);if(!result)return;if(snapshot!==project)setProject(snapshot);setNativeFile(result);dirty.current=false;setNotice('Проект сохранён: '+result);refreshRecents();});
   }
   function chooseOpen(recent?:number){
+    if(recent!==undefined){const item=recents[recent];if(item&&/\.dinproj$/i.test(item.path)){chooseOpenDinproj(recent);return;}}
     if(!nativeFiles){fileInput.current?.click();return;}
     if(!mayReplace())return;
     void fileOperation(async()=>{const result=await nativeFiles!.open(recent);if(!result)return;const next=parseProject(result.text);await nativeFiles!.accept();installProject(next,result.name);setNotice('Открыт проект «'+next.title+'»');refreshRecents();});
@@ -239,6 +268,49 @@ function App({initial}:{initial:Project|null}) {
   async function openFile(event:ChangeEvent<HTMLInputElement>){
     const file=event.target.files?.[0];event.target.value='';if(!file||!mayReplace())return;
     await fileOperation(async()=>{if(file.size>150_000_000)throw Error('Файл превышает лимит 150 МБ.');const next=parseProject(await file.text());installProject(next);setNotice('Открыт проект «'+next.title+'»');});
+  }
+  function ifcSnapshot():IfcSnapshot{
+    if(ifcRef.current)return ifcRef.current.getSnapshot();
+    const s=getSession();return {electrical:s.electrical,ifcBytes:s.ifcBytes,ifcName:s.ifcName};
+  }
+  function saveDinproj(saveAs=false){
+    if(home)return;
+    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
+    const snapshot=title===project.title?project:{...project,title};
+    const snap=ifcSnapshot();
+    void fileOperation(async()=>{
+      const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName},{parseProject});
+      if(!nativeFiles){downloadBinary(filename(snapshot.title)+'.dinproj',bytes,'application/octet-stream');if(snapshot!==project)setProject(snapshot);dirty.current=false;setNotice('Проект DINPROJ скачан');return;}
+      const result=await nativeFiles!.saveDinproj(bytesToBase64(bytes),filename(snapshot.title),saveAs||!nativeFile);
+      if(!result)return;
+      if(snapshot!==project)setProject(snapshot);
+      setNativeFile(result);dirty.current=false;setNotice('Проект DINPROJ сохранён: '+result);refreshRecents();
+    });
+  }
+  function chooseOpenDinproj(recent?:number){
+    if(!nativeFiles){dinprojInput.current?.click();return;}
+    if(!mayReplace())return;
+    void fileOperation(async()=>{
+      const result=await nativeFiles!.openDinproj(recent);
+      if(!result)return;
+      const bytes=base64ToBytes(result.data);
+      const {project:next,electrical,ifcBytes}=await unpackUnifiedDinproj(bytes,{parseProject});
+      await nativeFiles!.accept();
+      setElectrical(electrical,ifcBytes,ifcBytes?'model.ifc':null);
+      installProject(next as Project,result.name);
+      setNotice('Открыт проект DINPROJ «'+next.title+'»');refreshRecents();
+    });
+  }
+  async function openDinprojFile(event:ChangeEvent<HTMLInputElement>){
+    const file=event.target.files?.[0];event.target.value='';if(!file||!mayReplace())return;
+    await fileOperation(async()=>{
+      if(file.size>200_000_000)throw Error('Файл превышает лимит 200 МБ.');
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      const {project:next,electrical,ifcBytes}=await unpackUnifiedDinproj(bytes,{parseProject});
+      setElectrical(electrical,ifcBytes,ifcBytes?'model.ifc':null);
+      installProject(next as Project);
+      setNotice('Открыт проект DINPROJ «'+next.title+'»');
+    });
   }
   function newProject(kind:'blank'|'example'|'free'|'panel'){
     setNewMenu(false);if(kind==='panel'){setPanelDialog(true);return;}if(!mayReplace())return;
@@ -305,31 +377,40 @@ function App({initial}:{initial:Project|null}) {
   if(home)return <main className="start-screen">
     <header className="start-top"><div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor"/></div><strong>DIN Studio</strong></div><span>Щитовая · {nativeFiles?'Windows':'HTML'}</span></header>
     <section className="start-content"><div className="start-intro"><p className="start-kicker">РАБОЧЕЕ ПРОСТРАНСТВО</p><h1>Проекты</h1><p>Создайте новый щит или откройте существующий проект.</p></div>
-      <div className="start-actions"><button className="start-card" disabled={fileBusy} onClick={()=>newProject('blank')}><FilePlus2 size={25}/><strong>Создать проект</strong><span>Пустое рабочее поле</span></button><button className="start-card" disabled={fileBusy} onClick={()=>chooseOpen()}><FolderOpen size={25}/><strong>Открыть проект</strong><span>Выбрать JSON с компьютера · Ctrl+O</span></button><button className="start-card" disabled={fileBusy} onClick={()=>newProject('example')}><Grid2X2 size={25}/><strong>Открыть пример</strong><span>Демонстрационный щит</span></button></div>
+      <div className="start-actions"><button className="start-card" disabled={fileBusy} onClick={()=>newProject('blank')}><FilePlus2 size={25}/><strong>Создать проект</strong><span>Пустое рабочее поле</span></button><button className="start-card" disabled={fileBusy} onClick={()=>chooseOpen()}><FolderOpen size={25}/><strong>Открыть проект</strong><span>Выбрать JSON с компьютера · Ctrl+O</span></button><button className="start-card" disabled={fileBusy} onClick={()=>chooseOpenDinproj()}><Building2 size={25}/><strong>Открыть DINPROJ</strong><span>Единый проект: щит + IFC</span></button><button className="start-card" disabled={fileBusy} onClick={()=>newProject('example')}><Grid2X2 size={25}/><strong>Открыть пример</strong><span>Демонстрационный щит</span></button></div>
       <section className="start-recent"><h2>Недавние проекты</h2>{recents.length?recents.map(r=><button className="recent-row" key={r.path} disabled={fileBusy} onClick={()=>chooseOpen(r.index)}><FolderOpen size={18}/><div><strong>{r.name}</strong><small>{r.path}</small></div><ArrowRight size={17}/></button>):<p className="muted">Пока нет недавних файлов.</p>}</section>
       {recovery&&<section className="start-recovery"><div><h2>Локальная копия</h2><p>{recovery.title} · {recovery.devices.length} мод. · {recovery.wires.length} пров.</p><small>Копия последнего рабочего проекта. Она не заменяет сохранённый файл.</small></div><button className="button secondary" disabled={fileBusy} onClick={recoverProject}>Восстановить проект</button></section>}
       {error&&<p className="start-error" role="alert">{error}</p>}{fileBusy&&<p role="status">Операция с файлом…</p>}
     </section>
     <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" aria-label="Файл проекта" onChange={event=>void openFile(event)}/>
+    <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" aria-label="Файл проекта DINPROJ" onChange={event=>void openDinprojFile(event)}/>
   </main>;
 
   return <>
-    <div className="app-shell">
+    <div className={workspace === 'ifc' ? 'app-shell ifc-mode' : 'app-shell'}>
       <header className="topbar">
         <div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor" strokeWidth={1.8} /></div><button className="home-link" title="На стартовый экран" onClick={goHome}>DIN Studio</button></div>
         <nav className="navigation" aria-label="Разделы">
-          <button className={page === 'editor' ? 'nav-active' : ''} onClick={() => setPage('editor')}><Grid2X2 size={16} /> Редактор</button>
-          <button className={page === 'list' ? 'nav-active' : ''} onClick={() => setPage('list')}><List size={17} /> Ведомость</button>
+          <button className={workspace === 'panel' ? 'nav-active' : ''} onClick={() => setWorkspace('panel')}><Box size={16} /> Щитовая</button>
+          <button className={workspace === 'ifc' ? 'nav-active' : ''} onClick={() => setWorkspace('ifc')}><Building2 size={16} /> IFC 3D</button>
+          {workspace === 'panel' && <>
+            <button className={page === 'editor' ? 'nav-active' : ''} onClick={() => setPage('editor')}><Grid2X2 size={16} /> Редактор</button>
+            <button className={page === 'list' ? 'nav-active' : ''} onClick={() => setPage('list')}><List size={17} /> Ведомость</button>
+          </>}
         </nav>
         <div className="file-actions">
           <div className="new-wrap"><IconButton title="Новый проект или пример" onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={18} /></IconButton>
             {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Пустой проект (свободный)</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
           <button className="button secondary" onClick={() => chooseOpen()}><FolderOpen size={17} /> <span>Открыть</span></button>
+          <button className="button secondary" onClick={() => chooseOpenDinproj()} disabled={fileBusy}>Открыть DINPROJ</button>
           <button className="button primary" onClick={()=>saveFile()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary" onClick={()=>saveFile(true)} disabled={fileBusy}>Сохранить как</button>}
+          <button className="button secondary" onClick={()=>saveDinproj(false)} disabled={fileBusy}>Сохранить DINPROJ</button>
         </div>
         <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
+        <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта DINPROJ" onChange={event => void openDinprojFile(event)} />
       </header>
 
+      {workspace === 'ifc' ? <IfcWorkspace ref={ifcRef} /> : <>
       <section className="project-header">
         <div className="project-identity">
           <div className="project-mark"><Layers2 size={21}/></div>
@@ -398,6 +479,7 @@ function App({initial}:{initial:Project|null}) {
         <section className="table-card"><h2>Оборудование</h2><div className="table-scroll"><table><thead><tr><th>Наименование</th><th>Модель</th><th>Количество, шт.</th></tr></thead><tbody>{equipment.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.code}</td><td>{item.count}</td></tr>)}</tbody></table>{!equipment.length && <p>Оборудование ещё не добавлено.</p>}</div></section>
         <section className="table-card"><h2>Провода <span>{millimeters(exportLength)} мм всего</span></h2><div className="table-scroll"><table><thead><tr><th>№</th><th>Тип / жила</th><th>Откуда</th><th>Куда</th><th>Сечение, мм²</th><th>Цвет</th><th>Длина, мм</th><th>Маркировка</th></tr></thead><tbody>{exportWires.map((wire, i) => <tr key={wire.id}><td>{wireIndex(project.wires,wire)}</td><td>{wireKindName(wire)}{wire.conductor?` · ${wire.conductor}`:''}</td><td>{endpointName(project.devices, wire.from)}</td><td>{endpointName(project.devices, wire.to)}</td><td>{wire.section.toLocaleString('ru')}</td><td><span className="swatch" style={{ backgroundColor: wire.color }}/>{wireColors.find(color => color.value === wire.color)?.label}</td><td>{millimeters(routeLength(wireRoute(project.devices, wire, project)))}</td><td>{wireLabel(project.devices,wire,project.wires,'start')} / {wireLabel(project.devices,wire,project.wires,'end')}</td></tr>)}</tbody></table>{!exportWires.length && <p>Провода ещё не добавлены.</p>}</div></section><section className="table-card"><h2>Наконечники</h2><div className="table-scroll"><table><thead><tr><th>Тип и сечение</th><th>Количество, шт.</th></tr></thead><tbody>{ferruleSummary(exportWires).map(f=><tr key={f.name}><td>{f.name}</td><td>{f.count}</td></tr>)}</tbody></table></div></section>
       </main>}
+      </>}
       {fileBusy&&<div className="file-busy-overlay" role="status">Операция с файлом…</div>}
       {notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}
       {error && <div className="toast toast-error" role="alert"><span>{error}</span><IconButton title="Закрыть сообщение" onClick={() => setError('')}><X size={16}/></IconButton></div>}

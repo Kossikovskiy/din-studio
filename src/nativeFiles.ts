@@ -11,6 +11,7 @@ export type DataInfo={mode:'portable'|'standard';root:string;writable:boolean;re
 export type MigrateItem={file:string;status:string;bytes:number|null;sha256:string|null};
 export type MigrateReport={mode:string;source:string;dest:string;items:MigrateItem[];deleted:boolean};
 type Opened={text:string;name:string};
+type OpenedBinary={data:string;name:string};
 type Invoke=<T>(command:string,args?:Record<string,unknown>)=>Promise<T>;
 const invoke:Invoke|undefined=(window as Window&{__TAURI__?:{core?:{invoke?:Invoke}}}).__TAURI__?.core?.invoke;
 export const nativeFiles=invoke?{
@@ -32,5 +33,8 @@ export const nativeFiles=invoke?{
  libraryImport:(name:string,text:string,overwrite=false)=>invoke<void>('library_import',{name,text,overwrite}),
  libraryExport:(name:string)=>invoke<string>('library_export',{name}),
  /** Copy-only migration; sources are never deleted. */
- portableMigrate:()=>invoke<MigrateReport>('portable_migrate')
+ portableMigrate:()=>invoke<MigrateReport>('portable_migrate'),
+ /** Binary `.dinproj` container: `data` is base64 of the ZIP archive. */
+ openDinproj:(recent?:number)=>invoke<OpenedBinary|null>('project_open_dinproj',{recent:recent??null}),
+ saveDinproj:(data:string,suggested:string,saveAs:boolean)=>invoke<string|null>('project_save_dinproj',{data,suggested,saveAs})
 }:null;
