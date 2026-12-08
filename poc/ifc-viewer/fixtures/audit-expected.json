@@ -1,0 +1,37 @@
+{
+  "units": "metre",
+  "buildingOffsetMm": [
+    13500,
+    9250
+  ],
+  "buildingRotationDeg": 20,
+  "walls": {
+    "W1": {
+      "lengthMm": 5000,
+      "thicknessMm": 200,
+      "worldAngleDeg": 20,
+      "center": {
+        "x": 15849.231551964771,
+        "y": 10105.050358314173
+      }
+    },
+    "W2": {
+      "lengthMm": 4000,
+      "thicknessMm": 120,
+      "worldAngleDeg": 50,
+      "center": {
+        "x": 14353.32481159481,
+        "y": 12753.118149009062
+      }
+    },
+    "W3": {
+      "lengthMm": 4000,
+      "thicknessMm": 200,
+      "worldAngleDeg": 110,
+      "center": {
+        "x": 17514.422817278206,
+        "y": 12839.48595820016
+      }
+    }
+  }
+}
