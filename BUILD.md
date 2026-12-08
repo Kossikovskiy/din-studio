@@ -86,9 +86,11 @@ JSON project file is the transfer format.
   kept in the card. No ShapeSheet/macros execution.
 - `visio_plan.py` — re-export plan for the embedded `src/visio-equipment.json`.
 - `routing-fixture.mjs` — deterministic dense-pack routing test (21 devices / 25
-  connections); `perf-gen.mjs` — deterministic load fixtures; `perf-cull.mjs`,
-  `perf-measure.mjs` — measurement helpers. Generated fixtures under
-  `tools/perf-fixtures/` are gitignored (deterministic, reproducible).
+  connections), present in this tree.
+- Large-board load tools (`perf-gen.mjs`, `perf-measure.mjs`, `perf-cull.mjs`) and
+  their generated fixtures (`tools/perf-fixtures/`) **are not in `main`**; they
+  belong to the `perf/large-boards` research branch. A local untracked
+  `tools/perf-fixtures/` directory must not be committed.
 - `terminal-cad/` — local terminal CAD projection pipeline (offline; source CAD
   not in Git).
 
@@ -119,5 +121,8 @@ not promises about future trees — re-run and record the actual output.
 
 - No installer, no updater, no signing step in the main code.
 - No telemetry build step. The embedded build contains the application code and
-  direct runtime dependencies (see `THIRD_PARTY_NOTICES.md`); the optional
-  library and CAD pack are never embedded unless their variables are set.
+  only the runtime packages actually imported (`react`, `react-dom`,
+  `lucide-react`); `pixi.js` is declared in `package.json` but not imported, so
+  it is not in the artifact (verified: the built HTML contains no `pixi` string).
+  The optional figure library and terminal CAD pack are never embedded unless
+  their variables are set. See `THIRD_PARTY_NOTICES.md`.

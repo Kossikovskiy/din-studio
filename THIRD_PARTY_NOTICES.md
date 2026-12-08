@@ -1,83 +1,129 @@
 # Third-party notices
 
-This file is an **inventory of the project's direct dependencies**, with the
-version and license field observed in `node_modules/<pkg>/package.json` on the
-current tree. It is not a finished notices archive: at release time the full
-license texts of direct **and transitive** dependencies must be collected from
-`node_modules/*/LICENSE` and bundled with the release. Until that is done, treat
-this file as a buildable, honest index — not as legal text, and not as proof
-that every distributed file's license has been checked.
+Inventory of third-party components observed on the current tree
+(`origin/main`, commit `fa96d74`). Sections are deliberately separate: **code
+licenses** (JavaScript, Rust) are one thing, **graphics and catalog data** are
+another, and the latter are **not confirmed**. This file is an inventory and a
+release checklist, not legal text, and it does not claim that rights to any
+equipment artwork, CAD visual or catalog dataset are confirmed.
 
-The project's own code is intended to be released under Apache 2.0 (candidate;
-the owner decides). No `LICENSE` file is added by this documentation set.
+The project's own code is intended to be released under **Apache 2.0 as a
+candidate**. The owner makes the final decision; no `LICENSE` file, header or
+CLA/DCO is added by this documentation.
 
-## Direct dependencies (embedded in `dist/index.html` by the single-file build)
+## 1. JavaScript runtime code actually bundled
 
-Observed on the current tree (`npm ci` from `package-lock.json`):
+Verified by import tracing in `src/` (`grep` for imports) and by the built
+artifact: `dist/index.html` contains only these runtime libraries.
 
-| Package | Version | License field (as observed in node_modules) | Role |
+| Package | Version | License field (from `node_modules/<pkg>/package.json`) | Role |
 | --- | --- | --- | --- |
 | `react` | 19.3.1 | MIT | UI framework |
 | `react-dom` | 19.3.1 | MIT | DOM renderer |
-| `pixi.js` | 8.23.0 | MIT | wire-drawing acceleration (SVG fallback without it) |
-| `lucide-react` | 1.87.0 | ISC | icons |
+| `lucide-react` | 1.87.0 | ISC | icons (the icon set is ISC) |
 
-`react`, `react-dom`, `pixi.js` and the lucide icon set are bundled into
-`dist/index.html` by `vite build` + `vite-plugin-singlefile`.
+Imports observed: `react` (all components), `react-dom/client`, `lucide-react`
+(`main.tsx`). No other runtime package is imported.
 
-## Direct dev dependencies (not shipped to the browser runtime)
+## 2. Declared but not used, not bundled
 
-| Package | Version | License field (as observed in node_modules) | Role |
+| Package | Version | License field | Status |
 | --- | --- | --- | --- |
-| `vite` | 8.4.1 | MIT | build/dev server |
-| `vite-plugin-singlefile` | 2.3.4 | MIT | single-file output (build-time) |
+| `pixi.js` | 8.23.0 | MIT | declared in `package.json`; **no import in `src/`**; the string `pixi` does not occur in the built `dist/index.html` (0 matches) |
+
+Consequence: the library is not part of the distributed HTML artifact and is not
+part of the runtime security surface. Earlier documentation claimed PixiJS wire
+acceleration; the code does not do that (see `ARCHITECTURE.md`). Removing the
+dependency is a code change and out of scope for this documentation task.
+
+## 3. Development toolchain (not shipped in the browser artifact)
+
+| Package | Version | License field | Role |
+| --- | --- | --- | --- |
+| `vite` | 8.4.1 | MIT | dev server and bundler |
+| `vite-plugin-singlefile` | 2.3.4 | MIT | single-file output (build-time plugin) |
 | `typescript` | 7.0.2 | Apache-2.0 | type checking; type stripping in `npm test` |
-| `@types/react` | 19.3.3 | MIT | types |
-| `@types/react-dom` | 19.3.0 | MIT | types |
+| `@types/react` | 19.3.3 | MIT | type declarations |
+| `@types/react-dom` | 19.3.0 | MIT | type declarations |
 
-Dev dependencies appear in the repository's `node_modules` and build tooling;
-they are part of the source-build toolchain and must be covered by notices at
-release time even though they are not inside the browser artifact.
+Notices for the build toolchain are still required for a source release, even
+though these packages are not inside `dist/index.html`.
 
-## Not present in the repository (explicitly kept out)
+## 4. Rust / Tauri dependencies (desktop proof of concept only)
 
-- The full Visio figure library (`DIN_STUDIO_LIBRARY`) — a private local file,
-  selected by environment variable, not in Git, not in the default build.
-- Raw Visio property exports (`DIN_STUDIO_VISIO_RAW`) — same.
-- The local terminal CAD visual pack (`DIN_STUDIO_TERMINAL_VISUALS`) — same;
-  built-in schematic graphics are the default and are project-owned.
-- User projects, customer data, ЭТМ credentials, personal SVG collections — not
-  repository content and not distributed.
-- `poc/desktop/target`, `poc/desktop/dist` and generated schemas — gitignored,
+`poc/desktop/src-tauri/Cargo.toml` declares:
+
+| Crate | Manifest requirement | License field (from the local cargo registry sources) |
+| --- | --- | --- |
+| `tauri` | `2` (resolved 2.13.0) | `Apache-2.0 OR MIT` |
+| `tauri-build` | `2` (resolved 2.8.0) | `Apache-2.0 OR MIT` |
+| `rfd` | `0.17` (resolved 0.17.2) | `MIT` |
+| `tempfile` | `3` (resolved 3.27.0) | `MIT OR Apache-2.0` |
+| `serde` | `1` (resolved 1.0.229) | `MIT OR Apache-2.0` |
+| `serde_json` | `1` (resolved 1.0.156) | `MIT OR Apache-2.0` |
+
+`Cargo.lock` currently resolves **422 package entries**, including
+platform-specific crates for macOS, Linux/GTK and Android that are not part of a
+Windows build. Transitive licenses were **not** individually collected here.
+
+Status: the desktop PoC is an **isolated experiment, not a release and not
+distributed**. If it is ever distributed (EXE artifact or installer), a complete
+Rust notices file must be generated from `Cargo.lock` for the exact target, and
+the dual `Apache-2.0 OR MIT` terms of `tauri`/`tauri-build` must be respected
+(attribution plus license text).
+
+## 5. Graphics, catalog data and figure libraries — rights NOT confirmed
+
+This section is separate from code on purpose.
+
+- **Project-made schematic SVG** (base figures, parametric busbars/combs, cross
+  modules, frames, terminals) — produced for this project. Individual figure
+  cards carry `source` and `license` fields; batch import (v2) requires both.
+- **Visio figure library** (1372 figures, embedded only when
+  `DIN_STUDIO_LIBRARY` points to a private local file) — **not in the
+  repository, not distributed**. Rights status of individual figures is not
+  documented and **is not claimed to be confirmed**; the archived note is that
+  the origin of this graphics must be verified before distribution.
+- **Terminal catalog data** (926 unique SKUs, DKC Nuputuk / EKF JXB, JXB-ST) —
+  compiled from official public catalog sections. SKU codes, widths and lengths
+  are catalog facts; the **schematic SVG artwork is project-made** and the wire
+  points are schematic, not measured geometry. Publication of the dataset itself
+  was not cleared by its sources — the owner keeps the existing library and
+  decides about distribution.
+- **Local terminal CAD visual pack** (STEP-derived orthographic projections,
+  46 accepted visuals / 26 annotated SKUs) — from manufacturer CAD files,
+  selected by `DIN_STUDIO_TERMINAL_VISUALS`. **Not in Git, not in the default
+  build, not distributed.** No license or permission document for redistribute
+  was produced in this project; that absence is recorded, not glossed over.
+- **Raw Visio property exports** (`DIN_STUDIO_VISIO_RAW`) — private local data,
   not distributed.
 
-## Own assets
+Rule kept by the project: no graphics without confirmed rights, no invented SKUs
+or dimensions, ShapeSheet formulas and macros are never executed. The libraries
+the owner already maintains stay in place; this documentation neither removes,
+replaces nor splits them into public/full builds.
 
-- `src/equipment-library.json`, `src/terminal-catalog.json` — project catalog
-  data (observed/verified against official sources per the catalog audit in
-  `docs/terminal-catalog-audit.md`; rights status of individual figure graphics
-  is recorded in the figure card's `source`/`license` fields, and unverified
-  graphics are neither added nor distributed).
-- Schematic SVGs produced by the project, the JSON project format (v4 readers
-  for v1–v3) and the figure-package format (`docs/figure-package.md`) are
-  project work, not third-party material.
+## 6. Release checklist (owner's decision; not done here)
 
-## What still has to happen before publication (owner's decision, not done here)
+1. Decide the own-code license (Apache 2.0 is the candidate) and add `LICENSE`
+   only at that decision.
+2. Generate complete third-party notices from the actual installed trees:
+   `package-lock.json` (npm, all transitive) and `Cargo.lock` (cargo, Windows
+   target only) with license texts.
+3. Re-verify the license fields above against the versions actually shipped
+   (lockfile bump changes both version and field).
+4. Decide, and record in writing, the rights status for: the Visio figure
+   library, terminal catalog dataset, and manufacturer CAD projections. Until
+   then ship the base catalog and project-made schematic graphics only.
+5. Confirm that private assets (`DIN_STUDIO_LIBRARY`, `DIN_STUDIO_VISIO_RAW`,
+   `DIN_STUDIO_TERMINAL_VISUALS`, user projects, ЭТМ credentials) are absent
+   from the published tree and from the release artifact.
+6. Record the build-time advisory (`MODULE_LEVEL_DIRECTIVE` about `"use client"`
+   in `lucide-react`) as a known non-fatal note — it is not a license issue.
 
-1. Confirm the own-code license (Apache 2.0 is the candidate) and add a
-   `LICENSE` file only at the owner's decision.
-2. Generate the complete third-party notices from the actual installed
-   dependency tree at release time (license texts from `node_modules/*/LICENSE`,
-   plus notices for `vite-plugin-singlefile` and any tool invoked in the
-   release build). Transitive dependencies are not enumerated in this file.
-3. Re-verify the observed license fields above against the versions actually
-   shipped in the release build (they are pinned in `package-lock.json`; a
-   lockfile bump changes both version and license field).
-4. Confirm the rights status of any figure graphics that would be embedded, or
-   ship the base catalog only.
+## 7. What is not claimed
 
-## Known build-time advisory (recorded, not a license issue)
-
-Vite 8 / Rollup emits a `MODULE_LEVEL_DIRECTIVE` advisory about the
-module-level `"use client"` directive in `lucide-react` (`Icon.mjs`,
-`context.mjs`). The build succeeds; the advisory is noted in `BUILD.md`.
+- No statement that any redistributable right to manufacturer artwork, CAD
+  projections or equipment datasets has been confirmed.
+- No statement that transitive dependency licenses were reviewed.
+- No statement that the Rust/Tauri stack has been cleared for distribution.

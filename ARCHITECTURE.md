@@ -16,7 +16,7 @@ This file is a map of (1) with pointers to (2), not a claim that (2) exists.
 | --- | --- |
 | `model.ts` (757 lines) | Domain model and JSON project format v4 (readers for v1–v3, migrations), stable contact/device IDs, catalog, equipment figures and variants, wire routing (orthogonal, obstacle/traffic costs, manual waypoints, bundles), wire geometry (ferrules, labels, phase colours), mounting-frame/rail/busbar/cross-module generation, figure-package import, SVG validation (safe subset), layer model, guides, undo-friendly operations. |
 | `main.tsx` (436 lines) | File-first start screen (new empty project, open file, example, recent local copy — shared with the desktop PoC), browser file open/download, keyboard shortcuts (Ctrl+O/S/Shift+S in the PoC), root render. |
-| `Board.tsx` (234 lines) | Editor canvas: SVG rendering with PixiJS acceleration for wires, SVG fallback, selection/groups, guides, snapping, print view. |
+| `Board.tsx` (234 lines) | Editor canvas: SVG rendering (no WebGL renderer), selection/groups, guides, snapping, print view. |
 | `BusEditor.tsx`, `CrossEditor.tsx`, `FrameEditor.tsx`, `FigureEditor.tsx`, `TerminalContactEditor.tsx`, `TerminalEditor.tsx`, `WireSettings.tsx` | Property editors for parametric busbars/combs, cross modules, mounting frames, own figures, terminal contact port annotation, terminals, wire tool settings. |
 | `nativeFiles.ts` | Browser-side file I/O (open/save/download). No native path access from JS. |
 | `equipment-library.json`, `terminal-catalog.json` | Base catalog: 44 imported models + 29 archived technical fragments (kept for old projects); terminal catalog snapshot (926 unique SKUs described in README/catalog audit). |
@@ -32,10 +32,13 @@ This file is a map of (1) with pointers to (2), not a claim that (2) exists.
 - Stable IDs: contacts, devices, wires, layers, figures keep identity across
   edits; deleting a connected contact/terminal is rejected; undo is one action
   for composed operations.
-- Rendering: SVG for figures/geometry, PixiJS for wire drawing (SVG fallback
-  when WebGL is unavailable). Memoization skips route/BOM/print recomputation on
-  view-only changes (evidence in `docs/desktop-foundation.md`: a measured
-  micro-check on a 196-device copy, recomputes 2370 → 79 `wireRoute` calls).
+- Rendering: entirely SVG/React. `pixi.js` is declared in `package.json` but is
+  imported nowhere in `src/`; the built `dist/index.html` contains no `pixi`
+  string, so the dependency is not part of the artifact. The PixiJS renderer
+  exists only as an isolated research branch (`poc/pixi-renderer`).
+  Memoization skips route/BOM/print recomputation on view-only changes
+  (evidence in `docs/desktop-foundation.md`: a measured micro-check on a
+  196-device copy, recomputes 2370 → 79 `wireRoute` calls).
 - Offline-first: no network calls in the editor; browser storage for the local
   copy; the portable JSON file is the transfer format. Optional local packs
   (`DIN_STUDIO_LIBRARY`, `DIN_STUDIO_VISIO_RAW`, `DIN_STUDIO_TERMINAL_VISUALS`)
@@ -91,6 +94,13 @@ the PoC stage. **None of the following is implemented:**
   shell, no network. 4 Rust tests. CSP bundled-assets-only. Not a release; ADR
   open.
 - `docs/research/3d-engines.md`, `docs/integrations/etm.md` — research records.
+- Research branches, none merged into `main` and none part of the editor:
+  portable Windows storage (`gigachat/dev`), large-board SVG/performance study
+  (`perf/large-boards`), `.dinproj` container (`deepseek/dinproj-format`),
+  PixiJS vs SVG renderer (`deepseek/pixi-renderer`), IFC/3D viewer
+  (`deepseek/ifc-viewer`), OSS CI (`gigachat/oss-infrastructure`). Their code and
+  documents live on the branches; `main` documents only their existence and
+  status — see `docs/research/branches.md`.
 
 ## What this file deliberately does not claim
 

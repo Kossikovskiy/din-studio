@@ -10,3 +10,6 @@ React/TypeScript и текущий SVG/PixiJS сохранить. Three.js/That 
 
 ## Настольная оболочка
 Предпочтительное направление — desktop-first Tauri 2 + Rust, общий React/TS-интерфейс и браузерная сборка. Решение после PoC и ADR; не переносить всё ядро на Rust. См. [Desktop Foundation](desktop-foundation.md).
+
+## Реализовано и исследовательские ветки
+Описание существующего кода — [ARCHITECTURE.md](../ARCHITECTURE.md) и [editor-guide.md](editor-guide.md). Ветки, которые не влиты в `main` (переносимый режим Windows, производительность больших щитов, `.dinproj`, PixiJS-рендер, IFC/3D, OSS CI), перечислены в [research/branches.md](research/branches.md); их содержимое не является частью основного редактора.

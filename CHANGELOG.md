@@ -5,6 +5,31 @@ is listed first. Planned features are not written as shipped. Experimental
 prototypes (`poc/desktop`, 3D research, ЭТМ read-only research) are not
 releases and are listed separately.
 
+## Unreleased — documentation review (OSS-DOCS-FIX-01)
+
+- No code, dependency, graphics or catalog-data changes.
+- Anonymized private pilot references in public documentation (the pilot object is
+  now "the reference pilot board"); private projects, estimates and customer data
+  remain outside the repository.
+- Restored the detailed technical history that the shortened README compressed:
+  `docs/editor-history.md` (v0.1–v0.4.17, per-version evidence and limitations) and
+  `docs/editor-guide.md` (usage, formats, verified limits).
+- Corrected a factual error inherited from the former README: the editor renders
+  entirely in SVG/React; `pixi.js` is declared but not imported and absent from
+  the built HTML. Statements fixed in README, ARCHITECTURE, AI-DEVELOPMENT and
+  THIRD_PARTY_NOTICES.
+- Reworked `THIRD_PARTY_NOTICES.md`: code licenses separate from graphics and
+  catalog data; Rust/Tauri PoC dependencies inventoried from `Cargo.toml`,
+  `Cargo.lock` and registry manifests; no claim that rights to equipment artwork
+  or CAD visuals are confirmed.
+- Documented research branches that are not merged into `main`: portable Windows,
+  large-board performance, `.dinproj`, PixiJS renderer, IFC/3D, OSS CI
+  (`docs/research/branches.md`, summaries in ROADMAP/README/ARCHITECTURE).
+- Rewrote `AI-DEVELOPMENT.md` to the confirmed multi-agent practice (owner, Codex,
+  GigaChat, DeepSeek Flash/Pro, worktrees, review fixes, HTTP 429 hand-off, tests,
+  cost records) with confirmed/assumed/not-claimed sections.
+- Added `docs/README.md` — document index with status and a consolidation plan.
+
 ## Unreleased — documentation set (OSS-DOCS-01)
 
 - No code, dependency, graphics or catalog-data changes.
@@ -66,7 +91,8 @@ releases and are listed separately.
   directions, protective cover. Built-in schematic graphics for canvas and
   print. Connected contacts keep stable IDs; deleting a connected contact is
   rejected; the cover can merge with the source block. One undo action.
-- Verified on a copy of Skandi: 4×7 and 4×15 blocks convert, 197 → 196 figures
+- Verified on a copy of the reference pilot board: 4×7 and 4×15 blocks convert,
+  197 → 196 figures
   (cover merged), 79/79 wires and both-end coordinates kept; JSON re-reads.
   Geometry is not a manufacturer-verified characteristic; electrical topology
   is not computed.

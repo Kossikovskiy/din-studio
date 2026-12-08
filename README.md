@@ -22,7 +22,9 @@ in `docs/`, not estimated afterwards.
 - Local switchboard layout editor: equipment from a catalog, DIN rails and
   mounting frames, wires with orthogonal routes, labels, phase colours, bundles,
   undo/redo, layers, a print view. Implemented in `src/` (React 19 + TypeScript,
-  SVG rendering with PixiJS wire acceleration, SVG fallback).
+  rendering entirely in SVG/React). `pixi.js` is declared in `package.json` but
+  is not imported by `src/` and does not occur in the built HTML; a PixiJS
+  renderer is a separate research branch, not part of the editor.
 - Project file format **JSON v4** with readers for v1–v3, stable equipment and
   contact IDs, and migrations. A project is a portable JSON file; the editor
   also keeps a local copy in browser storage (IndexedDB, localStorage fallback).
@@ -48,7 +50,12 @@ in `docs/`, not estimated afterwards.
   resources, no scripts). Visio stencil export tools open drawings read-only
   with macros disabled; the embedded library stays out of Git.
 - 59 automatic model tests (`node:test`, TypeScript type stripping in Node 24),
-  all passing; deterministic routing/load fixtures in `tools/`.
+  all passing; a deterministic dense-pack routing fixture (`tools/routing-fixture.mjs`)
+  lives in this tree. Load fixtures for large boards (`tools/perf-gen.mjs` and
+  friends) exist only in the `perf/large-boards` research branch.
+
+User-facing how-to, formats and limits: [docs/editor-guide.md](docs/editor-guide.md).
+Detailed per-version history: [docs/editor-history.md](docs/editor-history.md).
 
 See [BUILD.md](BUILD.md) for the verified build/test commands and sizes,
 [ARCHITECTURE.md](ARCHITECTURE.md) for the implemented structure, and
@@ -76,6 +83,12 @@ See [BUILD.md](BUILD.md) for the verified build/test commands and sizes,
   plugin, no shell or network permissions, bundled frontend assets only. ADR
   pending; the browser build remains supported. No JavaScript or Rust changes
   to the main editor.
+- Research branches, none merged into `main` and none part of the editor:
+  portable Windows storage (`gigachat/dev`), large-board SVG/performance
+  research (`perf/large-boards`), `.dinproj` container (`deepseek/dinproj-format`),
+  PixiJS vs SVG renderer (`deepseek/pixi-renderer`), IFC/3D viewer
+  (`deepseek/ifc-viewer`), OSS CI workflows (`gigachat/oss-infrastructure`).
+  Status and limits: [docs/research/branches.md](docs/research/branches.md).
 - `docs/research/3d-engines.md` — 3D/IFC engine candidates, **not run**.
   No 3D dependency is added to the main build before an ADR.
 - `docs/integrations/etm.md` — ЭТМ iPRO read-only research with a
@@ -132,6 +145,9 @@ the repository.
 | `CHANGELOG.md` | Version history |
 | `AI-DEVELOPMENT.md` | Multi-agent development process and economics |
 | `THIRD_PARTY_NOTICES.md` | Third-party dependency inventory |
+| `docs/README.md` | Index of `docs/` with status of every document, consolidation plan |
+| `docs/editor-guide.md` | How the implemented editor is used (start screen, catalog, canvas, formats, limits) |
+| `docs/editor-history.md` | Detailed history v0.1–v0.4.17 (archived former README, anonymized) |
 | `docs/` | Research, formats, audits, evidence (`architecture.md`, `project-core.md`, `catalog.md`, `figure-package.md`, `terminal-*.md`, `output-documentation.md`, `desktop-foundation.md`, `research/`, `integrations/`) |
 
 ## License
