@@ -1,0 +1,60 @@
+name: Desktop (Rust/Tauri PoC)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-check:
+    name: Rust/Tauri check and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The PoC embeds a built standalone HTML; build and stage it before cargo.
+      - run: npm run build
+      - name: Stage the embedded HTML
+        shell: powershell
+        run: ./poc/desktop/build.ps1 -Html 'dist/index.html' -PrepareOnly
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Cargo test
+        run: cargo test --locked --manifest-path poc/desktop/src-tauri/Cargo.toml
+
+  windows-exe:
+    name: Windows EXE build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build Windows EXE
+        shell: powershell
+        run: ./poc/desktop/build.ps1 -Html 'dist/index.html'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: din-studio-desktop-poc-windows
+          path: poc/desktop/src-tauri/target/release/din-studio-desktop-poc.exe
+          if-no-files-found: error
