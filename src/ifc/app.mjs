@@ -852,7 +852,7 @@ export class App {
       wall: { ...p.wall, alongMm: detected.alongMm, offsetSignedMm: detected.offsetSignedMm, nearestCornerDistanceMm: detected.nearestCornerDistanceMm },
     };
     updatePoint(this.state, p.id, { position: updated.position, wall: updated.wall });
-    this._refreshElectrical();
+    this._refreshElectrical({ rebuild: true });
     this.selectPoint(p.id);
     this.setStatus(`Точка ${p.id}: до угла ${Math.round(updated.wall.nearestCornerDistanceMm)} мм`);
     return updated;
@@ -945,7 +945,7 @@ export class App {
       wall,
       orientation: spec.orientation || null,
     });
-    this._refreshElectrical();
+    this._refreshElectrical({ rebuild: true });
     return exportElectricalData(this.state).points.find((x) => x.id === point.id);
   }
 
@@ -981,7 +981,7 @@ export class App {
       heightFromFloorMm: heightMm,
       position: { x: p.position.x, y: p.position.y, z: floorZ + heightMm },
     });
-    this._refreshElectrical();
+    this._refreshElectrical({ rebuild: true });
   }
 
   deleteSelectedPoint() {
@@ -989,10 +989,10 @@ export class App {
     removePoint(this.state, this.selectedPointId);
     this.selectedPointId = null;
     this.viewer.highlightPoint(null);
-    this._refreshElectrical();
+    this._refreshElectrical({ rebuild: true });
   }
 
-  buildCables(opts) {
+  buildCables(opts, { announce = true } = {}) {
     const options = {
       cableHeightMm: this.cableSettings.cableHeightMm,
       slackPercent: this.cableSettings.slackPercent,
@@ -1013,27 +1013,35 @@ export class App {
     this._applyPointVisibility();
     this._renderCableSummary();
     this._renderSpec();
-    const skipped = this.state.routing?.skipped?.length || 0;
-    const extra = skipped ? `, пропущено (нет отметки этажа): ${skipped}` : '';
-    this.setStatus(`Построено кабельных участков: ${cables.length}${extra}`);
+    if (announce) {
+      const skipped = this.state.routing?.skipped?.length || 0;
+      const extra = skipped ? `, пропущено (нет отметки этажа): ${skipped}` : '';
+      this.setStatus(`Построено кабельных участков: ${cables.length}${extra}`);
+    }
     return cables;
   }
 
-  _refreshElectrical() {
+  _refreshElectrical({ rebuild = false } = {}) {
     this.viewer.setElectricalPoints(this.state.points);
-    this.viewer.setCables(this.state.cables);
+    let rebuilt = false;
+    // Авторасчёт запускаем только после изменения точек и без сообщения в
+    // статусе: иначе размещение/правка точки затирались строкой «Построено…».
+    // Загрузка/импорт сессии ничего не пересчитывают и не вызывают setCables дважды.
+    if (rebuild && this.state.cables.length) {
+      this.buildCables(
+        {
+          cableHeightMm: this.cableSettings.cableHeightMm,
+          slackPercent: this.cableSettings.slackPercent,
+        },
+        { announce: false },
+      );
+      rebuilt = true;
+    } else {
+      this.viewer.setCables(this.state.cables);
+    }
     this._applyPointVisibility();
     this._renderPoints();
-    // Авторасчёт пересобирает только автоматические участки: ручные кабели
-    // сохраняются внутри buildCablesModel, поэтому его можно запускать и при
-    // наличии ручных связей (раньше авторасчёт в этом случае отключался).
-    if (this.state.cables.length) {
-      this.buildCables({
-        cableHeightMm: this.cableSettings.cableHeightMm,
-        slackPercent: this.cableSettings.slackPercent,
-      });
-    }
-    this._renderSpec();
+    if (!rebuilt) this._renderSpec();
   }
 
   _renderPoints() {

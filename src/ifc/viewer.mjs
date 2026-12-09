@@ -324,7 +324,11 @@ export class Viewer {
         metalness: 0.02,
         transparent,
         opacity: alpha,
-        depthWrite: !isSpace,
+        // Прозрачные батчи не пишут глубину: иначе порядок батчей (сортировка
+        // по центроиду) решает, какая категория перекроет другую, и часть
+        // прозрачной геометрии исчезает. Без записи глубины слои смешиваются,
+        // а порядок задаёт приблизительный front-to-back транспарентного прохода.
+        depthWrite: !transparent,
         side: THREE.DoubleSide,
       });
       const batch = new THREE.BatchedMesh(meshes.length + 8, maxV, maxI, mat);

@@ -11,6 +11,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "jszip": "^3.10.1",
+    "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vite-plugin-singlefile": "^2.3.4"
@@ -21,6 +22,8 @@
     "build": "tsc && vite build && node tools/embed-visio.mjs && node tools/embed-terminal-visuals.mjs",
     "dev": "vite",
     "preview": "vite preview --host 127.0.0.1",
+    "smoke": "node tools/smoke-browser.mjs",
+    "check:transparency": "node tools/check-transparency.mjs",
     "test": "node --test tests/"
   },
   "private": true,

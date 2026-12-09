@@ -62,10 +62,15 @@ test('setModel сохраняет прозрачность отдельных э
   const space = byAlpha.get(0.16);
   assert.ok(opaque && semi && space, 'ожидались три группы прозрачности');
   assert.equal(opaque.transparent, false);
+  assert.equal(opaque.depthWrite, true);
   assert.equal(semi.transparent, true);
   assert.equal(space.transparent, true);
-  assert.equal(semi.depthWrite, true);
+  // Прозрачные батчи не должны писать глубину: иначе порядок батчей
+  // (по центроиду) решает, какая прозрачная категория видна, и часть
+  // геометрии исчезает. Регрессия REV-0001 №16.
+  assert.equal(semi.depthWrite, false);
   assert.equal(space.depthWrite, false);
+  assert.ok(v._batches.filter((b) => b.material.transparent).every((b) => b.material.depthWrite === false));
   assert.equal(v._productCategory.get(1), 'wall');
   assert.equal(v._productCategory.get(2), 'window');
   assert.equal(v._productCategory.get(3), 'space');

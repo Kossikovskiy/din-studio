@@ -3,13 +3,29 @@
 // IFC-модуля (web-ifc WASM + Three.js WebGL), размещение электроточки и построение трасс.
 // Запуск: node tools/smoke-browser.mjs [url]  (по умолчанию http://127.0.0.1:4173)
 
+import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
-const url = process.argv[2] || 'http://127.0.0.1:4173';
-const executablePath = process.env.CHROME_PATH
-  || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const argUrl = process.argv.slice(2).find((a) => a.startsWith('--url='))?.slice(6) || process.argv[2];
+const url = argUrl || 'http://127.0.0.1:4173';
+const candidates = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  `${process.env.LOCALAPPDATA || ''}/Google/Chrome/Application/chrome.exe`,
+].filter(Boolean);
+const executablePath = candidates.find((p) => existsSync(p));
+if (!executablePath) {
+  console.error('FAIL Chrome не найден. Укажите CHROME_PATH=/путь/к/chrome(.exe).');
+  process.exit(1);
+}
 
-const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-gl=angle', '--enable-webgl'] });
+const browser = await chromium.launch({
+  executablePath,
+  headless: true,
+  // WebGL в headless без GPU доступен через SwiftShader.
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl'],
+});
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 
 const consoleErrors = [];
