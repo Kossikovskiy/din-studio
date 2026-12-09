@@ -13,7 +13,9 @@ import {
 } from './electrical.mjs';
 import {
   wallPlan, pointOnWallPlan, ifcToGraphics, graphicsToIfc,
+  orthogonalRoute, interStoreyRoute,
 } from './geometry-math.mjs';
+import { CATEGORIES, SURFACE_CATEGORIES, categoryMeta } from './ifc-types.mjs';
 import { packElectricalAsDinprojEntries } from './dinproj-compat.mjs';
 import {
   LIMITS, ImportError, describeImportError, assertByteLimit, isHeightMm, isCoordMm,
@@ -37,10 +39,24 @@ function el(tag, className, text) {
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
 const $ = (id) => document.getElementById(id);
-const CATEGORY_LABELS = {
-  wall: 'Стены', slab: 'Перекрытия', window: 'Окна', door: 'Двери', space: 'Помещения',
-  roof: 'Крыша', column: 'Колонны', beam: 'Балки', stair: 'Лестницы',
-};
+const CATEGORY_LABELS = Object.fromEntries(
+  CATEGORIES.map((c) => [c.key, c.label]),
+);
+
+function isTyping(target) {
+  if (!target) return false;
+  const tag = String(target.tagName || '').toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+}
+
+function nextCableId(state) {
+  let max = 0;
+  for (const c of state.cables || []) {
+    const m = /(\d+)$/.exec(c.id || '');
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `CBL-${String(max + 1).padStart(4, '0')}`;
+}
 
 export class App {
   constructor() {
@@ -56,14 +72,24 @@ export class App {
     // Исходные байты/имя последней успешно загруженной IFC-модели (для сохранения в DINPROJ).
     this.ifcBytes = null;
     this.ifcName = null;
+    this.planMode = false;
+    this.cableSettings = { cableHeightMm: 2300, slackPercent: 10 };
+    this._measure = [];
+    this._cableFrom = null;
+    this._hoverRaf = 0;
+    this._hoverEvent = null;
     this._wireUi();
+    this._wireLayout();
     this._wireCanvas();
+    this._startStatusLoop();
     this._exposeApi();
   }
 
   // ---- UI -------------------------------------------------------------------
   _wireUi() {
-    $('btn-open').addEventListener('click', () => $('file-input').click());
+    const openPicker = () => $('file-input').click();
+    $('btn-open')?.addEventListener('click', openPicker);
+    $('btn-open-empty')?.addEventListener('click', openPicker);
     $('file-input').addEventListener('change', async (e) => {
       const input = e.target;
       const f = input.files?.[0];
@@ -103,12 +129,28 @@ export class App {
     $('btn-build').addEventListener('click', () => this.buildCables());
     $('btn-del').addEventListener('click', () => this.deleteSelectedPoint());
     $('btn-dinproj').addEventListener('click', () => this.showDinproj());
-    $('btn-persp').addEventListener('click', () => { this.viewer.setProjection('persp'); this._syncViewButtons(); });
-    $('btn-ortho').addEventListener('click', () => { this.viewer.setProjection('ortho'); this._syncViewButtons(); });
-    $('btn-top').addEventListener('click', () => this.viewer.setTopView());
-    $('btn-iso').addEventListener('click', () => this.viewer.setIsoView());
-    $('btn-fit').addEventListener('click', () => this.viewer.fitView());
-    $('btn-rooms').addEventListener('click', () => this.toggleRooms());
+    $('btn-persp')?.addEventListener('click', () => { this.exitPlan(); this.viewer.setProjection('persp'); this._syncViewButtons(); });
+    $('btn-ortho')?.addEventListener('click', () => { this.exitPlan(); this.viewer.setProjection('ortho'); this._syncViewButtons(); });
+    $('btn-top')?.addEventListener('click', () => this.viewer.setTopView());
+    $('btn-iso')?.addEventListener('click', () => { this.exitPlan(); this.viewer.setIsoView(); this._syncViewButtons(); });
+    $('btn-fit')?.addEventListener('click', () => this.viewer.fitView());
+    $('btn-plan')?.addEventListener('click', () => this.togglePlan());
+    $('btn-home')?.addEventListener('click', () => this.goHome());
+    $('btn-help')?.addEventListener('click', () => this.toggleHelp());
+    $('btn-help-close')?.addEventListener('click', () => this.toggleHelp(false));
+    $('btn-rooms')?.addEventListener('click', () => this.toggleRooms());
+    $('btn-tech')?.addEventListener('click', () => this.toggleTech());
+    $('btn-tech-status')?.addEventListener('click', () => this.toggleTech());
+    $('btn-tech-close')?.addEventListener('click', () => this.toggleTech(false));
+    $('btn-cable-build')?.addEventListener('click', () => this.buildCables());
+    $('cable-height-input')?.addEventListener('change', () => {
+      const v = Number($('cable-height-input').value);
+      if (Number.isFinite(v) && v >= 0 && v <= 100000) this.cableSettings.cableHeightMm = v;
+    });
+    $('cable-slack-input')?.addEventListener('change', () => {
+      const v = Number($('cable-slack-input').value);
+      if (Number.isFinite(v) && v >= 0 && v <= 100) this.cableSettings.slackPercent = v;
+    });
     $('height-input').addEventListener('change', () => {
       const v = Number($('height-input').value);
       if (!isHeightMm(v)) {
@@ -119,8 +161,24 @@ export class App {
         this.updateSelectedHeight(v);
       }
     });
+    $('corner-distance-input')?.addEventListener('change', () => {
+      const v = Number($('corner-distance-input').value);
+      if (!Number.isFinite(v) || v < 0 || v > 100000) {
+        this.setStatus('Расстояние до угла должно быть в диапазоне 0…100000 мм', true);
+        return;
+      }
+      if (this.selectedPointId) this.updateSelectedCornerDistance(v);
+    });
     this._onKeyDown = (e) => {
-      if (e.key === 'Delete' && this.selectedPointId) this.deleteSelectedPoint();
+      if (isTyping(e.target)) return;
+      if (e.key === 'Delete' && this.selectedPointId) { this.deleteSelectedPoint(); return; }
+      if (e.key === 'Escape') { this.escape(); return; }
+      if (e.key === 'f' || e.key === 'F') { this.focusSelected(); return; }
+      if (e.key === 'Home') { this.goHome(); return; }
+      if (e.key === 'p' || e.key === 'P') { this.togglePlan(); return; }
+      if (e.key === 'h' || e.key === 'H' || e.key === '?') { this.toggleHelp(); return; }
+      const shortcut = { v: 'select', '1': 'socket', '2': 'switch', '3': 'light', '4': 'junction', '5': 'panel', c: 'cable', m: 'measure' }[e.key.toLowerCase()];
+      if (shortcut) this.setTool(shortcut);
     };
     window.addEventListener('keydown', this._onKeyDown);
     this._buildTools();
@@ -128,26 +186,173 @@ export class App {
 
   _buildTools() {
     const tools = [
-      ['select', 'Указатель'], ['socket', 'Розетка'], ['switch', 'Выключатель'],
-      ['light', 'Светильник'], ['junction', 'Коробка'], ['panel', 'Щит'],
+      ['select', 'Выбор', 'V'], ['socket', 'Розетка', '1'], ['switch', 'Выключатель', '2'],
+      ['light', 'Светильник', '3'], ['junction', 'Коробка', '4'], ['panel', 'Щит', '5'],
+      ['cable', 'Кабель', 'C'], ['measure', 'Измерение', 'M'],
     ];
     const wrap = $('tools');
+    if (!wrap) return;
     clear(wrap);
-    for (const [key, label] of tools) {
+    for (const [key, label, hint] of tools) {
       const b = el('button', 'tool' + (key === this.tool ? ' active' : ''), label);
       b.dataset.tool = key;
       b.type = 'button';
+      b.title = `${label} (${hint})`;
       b.addEventListener('click', () => this.setTool(key));
       wrap.appendChild(b);
     }
   }
 
   setTool(tool) {
-    if (!POINT_TYPES[tool] && tool !== 'select') return;
+    if (!POINT_TYPES[tool] && tool !== 'select' && tool !== 'cable' && tool !== 'measure') return;
     this.tool = tool;
+    this._cableFrom = null;
+    this._measure = [];
+    this.viewer.clearMeasurement();
+    this.viewer.setCableDraft(null, null);
+    this.viewer.setPlacementGhost(null);
     document.querySelectorAll('#tools .tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
-    $('canvas').style.cursor = tool === 'select' ? 'default' : 'crosshair';
-    if (POINT_TYPES[tool]) $('height-input').value = POINT_TYPES[tool].defaultHeightMm;
+    this.viewer.setToolMode(tool !== 'select');
+    if (POINT_TYPES[tool]) {
+      $('height-input').value = POINT_TYPES[tool].defaultHeightMm;
+      this.setStatus(`Инструмент «${POINT_TYPES[tool].label}»: кликните по стене или панели.`);
+    } else if (tool === 'cable') {
+      const h = $('cable-height-input');
+      const s = $('cable-slack-input');
+      if (h) h.value = this.cableSettings.cableHeightMm;
+      if (s) s.value = this.cableSettings.slackPercent;
+      this.setStatus('Кабель: кликните по первой точке, затем по второй. «Авторасчёт» строит все кабели.');
+    } else if (tool === 'measure') {
+      this.setStatus('Измерение: кликните две точки на поверхности, Esc — сброс.');
+    } else {
+      this.setStatus('Выбор: ЛКМ — орбита/выбор, СКМ — орбита, ПКМ — панорама, ПКМ+WASD — движение.');
+    }
+    this._syncToolPanel();
+  }
+
+  _syncToolPanel() {
+    const panel = $('tool-panel');
+    if (!panel) return;
+    panel.classList.toggle('hidden', this.tool === 'select');
+    const isPoint = !!POINT_TYPES[this.tool];
+    $('height-row')?.classList.toggle('hidden', !isPoint);
+    $('cable-actions')?.classList.toggle('hidden', this.tool !== 'cable');
+    $('measure-help')?.classList.toggle('hidden', this.tool !== 'measure');
+    $('corner-row')?.classList.toggle('hidden', !isPoint || !this.selectedPointId);
+  }
+
+  togglePlan(force) {
+    const next = force != null ? !!force : !this.planMode;
+    if (next) {
+      this._planPrevStorey = this.activeStoreyId;
+      let storey = this.model?.storeys.find((s) => s.id === this.activeStoreyId);
+      if (!storey && this.model?.storeys.length) storey = this.model.storeys[0];
+      if (storey) this.setActiveStorey(storey.id);
+      this.viewer.setPlanView(true, storey?.elevationMm || 0);
+      this.planMode = true;
+      this.setStatus(`Ортоплан: ${storey?.name || 'весь этаж'} · секущая плоскость +1350 мм`);
+    } else {
+      this.viewer.setPlanView(false);
+      this.planMode = false;
+      if (this._planPrevStorey === 'all') this.setActiveStorey('all');
+      this._planPrevStorey = null;
+      this.setStatus('Изометрия: орбита ЛКМ, панорама ПКМ.');
+    }
+    $('btn-plan')?.classList.toggle('active', this.planMode);
+    this._syncViewButtons();
+    return this.planMode;
+  }
+
+  exitPlan() {
+    if (!this.planMode) return;
+    this.planMode = false;
+    this.viewer.setPlanView(false);
+    if (this._planPrevStorey === 'all') this.setActiveStorey('all');
+    this._planPrevStorey = null;
+    $('btn-plan')?.classList.remove('active');
+    this._syncViewButtons();
+  }
+
+  goHome() {
+    this.exitPlan();
+    this.viewer.resetView();
+    this.selectedElementId = null;
+    this.viewer.selectElement(null);
+    this._syncViewButtons();
+    this.setStatus('Вид сброшен.');
+  }
+
+  focusSelected() {
+    if (this.selectedPointId) {
+      const p = getPoint(this.state, this.selectedPointId);
+      if (p) { this.viewer.focusIfcPoint(p.position); return; }
+    }
+    if (this.selectedElementId && this.viewer.focusElement(this.selectedElementId)) return;
+    this.viewer.fitView();
+  }
+
+  escape() {
+    if (this.planMode) { this.exitPlan(); return; }
+    if (this.tool !== 'select') { this.setTool('select'); return; }
+    this.clearSelection();
+    this._measure = [];
+    this.viewer.clearMeasurement();
+    this.viewer.setCableDraft(null, null);
+  }
+
+  toggleHelp(force) {
+    const panel = $('help-panel');
+    if (!panel) return;
+    const next = force != null ? !!force : panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !next);
+  }
+
+  toggleTech(force) {
+    const panel = $('tech-panel');
+    if (!panel) return;
+    const next = force != null ? !!force : panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !next);
+    if (next) this._renderTech();
+  }
+
+  _wireLayout() {
+    const app = $('ifc-app');
+    if (!app) return;
+    this._layoutUser = { left: false, right: false };
+    const applyAutoLayout = () => {
+      if (!this._layoutUser.right) app.classList.toggle('right-collapsed', window.innerWidth < 1180);
+      if (!this._layoutUser.left) app.classList.toggle('left-collapsed', window.innerWidth < 900);
+    };
+    $('btn-collapse-left')?.addEventListener('click', () => {
+      app.classList.toggle('left-collapsed');
+      this._layoutUser.left = true;
+      setTimeout(() => this.viewer.resize(), 180);
+    });
+    $('btn-collapse-right')?.addEventListener('click', () => {
+      app.classList.toggle('right-collapsed');
+      this._layoutUser.right = true;
+      setTimeout(() => this.viewer.resize(), 180);
+    });
+    // На ноутбуках не отнимаем место у 3D; при возврате окна — разворачиваем,
+    // если пользователь не сворачивал панель вручную.
+    applyAutoLayout();
+    let timer = 0;
+    this._onWindowResize = () => {
+      clearTimeout(timer);
+      timer = setTimeout(applyAutoLayout, 120);
+    };
+    window.addEventListener('resize', this._onWindowResize);
+  }
+
+  _startStatusLoop() {
+    this._statusTimer = setInterval(() => {
+      const fps = this.viewer.getFps();
+      const fpsEl = $('status-fps');
+      if (fpsEl) fpsEl.textContent = `FPS ${fps}`;
+      const tri = this.model ? this.model.stats.triangleCount : 0;
+      const triEl = $('status-triangles');
+      if (triEl) triEl.textContent = tri ? `${tri.toLocaleString('ru-RU')} тр.` : '—';
+    }, 500);
   }
 
   toggleRooms(force) {
@@ -159,20 +364,27 @@ export class App {
   }
 
   _syncViewButtons() {
-    $('btn-persp').classList.toggle('active', this.viewer.projection === 'persp');
-    $('btn-ortho').classList.toggle('active', this.viewer.projection === 'ortho');
+    $('btn-persp')?.classList.toggle('active', this.viewer.projection === 'persp' && !this.planMode);
+    $('btn-ortho')?.classList.toggle('active', this.viewer.projection === 'ortho' && !this.planMode);
+    $('btn-plan')?.classList.toggle('active', this.planMode);
   }
 
   _wireCanvas() {
     const dom = this.viewer.renderer.domElement;
     let down = null;
-    dom.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, moved: false }; });
+    dom.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, moved: false, button: e.button }; });
     dom.addEventListener('pointermove', (e) => {
       if (down) { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) down.moved = true; }
       this._updateHover(e.clientX, e.clientY);
     });
+    dom.addEventListener('pointerleave', () => {
+      this.viewer.setHoverWorld(null);
+      this.viewer.setPlacementGhost(null);
+      this.viewer.setCableDraft(null, null);
+      const hud = $('hud'); if (hud) hud.textContent = '—';
+    });
     dom.addEventListener('pointerup', (e) => {
-      const wasClick = down && !down.moved;
+      const wasClick = down && !down.moved && down.button === 0;
       down = null;
       if (!wasClick) return;
       this._handleClick(e.clientX, e.clientY);
@@ -180,14 +392,60 @@ export class App {
   }
 
   _updateHover(clientX, clientY) {
+    this._hoverEvent = { clientX, clientY };
+    if (this._hoverRaf) return;
+    this._hoverRaf = requestAnimationFrame(() => {
+      this._hoverRaf = 0;
+      const e = this._hoverEvent;
+      if (e) this._doHover(e.clientX, e.clientY);
+    });
+  }
+
+  _doHover(clientX, clientY) {
     const hit = this.viewer.pick(clientX, clientY);
     const hud = $('hud');
-    if (!hit) { hud.textContent = '—'; this.viewer.setHoverWorld(null); return; }
-    if (hit.kind === 'point') { hud.textContent = 'Точка ' + hit.pointId; return; }
+    const coords = $('status-coords');
+    if (!hit) {
+      if (hud) hud.textContent = '—';
+      if (coords) coords.textContent = 'X — Y — Z —';
+      this.viewer.setHoverWorld(null);
+      this.viewer.setPlacementGhost(null);
+      this.viewer.setCableDraft(null, null);
+      return;
+    }
+    if (hit.kind === 'point') {
+      if (hud) hud.textContent = 'Точка ' + hit.pointId;
+      this.viewer.setHoverWorld(null);
+      this.viewer.setPlacementGhost(null);
+      if (this.tool === 'cable' && this._cableFrom) {
+        const p = getPoint(this.state, this._cableFrom);
+        if (p) this.viewer.setCableDraft(p.position, hit.ifcPoint);
+      } else {
+        this.viewer.setCableDraft(null, null);
+      }
+      return;
+    }
     const floorZ = this._floorZForElement(hit.productId);
     const h = Math.round((hit.ifcPoint.z - floorZ));
-    hud.textContent = `X ${Math.round(hit.ifcPoint.x)}, Y ${Math.round(hit.ifcPoint.y)}, Z ${Math.round(hit.ifcPoint.z)} мм · H ${h} мм · ${hit.category}`;
-    this.viewer.setHoverWorld(hit.graphic);
+    if (hud) hud.textContent = `X ${Math.round(hit.ifcPoint.x)}, Y ${Math.round(hit.ifcPoint.y)}, Z ${Math.round(hit.ifcPoint.z)} мм · H ${h} мм · ${hit.category}`;
+    if (coords) coords.textContent = `X ${Math.round(hit.ifcPoint.x)} · Y ${Math.round(hit.ifcPoint.y)} · Z ${Math.round(hit.ifcPoint.z)} мм`;
+    const isPointTool = !!POINT_TYPES[this.tool];
+    const valid = isPointTool ? SURFACE_CATEGORIES.has(hit.category) : true;
+    this.viewer.setHoverWorld(hit.graphic, valid, hit.productId, hit.normal);
+    if (isPointTool) {
+      this.viewer.setPlacementGhost(valid ? this.tool : null, hit.graphic, hit.normal, valid);
+      if (!valid) this.setStatus('Эта поверхность не подходит для установки. Выберите стену, перекрытие, панель или обшивку.', true);
+    } else {
+      this.viewer.setPlacementGhost(null);
+    }
+    if (this.tool === 'cable') {
+      if (this._cableFrom) {
+        const p = getPoint(this.state, this._cableFrom);
+        this.viewer.setCableDraft(p?.position || null, hit.ifcPoint);
+      } else {
+        this.viewer.setCableDraft(null, null);
+      }
+    }
   }
 
   _handleClick(clientX, clientY) {
@@ -197,10 +455,109 @@ export class App {
       if (!hit) { this.clearSelection(); return; }
       if (hit.kind === 'point') this.selectPoint(hit.pointId);
       else this.selectElement(hit.productId);
-    } else {
-      const res = this.placeAtScreen(this.tool, clientX, clientY, Number($('height-input').value));
-      if (!res) this.setStatus('Кликните по стене (или перекрытию) для размещения', true);
+      return;
     }
+    if (this.tool === 'cable') {
+      const hit = this.viewer.pick(clientX, clientY);
+      if (!hit || hit.kind !== 'point') {
+        this.setStatus('Кабель: кликните по маркеру точки (розетка, выключатель и т.п.).', true);
+        return;
+      }
+      if (!this._cableFrom) {
+        this._cableFrom = hit.pointId;
+        this.viewer.highlightPoint(hit.pointId);
+        this.setStatus(`Кабель: начало ${hit.pointId}. Кликните вторую точку.`);
+      } else if (this._cableFrom === hit.pointId) {
+        this.setStatus('Кабель: выберите другую точку.', true);
+      } else {
+        const cable = this.connectPoints(this._cableFrom, hit.pointId);
+        this._cableFrom = null;
+        this.viewer.highlightPoint(null);
+        this.viewer.setCableDraft(null, null);
+        if (cable) this.setStatus(`Кабель ${cable.id}: ${(cable.lengthMm / 1000).toFixed(2)} м.`);
+      }
+      return;
+    }
+    if (this.tool === 'measure') {
+      const hit = this.viewer.pick(clientX, clientY);
+      if (!hit || hit.kind === 'point') {
+        this.setStatus('Измерение: кликните по поверхности модели.', true);
+        return;
+      }
+      this._measure.push(hit.ifcPoint);
+      if (this._measure.length === 1) {
+        this.setStatus('Измерение: первая точка задана. Кликните вторую.');
+      } else {
+        const [a, b] = this._measure;
+        const dist = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+        const horiz = Math.hypot(b.x - a.x, b.y - a.y);
+        this.viewer.showMeasurement(a, b, `${Math.round(dist)} мм`);
+        this.setStatus(`Измерение: ${Math.round(dist)} мм (по горизонтали ${Math.round(horiz)} мм). Esc — сброс.`);
+        this._measure = [];
+      }
+      return;
+    }
+    const res = this.placeAtScreen(this.tool, clientX, clientY, Number($('height-input').value));
+    if (!res) this.setStatus('Кликните по стене, перекрытию, панели или обшивке для размещения', true);
+  }
+
+  // Ручная прокладка кабеля между двумя существующими точками. Использует те
+  // же ортогональные маршруты и настройки высоты, что и авторасчёт.
+  connectPoints(fromId, toId) {
+    const a = getPoint(this.state, fromId);
+    const b = getPoint(this.state, toId);
+    if (!a || !b) return null;
+    const fromStorey = this._storeyElevation(a.storeyId);
+    const toStorey = this._storeyElevation(b.storeyId);
+    const cableHeight = this.cableSettings.cableHeightMm;
+    const sameStorey = a.storeyId === b.storeyId;
+    let route;
+    if (sameStorey) {
+      route = orthogonalRoute(a.position, b.position, fromStorey + cableHeight);
+    } else {
+      route = interStoreyRoute(a.position, b.position, {
+        fromFloorMm: fromStorey, toFloorMm: toStorey, cableHeightMm: cableHeight,
+      });
+    }
+    const lengthMm = Math.round(route.lengthMm);
+    const slackPercent = Number(this.cableSettings.slackPercent) || 0;
+    const existing = this.state.cables.find((c) =>
+      (c.fromId === fromId && c.toId === toId) ||
+      (c.fromId === toId && c.toId === fromId));
+    let cable;
+    if (existing) {
+      existing.fromId = fromId; existing.toId = toId;
+      existing.waypoints = route.waypoints;
+      existing.lengthMm = lengthMm;
+      existing.slackPercent = slackPercent;
+      existing.withSlackMm = Math.round(lengthMm * (1 + slackPercent / 100));
+      existing.interStorey = !sameStorey;
+      existing.throughSlab = !sameStorey;
+      existing.riserMm = route.riserMm || 0;
+      existing.manual = true;
+      cable = existing;
+    } else {
+      cable = {
+        id: nextCableId(this.state),
+        fromId,
+        toId,
+        type: 'power',
+        interStorey: !sameStorey,
+        throughSlab: !sameStorey,
+        riserMm: route.riserMm || 0,
+        lengthMm,
+        slackPercent,
+        withSlackMm: Math.round(lengthMm * (1 + slackPercent / 100)),
+        waypoints: route.waypoints,
+        // Ручная связь не должна затираться авторасчётом при восстановлении сессии.
+        manual: true,
+      };
+      this.state.cables.push(cable);
+    }
+    this.viewer.setCables(this.state.cables);
+    this._renderPoints();
+    this._renderSpec();
+    return cable;
   }
 
   // ---- Загрузка модели ------------------------------------------------------
@@ -233,10 +590,19 @@ export class App {
 
     this.ifcBytes = bytes; this.ifcName = fileName;
     this.state = createElectricalState({ modelName: fileName, schema: model.schema });
+    this.activeStoreyId = 'all';
+    this.viewer.setActiveStorey('all');
     this.selectedElementId = null; this.selectedPointId = null;
     this.viewer.selectElement(null); this.viewer.highlightPoint(null);
     this.viewer.setElectricalPoints([]); this.viewer.setCables([]);
-    $('selection-card').classList.add('hidden');
+    $('selection-card')?.classList.add('hidden');
+    this.exitPlan();
+    this.setTool('select');
+    const title = $('model-title');
+    if (title) title.textContent = model.modelName || fileName;
+    const statusModel = $('status-model');
+    if (statusModel) statusModel.textContent = `${model.schema} · ${model.stats.elementCount} эл.`;
+    $('empty')?.classList.add('hidden');
 
     this._renderStoreys();
     this._renderCategories();
@@ -246,8 +612,9 @@ export class App {
     this._syncViewButtons();
 
     // активный этаж — самый нижний
-    if (model.storeys.length) this.setActiveStorey(model.storeys[0].id);
-    else this.setActiveStorey('all');
+    // По умолчанию показываем весь дом. Раньше выбирался первый этаж, из-за
+    // чего крыша и верхние стены выглядели «пропавшими».
+    this.setActiveStorey('all');
 
     document.body.dataset.ready = '1';
     document.body.dataset.lastError = '';
@@ -280,17 +647,56 @@ export class App {
   _renderInfo() {
     const m = this.model;
     const wrap = $('model-info');
+    if (!wrap) return;
     clear(wrap);
     const unitName = m.units.lengthPrefix ? m.units.lengthPrefix + 'METRE' : 'METRE';
     const parts = [
-      ['b', m.schema], ['', ' · единицы длины: '], ['b', unitName],
-      ['', ` (×${m.units.scaleToMm} → мм) · элементов: `], ['b', String(m.stats.elementCount)],
+      ['b', m.schema], ['', ' · '], ['b', unitName],
+      ['', ` (×${m.units.scaleToMm}) · элементов: `], ['b', String(m.stats.elementCount)],
       ['', ' · треугольников: '], ['b', String(m.stats.triangleCount)],
       ['', ' · этажей: '], ['b', String(m.storeys.length)],
     ];
     for (const [tag, text] of parts) {
       wrap.appendChild(tag ? el(tag, null, text) : document.createTextNode(text));
     }
+    const statusTri = $('status-triangles');
+    if (statusTri) statusTri.textContent = `${m.stats.triangleCount.toLocaleString('ru-RU')} тр.`;
+  }
+
+  _renderTech() {
+    const wrap = $('tech-content');
+    if (!wrap) return;
+    clear(wrap);
+    const m = this.model;
+    if (!m) { wrap.appendChild(el('div', 'muted', 'Модель не загружена.')); return; }
+    const rows = [
+      ['Файл', m.modelName || this.ifcName || '—'],
+      ['Схема', m.schema],
+      ['Единицы', `${m.units.lengthPrefix || ''}METRE × ${m.units.scaleToMm} → мм`],
+      ['Элементов', String(m.stats.elementCount)],
+      ['С геометрией', String(m.stats.withGeometry ?? m.stats.geometryProductCount ?? '—')],
+      ['Сеток', String(m.stats.meshCount ?? '—')],
+      ['Треугольников', String(m.stats.triangleCount)],
+      ['Этажей', String(m.storeys.length)],
+      ['Парсинг IFC', `${this.timings?.parseMs ?? '—'} мс`],
+      ['Построение сцены', `${this.timings?.buildMeshesMs ?? '—'} мс`],
+      ['Память JS', performance.memory ? `${Math.round(performance.memory.usedJSHeapSize / 1048576)} / ${Math.round(performance.memory.jsHeapSizeLimit / 1048576)} МБ` : 'недоступно'],
+      ['Renderer', `${this.viewer.renderer.info.render.calls} draw calls · ${Math.round(this.viewer.getFps())} FPS`],
+      ['Камера', `${this.viewer.getCameraState().projection}${this.planMode ? ' / план' : ''}`],
+    ];
+    const table = el('table', 'tech-table');
+    for (const [k, v] of rows) {
+      const tr = el('tr');
+      tr.appendChild(el('th', null, k));
+      tr.appendChild(el('td', null, v));
+      table.appendChild(tr);
+    }
+    wrap.appendChild(table);
+    const cats = el('div', 'tech-cats');
+    for (const [k, n] of Object.entries(m.stats.categoryCounts)) {
+      cats.appendChild(el('span', 'tech-chip', `${CATEGORY_LABELS[k] || k}: ${n}`));
+    }
+    wrap.appendChild(cats);
   }
 
   _renderStoreys() {
@@ -314,11 +720,19 @@ export class App {
     clear(wrap);
     const counts = this.model.stats.categoryCounts;
     for (const [key, n] of Object.entries(counts)) {
-      const div = el('div', 'cat-row');
+      const div = el('label', 'cat-row');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = this.viewer.categoryVisible[key] !== false;
+      cb.dataset.category = key;
+      cb.addEventListener('change', () => {
+        this.viewer.setCategoryVisible(key, cb.checked);
+      });
+      div.appendChild(cb);
       const dot = el('span', 'dot ' + (CATEGORY_LABELS[key] ? key : ''));
+      if (categoryMeta(key)) dot.style.background = '#' + categoryMeta(key).color.toString(16).padStart(6, '0');
       div.appendChild(dot);
-      div.appendChild(document.createTextNode(' '));
-      div.appendChild(document.createTextNode((CATEGORY_LABELS[key] || 'Прочее') + ': '));
+      div.appendChild(document.createTextNode((CATEGORY_LABELS[key] || 'Прочее') + ' '));
       div.appendChild(el('b', null, String(n)));
       wrap.appendChild(div);
     }
@@ -329,6 +743,12 @@ export class App {
     this.viewer.setActiveStorey(storeyId);
     this._renderStoreys();
     this._applyPointVisibility();
+    if (this.planMode) {
+      const s = this.model?.storeys.find((x) => x.id === storeyId);
+      this.viewer.setPlanView(true, s?.elevationMm || 0);
+    }
+    const statusStorey = $('status-storey');
+    if (statusStorey) statusStorey.textContent = this.model?.storeys.find((x) => x.id === storeyId)?.name || 'Все этажи';
   }
 
   _applyPointVisibility() {
@@ -384,15 +804,80 @@ export class App {
     this.viewer.selectElement(null);
     this.viewer.highlightPoint(pointId);
     const p = getPoint(this.state, pointId);
-    if (p) $('height-input').value = p.heightFromFloorMm;
+    if (p) {
+      $('height-input').value = Math.round(p.heightFromFloorMm);
+      const corner = p.wall?.nearestCornerDistanceMm;
+      const input = $('corner-distance-input');
+      if (input) {
+        input.disabled = !Number.isFinite(corner);
+        input.value = Number.isFinite(corner) ? Math.round(corner) : '';
+      }
+      const card = $('selection-card');
+      if (card) {
+        card.classList.remove('hidden');
+        clear(card);
+        card.appendChild(el('h4', null, `${POINT_TYPES[p.type]?.label || p.type} ${p.id}`));
+        const rows = [
+          ['Этаж', p.storeyId || '—'],
+          ['Высота от пола, мм', String(Math.round(p.heightFromFloorMm))],
+          ['До угла, мм', Number.isFinite(corner) ? `${Math.round(corner)}${p.wall?.accuracy === 'exact' ? '' : ' (≈)'}` : '—'],
+          ['Координаты, мм', `${Math.round(p.position.x)}; ${Math.round(p.position.y)}; ${Math.round(p.position.z)}`],
+          ['Привязка', p.wall ? `${p.wall.elementId}${p.wall.accuracy === 'exact' ? '' : ' (AABB)'}` : 'поверхность'],
+        ];
+        for (const [k, v] of rows) {
+          const row = el('div', 'kv', k + ': ');
+          row.appendChild(el('b', null, v));
+          card.appendChild(row);
+        }
+      }
+    }
+    this._syncToolPanel();
     this._renderPoints();
+  }
+
+  // Перемещение точки вдоль стены: сохраняем высоту и сторону от оси, меняем
+  // расстояние до ближайшего угла. Для неточной (AABB) рамки помечаем (≈).
+  updateSelectedCornerDistance(distanceMm) {
+    const p = getPoint(this.state, this.selectedPointId);
+    if (!p || !p.wall) return null;
+    const element = this.model.elements.find((e) => e.id === p.wall.elementId);
+    if (!element) return null;
+    const plan = wallPlan(element);
+    if (!plan) return null;
+    const d = Math.max(0, Math.min(Number(distanceMm) || 0, plan.lengthMm));
+    const dir = plan.dir || (plan.axis === 'x' ? { x: 1, y: 0 } : { x: 0, y: 1 });
+    const normal = plan.normal || { x: -dir.y, y: dir.x };
+    const offset = p.wall.offsetSignedMm || 0;
+    const along = p.wall.nearestCorner === 'B' ? Math.max(0, plan.lengthMm - d) : d;
+    const position = {
+      x: plan.cornerA.x + dir.x * along + normal.x * offset,
+      y: plan.cornerA.y + dir.y * along + normal.y * offset,
+      z: p.position.z,
+    };
+    const detected = pointOnWallPlan(position, plan);
+    const updated = {
+      ...p,
+      position,
+      wall: { ...p.wall, alongMm: detected.alongMm, offsetSignedMm: detected.offsetSignedMm, nearestCornerDistanceMm: detected.nearestCornerDistanceMm },
+    };
+    updatePoint(this.state, p.id, { position: updated.position, wall: updated.wall });
+    this._refreshElectrical();
+    this.selectPoint(p.id);
+    this.setStatus(`Точка ${p.id}: до угла ${Math.round(updated.wall.nearestCornerDistanceMm)} мм`);
+    return updated;
   }
 
   clearSelection() {
     this.selectedElementId = null; this.selectedPointId = null;
     this.viewer.selectElement(null); this.viewer.highlightPoint(null);
-    $('selection-card').classList.add('hidden');
+    $('selection-card')?.classList.add('hidden');
+    this._syncToolPanel();
     this._renderPoints();
+  }
+
+  _storeyElevation(storeyId) {
+    const s = this.model?.storeys.find((x) => x.id === storeyId);
+    return s ? s.elevationMm : 0;
   }
 
   // ---- Размещение электроточек ---------------------------------------------
@@ -416,8 +901,8 @@ export class App {
     if (!spec || !POINT_TYPES[spec.type]) throw new ImportError('BAD_POINT_TYPE', 'Неизвестный тип электроточки');
     const element = this.model.elements.find((e) => e.id === spec.elementId);
     if (!element) throw new ImportError('BAD_ELEMENT_REF', 'Элемент модели не найден: ' + String(spec.elementId));
-    if (element.category !== 'wall' && element.category !== 'slab') {
-      throw new ImportError('BAD_SURFACE', 'Электроточки размещаются только на стенах и перекрытиях');
+    if (!SURFACE_CATEGORIES.has(element.category)) {
+      throw new ImportError('BAD_SURFACE', 'Электроточки размещаются на стенах, перекрытиях, панелях и обшивке');
     }
     const storey = this.model.storeys.find((s) => s.id === element.storeyId);
     const floorZ = storey ? storey.elevationMm : 0;
@@ -481,12 +966,14 @@ export class App {
     const hit = this.viewer.pick(clientX, clientY);
     if (!hit || hit.kind !== 'element') return null;
     const element = this.model.elements.find((e) => e.id === hit.productId);
-    if (!element || (element.category !== 'wall' && element.category !== 'slab')) return null;
+    if (!element || !SURFACE_CATEGORIES.has(element.category)) return null;
     try {
-      return this.placePointSpec({
+      const point = this.placePointSpec({
         type, elementId: element.id, x: hit.ifcPoint.x, y: hit.ifcPoint.y, heightMm,
         orientation: this._normalToIfc(hit.normal),
       });
+      if (point) this.selectPoint(point.id);
+      return point;
     } catch (err) {
       this.setStatus(describeImportError(err), true);
       return null;
@@ -515,16 +1002,28 @@ export class App {
   }
 
   buildCables(opts) {
-    const options = { cableHeightMm: 2300, slackPercent: 10, ...(opts || {}), storeyElevations: this.storeyElevationMap() };
+    const options = {
+      cableHeightMm: this.cableSettings.cableHeightMm,
+      slackPercent: this.cableSettings.slackPercent,
+      ...(opts || {}),
+      storeyElevations: this.storeyElevationMap(),
+    };
     let cables;
+    // Ручные связи пользователя не должны исчезать при авторасчёте.
+    const manual = this.state.cables.filter((c) => c.manual);
+    const pairKey = (c) => (c.fromId < c.toId ? `${c.fromId}|${c.toId}` : `${c.toId}|${c.fromId}`);
+    const manualPairs = new Set(manual.map(pairKey));
     try {
       cables = buildCablesModel(this.state, options);
     } catch (err) {
       this.setStatus(describeImportError(err), true);
       return [];
     }
+    cables = [...manual, ...cables.filter((c) => !manualPairs.has(pairKey(c)))];
+    this.state.cables = cables;
     this.viewer.setCables(cables);
     this._applyPointVisibility();
+    this._renderCableSummary();
     this._renderSpec();
     const skipped = this.state.routing?.skipped?.length || 0;
     const extra = skipped ? `, пропущено (нет отметки этажа): ${skipped}` : '';
@@ -537,30 +1036,54 @@ export class App {
     this.viewer.setCables(this.state.cables);
     this._applyPointVisibility();
     this._renderPoints();
-    if (this.state.cables.length) this.buildCables({ cableHeightMm: 2300, slackPercent: 10 });
+    // Авторасчёт пересобирает кабели из точек и не знает о ручных связях,
+    // поэтому при наличии ручных участков не запускаем его автоматически:
+    // иначе переключение пространства (restore сессии) теряло кабели.
+    const hasManualCables = this.state.cables.some((c) => c.manual);
+    if (this.state.cables.length && !hasManualCables) {
+      this.buildCables({
+        cableHeightMm: this.cableSettings.cableHeightMm,
+        slackPercent: this.cableSettings.slackPercent,
+      });
+    }
     this._renderSpec();
   }
 
   _renderPoints() {
     const wrap = $('points-list');
+    if (!wrap) return;
     clear(wrap);
+    const count = $('points-count');
+    if (count) count.textContent = String(this.state.points.length);
     if (!this.state.points.length) {
-      wrap.appendChild(el('div', 'muted', 'Нет точек. Выберите инструмент и кликните по стене.'));
+      wrap.appendChild(el('div', 'hint', 'Нет точек. Выберите инструмент и кликните по стене или панели.'));
+      this._renderCableSummary();
       return;
     }
     for (const p of this.state.points) {
-      const div = el('div', 'pt-row' + (p.id === this.selectedPointId ? ' active' : ''));
+      const div = el('div', 'list-item' + (p.id === this.selectedPointId ? ' active' : ''));
       div.appendChild(el('span', 'badge ' + (POINT_TYPES[p.type] ? p.type : ''), p.type));
-      div.appendChild(document.createTextNode(' '));
-      div.appendChild(el('b', null, p.id));
+      div.appendChild(el('span', 'id', p.id));
       const wallDist = p.wall?.nearestCornerDistanceMm;
       const wallInfo = p.wall && Number.isFinite(wallDist)
-        ? ` · до угла ${Math.round(wallDist)} мм${p.wall.accuracy === 'exact' ? '' : ' (≈)'}`
-        : (p.wall ? ' · привязка без расстояния' : '');
-      div.appendChild(document.createTextNode(` · H ${Math.round(p.heightFromFloorMm)} мм${wallInfo}`));
+        ? ` · ${Math.round(wallDist)}${p.wall.accuracy === 'exact' ? '' : '≈'}`
+        : '';
+      div.appendChild(el('span', 'meta', `H ${Math.round(p.heightFromFloorMm)}${wallInfo}`));
+      div.title = `${POINT_TYPES[p.type]?.label || p.type} ${p.id}`;
       div.addEventListener('click', () => this.selectPoint(p.id));
       wrap.appendChild(div);
     }
+    this._renderCableSummary();
+  }
+
+  _renderCableSummary() {
+    const elSummary = $('cable-summary');
+    if (!elSummary) return;
+    const cables = this.state.cables || [];
+    const total = cables.reduce((sum, c) => sum + (c.lengthMm || 0), 0);
+    elSummary.textContent = cables.length
+      ? `${cables.length} кабелей · ${(total / 1000).toFixed(2)} м без запаса`
+      : 'Кабели не рассчитаны. Инструмент «Кабель» или «Авторасчёт».';
   }
 
   _renderSpec() {
@@ -687,6 +1210,8 @@ export class App {
   // Используется при выгрузке страницы и в тестах на утечки.
   dispose() {
     try { window.removeEventListener('keydown', this._onKeyDown); } catch { /* ignore */ }
+    try { if (this._onWindowResize) window.removeEventListener('resize', this._onWindowResize); } catch { /* ignore */ }
+    if (this._statusTimer) { clearInterval(this._statusTimer); this._statusTimer = null; }
     if (this.model) { disposeModel(this.model); this.model = null; }
     this.viewer.dispose();
     document.body.dataset.ready = '';
@@ -721,6 +1246,11 @@ export class App {
           storeyCount: m?.storeys.length, activeStorey: app.activeStoreyId,
           pointCount: app.state.points.length, cableCount: app.state.cables.length,
           projection: app.viewer.projection,
+          planMode: app.planMode,
+          viewMode: app.viewer.viewMode,
+          tool: app.tool,
+          fps: app.viewer.getFps(),
+          visibleCategories: app.viewer.getCategoryVisibility(),
           timings: app.timings,
           lastError: app.lastError,
         };
@@ -749,7 +1279,11 @@ export class App {
         return plan ? pointOnWallPlan(point, plan) : null;
       },
       setActiveStorey(id) { app.setActiveStorey(id); return app.activeStoreyId; },
-      getVisibleElementCount() { let n = 0; for (const meshes of app.viewer.elementMeshes.values()) if (meshes.some((m) => m.visible)) n++; return n; },
+      getVisibleElementCount() {
+        let n = 0;
+        for (const id of app.viewer._productIndex.keys()) if (app.viewer.isProductVisible(id)) n++;
+        return n;
+      },
       selectElement(id) { app.selectElement(id); return app.selectedElementId; },
       getSelectedElement() { return app.selectedElementId; },
       placePoint(spec) {
@@ -773,6 +1307,17 @@ export class App {
       setProjection(kind) { app.viewer.setProjection(kind); return app.viewer.projection; },
       toggleProjection() { return app.viewer.toggleProjection(); },
       setTopView() { app.viewer.setTopView(); return app.viewer.viewMode; },
+      setPlanMode(enabled, storeyId) {
+        if (storeyId) app.setActiveStorey(storeyId);
+        return app.togglePlan(enabled);
+      },
+      setTool(tool) { app.setTool(tool); return app.tool; },
+      setCategoryVisible(category, visible) { app.viewer.setCategoryVisible(category, visible); const cb = document.querySelector(`#categories input[data-category="${category}"]`); if (cb) cb.checked = !!visible; return category; },
+      getCameraState() { return app.viewer.getCameraState(); },
+      focus(idOrPoint) {
+        if (typeof idOrPoint === 'string') return app.viewer.focusElement(Number(idOrPoint) || idOrPoint);
+        return app.viewer.focusIfcPoint(idOrPoint);
+      },
       setRoomsVisible(v) { return app.toggleRooms(v); },
       getCamera() { const c = app.viewer.camera; return { type: c.isOrthographicCamera ? 'ortho' : 'persp', position: { x: c.position.x, y: c.position.y, z: c.position.z } }; },
       ifcToGraphics(p) { return ifcToGraphics(p); },

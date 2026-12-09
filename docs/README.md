@@ -49,6 +49,7 @@
 - `docs/perf-large-boards.md` — `perf/large-boards`;
 - `docs/research/pixi-renderer.md` — `deepseek/pixi-renderer`;
 - `docs/research/ifc-viewer.md` — `deepseek/ifc-viewer`;
+- [alpha-5-ifc-ux.md](alpha-5-ifc-ux.md) — `fix/alpha-5-ifc-ux` (отчёт, скриншоты в `screenshots/alpha-5-ifc-ux/`);
 - `docs/ci.md` — `gigachat/oss-infrastructure`;
 - `poc/dinproj-format/README.md` — `deepseek/dinproj-format`.
 

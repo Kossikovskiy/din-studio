@@ -330,6 +330,7 @@ export function exportElectricalData(state) {
       interStorey: !!c.interStorey, throughSlab: !!c.throughSlab, riserMm: c.riserMm || 0,
       lengthMm: c.lengthMm, slackPercent: c.slackPercent, withSlackMm: c.withSlackMm,
       waypoints: c.waypoints.map((w) => ({ x: w.x, y: w.y, z: w.z })),
+      manual: c.manual === true,
     })),
   };
 }
@@ -365,6 +366,7 @@ function validateCable(c, pointsById) {
     lengthMm, slackPercent: slack,
     withSlackMm: Math.round(lengthMm * (1 + slack / 100)),
     waypoints: c.waypoints.map((w) => ({ x: w.x, y: w.y, z: w.z })),
+    manual: c.manual === true,
   };
 }
 
