@@ -24,6 +24,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "smoke": "node tools/smoke-browser.mjs",
     "check:transparency": "node tools/check-transparency.mjs",
+    "check:cables": "node tools/check-cables-refresh.mjs",
     "test": "node --test tests/"
   },
   "private": true,

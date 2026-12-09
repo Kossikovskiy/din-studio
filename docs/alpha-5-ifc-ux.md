@@ -89,6 +89,7 @@
 - `npm run build` — успешно (tsc + Vite singlefile).
 - `npm run smoke` — браузерный smoke (Chrome + `vite preview`), 8/8.
 - `npm run check:transparency` — проверка композитинга прозрачных батчей на `house.ifc`, см. ниже.
+- `npm run check:cables` — проверка условного авторасчёта и статусов (REV-0001 №17).
 - `poc/desktop/build.ps1 -Html dist/index.html` — release-сборка Tauri PoC успешна.
 
 ### FIX-02 (REV-0001 №16, №17, №19)
