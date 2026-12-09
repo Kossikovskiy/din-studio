@@ -1,4 +1,6 @@
 // Числовые коды типов IFC4 (совпадают с web-ifc) и категоризация элементов.
+// Значения сверяются с константами web-ifc в tests/ifc-categories.test.mjs —
+// при обновлении web-ifc расхождение уронит тест, а не тихо сломает фильтры.
 // Чистый модуль без зависимостей — тестируется в Node.
 
 export const TYPE = {
@@ -22,11 +24,11 @@ export const TYPE = {
   IFCFURNISHINGELEMENT: 263784265,
   IFCOPENINGELEMENT: 3588315303,
   IFCBUILDINGELEMENTPROXY: 1095909175,
-  IFCSTAIRFLIGHT: 3991872251,
+  IFCSTAIRFLIGHT: 4252922144,
   IFCCURTAINWALL: 3495092785,
-  IFCSHADINGDEVICE: 2058353004,
-  IFCFOOTING: 1334038216,
-  IFCRAMP: 3026736074,
+  IFCSHADINGDEVICE: 1329646415,
+  IFCFOOTING: 900683007,
+  IFCRAMP: 3024970846,
   IFCELEMENTASSEMBLY: 4123344466,
 };
 
@@ -95,3 +97,10 @@ export function categoryFromTypeName(name) {
 export function categoryMeta(key) {
   return CATEGORIES.find((c) => c.key === key) || null;
 }
+
+// Человекочитаемый список категорий, пригодных для электроточек. Строится из
+// SURFACE_CATEGORIES, чтобы подсказки в UI не отставали от набора категорий.
+export function surfaceCategoryLabels() {
+  return [...SURFACE_CATEGORIES].map((key) => categoryMeta(key)?.label).filter(Boolean);
+}
+

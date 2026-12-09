@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as WEBIFC from 'web-ifc';
 import {
-  CATEGORIES, TYPE, SURFACE_CATEGORIES, categoryFromTypeName, categoryMeta,
+  CATEGORIES, TYPE, SURFACE_CATEGORIES, categoryFromTypeName, categoryMeta, surfaceCategoryLabels,
 } from '../src/ifc/ifc-types.mjs';
 
 test('IFC4 каркасные элементы распознаются как категории модели', () => {
@@ -49,13 +50,27 @@ test('у каждой категории есть ключ, подпись и ч
   assert.ok(keys.has('proxy'));
 });
 
-test('для всех типов каркаса определены коды web-ifc', () => {
+test('все коды TYPE совпадают с константами web-ifc (P0 REV-0001)', () => {
+  for (const [name, value] of Object.entries(TYPE)) {
+    assert.equal(typeof WEBIFC[name], 'number', `web-ifc не экспортирует константу ${name}`);
+    assert.equal(value, WEBIFC[name], `${name}: локальный код ${value} != web-ifc ${WEBIFC[name]}`);
+  }
+  // Явный список для случая, когда тип перестанут добавлять в TYPE.
   const required = [
     'IFCCOVERING', 'IFCMEMBER', 'IFCPLATE', 'IFCRAILING', 'IFCCURTAINWALL',
     'IFCFOOTING', 'IFCRAMP', 'IFCSHADINGDEVICE', 'IFCFURNISHINGELEMENT',
     'IFCELEMENTASSEMBLY', 'IFCBUILDINGELEMENTPROXY', 'IFCSTAIRFLIGHT',
   ];
-  for (const name of required) assert.ok(Number.isFinite(TYPE[name]), name);
+  for (const name of required) {
+    assert.ok(Number.isFinite(TYPE[name]), name);
+    assert.equal(TYPE[name], WEBIFC[name], name);
+  }
+});
+
+test('подписи поверхностей для электроточек покрывают все SURFACE_CATEGORIES', () => {
+  const labels = surfaceCategoryLabels();
+  assert.equal(labels.length, SURFACE_CATEGORIES.size);
+  assert.ok(labels.every((label) => typeof label === 'string' && label.length > 0));
 });
 
 test('поверхности для электроточек включают каркасные оболочки', () => {

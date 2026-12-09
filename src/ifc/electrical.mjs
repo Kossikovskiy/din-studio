@@ -68,6 +68,20 @@ export function nextId(state, type) {
   return `${prefix}-${String(n).padStart(4, '0')}`;
 }
 
+function cableNumber(id) {
+  const m = /^CBL-(\d+)$/.exec(String(id || ''));
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+// Единый генератор ID кабелей: следующий свободный номер после максимального
+// существующего. Используется и авто-расчётом, и ручным созданием в UI, чтобы
+// CBL-0001 не выдавался дважды.
+export function nextCableId(cables) {
+  let max = 0;
+  for (const c of cables || []) max = Math.max(max, cableNumber(c?.id));
+  return `CBL-${String(max + 1).padStart(4, '0')}`;
+}
+
 // Проверка точки, пришедшей извне (импорт) или из UI.
 function validatePointInput(data) {
   if (!data || typeof data !== 'object') throw new ImportError('BAD_POINT', 'Электроточка должна быть объектом');
@@ -199,9 +213,19 @@ export function buildCables(state, {
   const junctions = state.points.filter((p) => p.type === 'junction');
   const cables = [];
   const skipped = [];
-  let n = 0;
+  // Ручные кабели не пересчитываются: они сохраняются как есть, а авто-расчёт
+  // не создаёт дубликат для уже подключённой пары точек.
+  const manualCables = (Array.isArray(state.cables) ? state.cables : []).filter((c) => c?.manual === true);
+  const manualPairs = new Set();
+  for (const c of manualCables) {
+    manualPairs.add(`${c.fromId}\u0000${c.toId}`);
+    manualPairs.add(`${c.toId}\u0000${c.fromId}`);
+  }
+  // Нумерация продолжает максимальный ручной ID — без коллизий CBL-0001.
+  let n = manualCables.reduce((max, c) => Math.max(max, cableNumber(c.id)), 0);
 
   const addCable = (from, to, kind) => {
+    if (manualPairs.has(`${from.id}\u0000${to.id}`)) return;
     const floorA = floorOf(from);
     const floorB = floorOf(to);
     const sameStorey = from.storeyId === to.storeyId;
@@ -262,13 +286,13 @@ export function buildCables(state, {
     if (target) addCable(p, target, p.type === 'light' ? 'lighting' : 'power');
   }
 
-  if (cables.length > LIMITS.maxCables) {
+  if (manualCables.length + cables.length > LIMITS.maxCables) {
     throw new ImportError('TOO_MANY_CABLES', `Слишком много кабельных участков (лимит ${LIMITS.maxCables})`);
   }
 
-  state.cables = cables;
+  state.cables = [...manualCables, ...cables];
   state.routing = { skipped, cableHeightMm, slackPercent };
-  return cables;
+  return state.cables;
 }
 
 // Предварительная спецификация: количество точек по типам, кабели, итоги.

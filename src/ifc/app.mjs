@@ -9,13 +9,13 @@ import { loadIfcModel, disposeModel, getWasmMemoryInfo } from './ifc-loader.mjs'
 import {
   createElectricalState, addPoint, removePoint, updatePoint, getPoint,
   buildCables as buildCablesModel, computeSpecification, exportElectricalData, importElectricalData,
-  POINT_TYPES, pointTypeConfig,
+  nextCableId, POINT_TYPES, pointTypeConfig,
 } from './electrical.mjs';
 import {
   wallPlan, pointOnWallPlan, ifcToGraphics, graphicsToIfc,
   orthogonalRoute, interStoreyRoute,
 } from './geometry-math.mjs';
-import { CATEGORIES, SURFACE_CATEGORIES, categoryMeta } from './ifc-types.mjs';
+import { CATEGORIES, SURFACE_CATEGORIES, categoryMeta, surfaceCategoryLabels } from './ifc-types.mjs';
 import { packElectricalAsDinprojEntries } from './dinproj-compat.mjs';
 import {
   LIMITS, ImportError, describeImportError, assertByteLimit, isHeightMm, isCoordMm,
@@ -47,15 +47,6 @@ function isTyping(target) {
   if (!target) return false;
   const tag = String(target.tagName || '').toLowerCase();
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
-}
-
-function nextCableId(state) {
-  let max = 0;
-  for (const c of state.cables || []) {
-    const m = /(\d+)$/.exec(c.id || '');
-    if (m) max = Math.max(max, Number(m[1]));
-  }
-  return `CBL-${String(max + 1).padStart(4, '0')}`;
 }
 
 export class App {
@@ -434,7 +425,7 @@ export class App {
     this.viewer.setHoverWorld(hit.graphic, valid, hit.productId, hit.normal);
     if (isPointTool) {
       this.viewer.setPlacementGhost(valid ? this.tool : null, hit.graphic, hit.normal, valid);
-      if (!valid) this.setStatus('Эта поверхность не подходит для установки. Выберите стену, перекрытие, панель или обшивку.', true);
+      if (!valid) this.setStatus(`Эта поверхность не подходит для установки. Выберите элемент одной из категорий: ${surfaceCategoryLabels().join(', ')}.`, true);
     } else {
       this.viewer.setPlacementGhost(null);
     }
@@ -538,7 +529,7 @@ export class App {
       cable = existing;
     } else {
       cable = {
-        id: nextCableId(this.state),
+        id: nextCableId(this.state.cables),
         fromId,
         toId,
         type: 'power',
@@ -902,7 +893,7 @@ export class App {
     const element = this.model.elements.find((e) => e.id === spec.elementId);
     if (!element) throw new ImportError('BAD_ELEMENT_REF', 'Элемент модели не найден: ' + String(spec.elementId));
     if (!SURFACE_CATEGORIES.has(element.category)) {
-      throw new ImportError('BAD_SURFACE', 'Электроточки размещаются на стенах, перекрытиях, панелях и обшивке');
+      throw new ImportError('BAD_SURFACE', `Электроточки размещаются только на элементах категорий: ${surfaceCategoryLabels().join(', ')}.`);
     }
     const storey = this.model.storeys.find((s) => s.id === element.storeyId);
     const floorZ = storey ? storey.elevationMm : 0;
@@ -1009,17 +1000,14 @@ export class App {
       storeyElevations: this.storeyElevationMap(),
     };
     let cables;
-    // Ручные связи пользователя не должны исчезать при авторасчёте.
-    const manual = this.state.cables.filter((c) => c.manual);
-    const pairKey = (c) => (c.fromId < c.toId ? `${c.fromId}|${c.toId}` : `${c.toId}|${c.fromId}`);
-    const manualPairs = new Set(manual.map(pairKey));
     try {
+      // buildCablesModel сам сохраняет ручные кабели и продолжает нумерацию
+      // после максимального ручного ID.
       cables = buildCablesModel(this.state, options);
     } catch (err) {
       this.setStatus(describeImportError(err), true);
       return [];
     }
-    cables = [...manual, ...cables.filter((c) => !manualPairs.has(pairKey(c)))];
     this.state.cables = cables;
     this.viewer.setCables(cables);
     this._applyPointVisibility();
@@ -1036,11 +1024,10 @@ export class App {
     this.viewer.setCables(this.state.cables);
     this._applyPointVisibility();
     this._renderPoints();
-    // Авторасчёт пересобирает кабели из точек и не знает о ручных связях,
-    // поэтому при наличии ручных участков не запускаем его автоматически:
-    // иначе переключение пространства (restore сессии) теряло кабели.
-    const hasManualCables = this.state.cables.some((c) => c.manual);
-    if (this.state.cables.length && !hasManualCables) {
+    // Авторасчёт пересобирает только автоматические участки: ручные кабели
+    // сохраняются внутри buildCablesModel, поэтому его можно запускать и при
+    // наличии ручных связей (раньше авторасчёт в этом случае отключался).
+    if (this.state.cables.length) {
       this.buildCables({
         cableHeightMm: this.cableSettings.cableHeightMm,
         slackPercent: this.cableSettings.slackPercent,

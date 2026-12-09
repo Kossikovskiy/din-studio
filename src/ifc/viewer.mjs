@@ -14,6 +14,15 @@ function colorFor(category) {
   return meta ? meta.color : 0x9aa0a6;
 }
 
+// Итоговая прозрачность элемента: помещения почти невидимы (0.16), элементы
+// с IFC-прозрачностью показываются полупрозрачными, но не «стеклянными»
+// (нижняя граница 0.55 — как было до перехода на BatchedMesh).
+export function meshAlpha(category, opacity) {
+  if (category === 'space') return 0.16;
+  const value = Number.isFinite(opacity) ? opacity : 1;
+  return value < 1 ? Math.max(value, 0.55) : 1;
+}
+
 // Электроточки не входят в CATEGORIES (это не IFC-классы), поэтому цвета
 // задаются здесь явно — иначе все маркеры были бы одного цвета.
 function isTypingTarget(target) {
@@ -34,9 +43,9 @@ export class Viewer {
   constructor(container) {
     this.container = container;
     this.pointPickables = [];
-    this.elementMeshes = new Map(); // productId -> BatchedMesh[]
     this._productIndex = new Map(); // productId -> [{ batch, instId, category }]
     this._productCategory = new Map(); // productId -> category
+    this._elById = null; // id -> element, строится в setModel для фильтра по этажу
     this._batches = [];
     this.pointMarkers = new Map();  // pointId -> Object3D
     this.selectedProductId = null;
@@ -130,8 +139,13 @@ export class Viewer {
     this._onContextMenu = (e) => e.preventDefault();
     this.renderer.domElement.addEventListener('contextmenu', this._onContextMenu);
     this._onPointerDown = (e) => { if (e.button === 2) this._rightDown = true; };
-    this._onPointerUp = (e) => { if (e.button === 2) this._rightDown = false; };
-    this._onBlur = () => { this._rightDown = false; this._resetNav(); };
+    // При отпускании ПКМ сбрасываем и накопленное движение: keyup может не
+    // прийти (например, окно потеряло фокус), и камера не должна «уезжать».
+    this._onPointerUp = (e) => {
+      if (e.button !== 2) return;
+      this.releaseNavigation();
+    };
+    this._onBlur = () => this.releaseNavigation();
     this.renderer.domElement.addEventListener('pointerdown', this._onPointerDown);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('blur', this._onBlur);
@@ -152,6 +166,14 @@ export class Viewer {
   _initKeyboard() {
     this._onKeyDown = (e) => {
       if (isTypingTarget(e.target)) return;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        this._nav.boost = true;
+        return;
+      }
+      // WASD/QE работают как навигация только при зажатой ПКМ: без неё это
+      // обычные клавиши, а системные сочетания (Ctrl+W, Ctrl+S, Alt+...) не
+      // должны ни двигать камеру, ни подавляться.
+      if (!this._rightDown || e.ctrlKey || e.metaKey || e.altKey) return;
       switch (e.code) {
         case 'KeyW': this._nav.forward = 1; break;
         case 'KeyS': this._nav.forward = -1; break;
@@ -159,13 +181,9 @@ export class Viewer {
         case 'KeyA': this._nav.right = -1; break;
         case 'KeyE': this._nav.up = 1; break;
         case 'KeyQ': this._nav.up = -1; break;
-        case 'ShiftLeft':
-        case 'ShiftRight': this._nav.boost = true; break;
         default: return;
       }
-      // WASD/QE работают как навигация только при зажатой ПКМ, чтобы не
-      // конфликтовать с инструментами и вводом.
-      if (this._rightDown) e.preventDefault();
+      e.preventDefault();
     };
     this._onKeyUp = (e) => {
       switch (e.code) {
@@ -185,6 +203,13 @@ export class Viewer {
     this._nav.right = 0;
     this._nav.up = 0;
     this._nav.boost = false;
+  }
+
+  // Отпускание ПКМ/потеря фокуса: движение камеры прекращается сразу, даже
+  // если keyup не пришёл.
+  releaseNavigation() {
+    this._rightDown = false;
+    this._resetNav();
   }
 
   setToolMode(toolMode) {
@@ -241,7 +266,9 @@ export class Viewer {
 
   _applyNav(dt) {
     const n = this._nav;
-    if (!this._rightDown && !n.forward && !n.right && !n.up) return;
+    // Навигация начинается только с зажатой ПКМ; Ctrl+W/S и прочие сочетания
+    // не должны двигать камеру.
+    if (!this._rightDown) return;
     if (!n.forward && !n.right && !n.up) return;
     const dist = this.camera.position.distanceTo(this.controls.target);
     const speed = Math.max(0.8, Math.min(dist * 1.2, 18)) * (n.boost ? 4 : 1) * dt;
@@ -264,7 +291,6 @@ export class Viewer {
   setModel(model) {
     this.clearModel();
     this.model = model;
-    this.elementMeshes.clear();
     this._productIndex.clear();
     this._productCategory.clear();
     this._batches = [];
@@ -272,23 +298,32 @@ export class Viewer {
 
     const groups = new Map();
     for (const m of model.meshes) {
-      let list = groups.get(m.category);
-      if (!list) { list = []; groups.set(m.category, list); }
-      list.push(m);
+      // Прозрачность задаётся материалом батча, поэтому элементы одной
+      // категории группируются ещё и по итоговой альфе: так BatchedMesh
+      // сохраняет прозрачность отдельных элементов, а не только помещений.
+      const alpha = meshAlpha(m.category, m.opacity);
+      const key = `${m.category}\u0000${alpha.toFixed(3)}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { category: m.category, alpha, meshes: [] };
+        groups.set(key, group);
+      }
+      group.meshes.push(m);
     }
 
     const bounds = new THREE.Box3();
     const v = new THREE.Vector3();
-    for (const [category, meshes] of groups) {
+    for (const { category, alpha, meshes } of groups.values()) {
       let maxV = 0; let maxI = 0;
       for (const m of meshes) { maxV += m.positions.length / 3 + 4; maxI += m.indices.length + 8; }
       const isSpace = category === 'space';
+      const transparent = alpha < 1;
       const mat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         roughness: 0.85,
         metalness: 0.02,
-        transparent: isSpace,
-        opacity: isSpace ? 0.16 : 1,
+        transparent,
+        opacity: alpha,
         depthWrite: !isSpace,
         side: THREE.DoubleSide,
       });
@@ -314,8 +349,6 @@ export class Viewer {
         if (!this._productIndex.has(m.productId)) this._productIndex.set(m.productId, []);
         this._productIndex.get(m.productId).push({ batch, instId, category });
         this._productCategory.set(m.productId, category);
-        if (!this.elementMeshes.has(m.productId)) this.elementMeshes.set(m.productId, []);
-        this.elementMeshes.get(m.productId).push(batch);
         for (let k = 0; k < m.positions.length; k += 3) {
           v.set(m.positions[k], m.positions[k + 1], m.positions[k + 2]);
           bounds.expandByPoint(v);
@@ -325,6 +358,8 @@ export class Viewer {
       this._batches.push(batch);
       this._modelMaterials.push(mat);
     }
+
+    this._elById = new Map((model.elements ?? []).map((el) => [el.id, el]));
 
     this.modelBounds = bounds.isEmpty()
       ? new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(8, 3, 6))
@@ -342,8 +377,10 @@ export class Viewer {
   clearModel() {
     for (const child of [...this.modelGroup.children]) {
       this.modelGroup.remove(child);
-      // Освобождаем геометрию и материалы (в т.ч. карты/текстуры, если появятся).
-      child.geometry?.dispose();
+      // BatchedMesh держит собственные GPU-текстуры (матрицы, indirect,
+      // цвета) — без dispose() они утекают на каждом переоткрытии модели.
+      if (typeof child.dispose === 'function') child.dispose();
+      else child.geometry?.dispose();
       const mats = Array.isArray(child.material) ? child.material : (child.material ? [child.material] : []);
       for (const mat of mats) {
         for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap']) {
@@ -352,8 +389,11 @@ export class Viewer {
         mat.dispose?.();
       }
     }
-    this.elementMeshes.clear();
     this._productIndex?.clear();
+    this._productCategory?.clear();
+    this._modelMaterials = [];
+    this._hoverProductId = null;
+    this._elById = null;
     this._batches = [];
     this.selectedProductId = null;
     this.model = null;
@@ -410,7 +450,9 @@ export class Viewer {
 
   applyStoreyFilter() {
     const st = this.activeStoreyId;
-    const elById = new Map((this.model?.elements || []).map((e) => [e.id, e]));
+    // Индекс id→element строится один раз в setModel: фильтр по этажу
+    // вызывается на каждое переключение и не должен пересобирать Map.
+    const elById = this._elById || new Map((this.model?.elements || []).map((e) => [e.id, e]));
     for (const [pid, refs] of this._productIndex) {
       const el = elById.get(pid);
       const cat = el?.category || refs[0]?.category;
@@ -908,7 +950,9 @@ export class Viewer {
     if (!this._measureGroup) return;
     this.scene.remove(this._measureGroup);
     this._measureGroup.traverse((o) => {
-      o.geometry?.dispose?.();
+      // У THREE.Sprite геометрия общая на весь модуль three: её dispose()
+      // сломал бы все спрайты (включая подписи), созданные позже.
+      if (!o.isSprite) o.geometry?.dispose?.();
       o.material?.map?.dispose?.();
       o.material?.dispose?.();
     });
