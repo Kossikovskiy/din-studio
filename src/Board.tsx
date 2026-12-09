@@ -159,7 +159,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     scrollCapture.current!.setPointerCapture(event.pointerId);
   }
   function move(event: ReactPointerEvent<SVGSVGElement>, done: boolean) {
-    if(endDrag.current){const {wire,end}=endDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10};if(done){endDrag.current=null;setEndGhost(null);onMoveWireEnd(wire,end,point);}else setEndGhost({point,endpoint:findEndpointAt(devices,point,END_SNAP_RADIUS)});return;}
+    if(endDrag.current){const {wire,end}=endDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10};if(done){endDrag.current=null;setEndGhost(null);onMoveWireEnd(wire,end,point);}else setEndGhost({point,endpoint:findEndpointAt(connectDevices,point,END_SNAP_RADIUS)});return;}
     if(routeDrag.current){const {wire,index,segment}=routeDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10},next={...wire,sourceRoute:undefined,waypoints:segment?shiftWireSegment(segment.points,index,segment.points[index].x===segment.points[index+1].x?p.x-segment.start.x:p.y-segment.start.y,segment.startCount,segment.endCount):wire.waypoints!.map((v,i)=>i===index?point:v)};if(done){routeDrag.current=null;setRouteGhost(null);onRouteChange(next);}else setRouteGhost(next);return;}
     const point = local(event);
     if (mode === 'wire' && startPoint && cursorPreview.current){const p=world(point);cursorPreview.current.setAttribute('d',"M"+startPoint.x+' '+startPoint.y+' V'+p.y+' H'+p.x);}
@@ -186,6 +186,9 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
   useEffect(()=>{clearPreview();},[start,mode,startPoint?.x,startPoint?.y,scale,offset.x,offset.y]);
   const figures = useMemo(()=>devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! })),[project,devices]);
+  // Цели переноса жилы — только видимые контакты; тот же набор использует
+  // App при отпускании, чтобы подсветка и результат не расходились.
+  const connectDevices = useMemo(()=>devices.filter(device=>visibleDevice(project,device)),[project,devices]);
   function drawDevice({ device, model }: (typeof figures)[number]) {
     const selected = selectedIds.includes(device.id);
     return <g key={device.id}>
@@ -234,7 +237,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         ];})}
         {endGhost&&<g pointerEvents="none">
           <circle cx={endGhost.point.x} cy={endGhost.point.y} r={3.5/scale} fill={endGhost.endpoint?'#1fbf75':'#e2544c'} stroke="#fff" strokeWidth={1.5/scale}/>
-          {endGhost.endpoint&&(()=>{const target=contactPoint(devices,endGhost.endpoint!);return <g><circle cx={target.x} cy={target.y} r={7/scale} fill="none" stroke="#1fbf75" strokeWidth={2/scale}/><text x={target.x} y={target.y-10/scale} fontSize={8/scale} textAnchor="middle" fill="#1fbf75">{endpointName(devices,endGhost.endpoint!)}</text></g>;})()}
+          {endGhost.endpoint&&(()=>{const target=contactPoint(connectDevices,endGhost.endpoint!);return <g><circle cx={target.x} cy={target.y} r={7/scale} fill="none" stroke="#1fbf75" strokeWidth={2/scale}/><text x={target.x} y={target.y-10/scale} fontSize={8/scale} textAnchor="middle" fill="#1fbf75">{endpointName(connectDevices,endGhost.endpoint!)}</text></g>;})()}
         </g>}
         {mode==="wire" && startPoint && <path key={start!.device+":"+start!.side+":"+start!.pole} ref={cursorPreview} d="" fill="none" stroke="#6651df" strokeWidth="1.4" strokeDasharray="3 2" pointerEvents="none" />}
         {figures.filter(({ model }) => !model.graphic).map(drawDevice)}

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, ArrowRight, Box, Building2, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute } from './model';
+import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute, snapGroupDelta, occupancyDevices } from './model';
 import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan } from './model';
 import './styles.css';
 import { WireSettings } from './WireSettings';
@@ -186,8 +186,8 @@ function App({initial}:{initial:Project|null}) {
       setError('Фигура больше монтажного поля. Для крупных фигур создай пустой проект со свободным холстом.');
       return;
     }
-    const basePoint = requested ? positionDevice(snap&&enclosure.free?mechanicalSnap(guideSnap(requested,project.guides,{x:guideX,y:guideY}),model,project.devices.filter(d=>visibleDevice(project,d))):requested, model, snap, enclosure, project.devices.filter(d=>visibleDevice(project,d))) : findSlot(model, project.devices, enclosure);
-    const point=basePoint&&requested&&snap&&edge?edgeSnap(basePoint,model,project.devices,enclosure):basePoint;
+    const basePoint = requested ? positionDevice(snap&&enclosure.free?mechanicalSnap(guideSnap(requested,project.guides,{x:guideX,y:guideY}),model,project.devices):requested, model, snap, enclosure, project.devices) : findSlot(model, project.devices, enclosure);
+    const point=basePoint&&requested&&snap&&edge&&!enclosure.panelParts?edgeSnap(basePoint,model,project.devices,enclosure):basePoint;
     if (!point || !deviceFits(point, model, project.devices)) { setError(requested ? 'Здесь уже стоит модуль. Выбери свободное место.' : 'На монтажном поле нет свободного места для этого модуля.'); return; }
     const device = { ...point, id: uid(), model: modelId, layerId, label: model.graphic ? '' : nextLabel(project, model.prefix), notes: '' };
     const created=isFrameDevice(device)?{...device,frame:frameFromDevice(device)}:withNewTerminalPorts(device);
@@ -198,13 +198,18 @@ function App({initial}:{initial:Project|null}) {
     if(device.assembly&&ids.length===1){ids=terminalParts(project,device.assembly).map(d=>d.id);}
     if(device.frame&&ids.length===1){const f=device.frame;ids=[device.id,...project.devices.filter(d=>d.id!==device.id&&d.x>=device.x&&d.y>=device.y&&d.x+deviceModel(d)!.width<=device.x+f.width&&d.y+deviceModel(d)!.height<=device.y+f.height).map(d=>d.id)];}
 
-    if(ids.length>1){const dx=position.x-device.x,dy=position.y-device.y;const delta={x:Math.round(dx*10)/10,y:Math.round(dy*10)/10};const next=translateSelection(project,ids,delta);
+    if(ids.length>1){
+      let dx=position.x-device.x,dy=position.y-device.y;
+      // Группа прилипает по ведущему устройству: остальные получают тот же
+      // вектор, поэтому сетка модулей и ряд рейки не ломаются.
+      if(snap&&!free){const delta=snapGroupDelta(position,device,deviceModel(device)!,enclosure,occupancyDevices(project,ids));dx=delta.x;dy=delta.y;}
+      const delta={x:Math.round(dx*10)/10,y:Math.round(dy*10)/10};const next=translateSelection(project,ids,delta);
       if(!done){setGroupGhost(next??null);return;}setGroupGhost(null);if(!next){setError('Перемещение группы невозможно: пересечение, граница или блокировка.');return;}if(delta.x||delta.y){commit(next);setError('');}return;}
 
     if(layerFlag(project,device.layerId,'locked'))return;
     const model = deviceModel(device)!;
-    const basePoint = positionDevice(snap&&!free&&enclosure.free?mechanicalSnap(guideSnap(position,project.guides,{x:guideX,y:guideY}),model,project.devices.filter(d=>visibleDevice(project,d)),device.id):position, model, snap && !free, enclosure, project.devices.filter(d=>d.id!==device.id&&visibleDevice(project,d)));
-    const point=basePoint&&snap&&!free&&edge?edgeSnap(basePoint,model,project.devices,enclosure,device.id):basePoint;
+    const basePoint = positionDevice(snap&&!free&&enclosure.free?mechanicalSnap(guideSnap(position,project.guides,{x:guideX,y:guideY}),model,project.devices,device.id):position, model, snap && !free, enclosure, occupancyDevices(project,[device.id]));
+    const point=basePoint&&snap&&!free&&edge&&!enclosure.panelParts?edgeSnap(basePoint,model,project.devices,enclosure,device.id):basePoint;
     if (!point) return;
     const next = { ...device, ...point };
     const fits = deviceFits(next, model, project.devices, device.id);
@@ -215,12 +220,30 @@ function App({initial}:{initial:Project|null}) {
     setError('');
   }
   function updateDevice(device: Device) { commit({ ...project, devices: project.devices.map(current => current.id === device.id ? device : current) }); }
-  function updateWire(wire: Wire) { const previous=project.wires.find(w=>w.id===wire.id);if(previous?.sourceEndLabels&&wireStyle(previous).labelMode!==wireStyle(wire).labelMode)wire={...wire,sourceEndLabels:undefined};if(previous?.sourceRoute&&(previous.waypoints!==wire.waypoints||previous.bundle!==wire.bundle||previous.avoidObstacles!==wire.avoidObstacles||!equalEndpoint(previous.from,wire.from)||!equalEndpoint(previous.to,wire.to)))wire={...wire,sourceRoute:undefined};commit({ ...project, wires: project.wires.map(current => current.id === wire.id ? wire : current) }); }
+  function updateWire(wire: Wire) {
+    const previous = project.wires.find(w => w.id === wire.id);
+    if (previous) {
+      const startChanged = !equalEndpoint(previous.from, wire.from);
+      const endChanged = !equalEndpoint(previous.to, wire.to);
+      if (previous.sourceEndLabels && wireStyle(previous).labelMode !== wireStyle(wire).labelMode) wire = { ...wire, sourceEndLabels: undefined };
+      else if (previous.sourceEndLabels && (startChanged || endChanged)) {
+        // Сбрасываем только подпись перенесённого конца; второй контакт не менялся.
+        const sourceEndLabels = {
+          start: startChanged ? '' : wire.sourceEndLabels?.start ?? previous.sourceEndLabels.start,
+          end: endChanged ? '' : wire.sourceEndLabels?.end ?? previous.sourceEndLabels.end,
+        };
+        wire = { ...wire, sourceEndLabels: sourceEndLabels.start || sourceEndLabels.end ? sourceEndLabels : undefined };
+      }
+      if (previous.sourceRoute && (previous.waypoints !== wire.waypoints || previous.bundle !== wire.bundle || previous.avoidObstacles !== wire.avoidObstacles || startChanged || endChanged)) wire = { ...wire, sourceRoute: undefined };
+    }
+    commit({ ...project, wires: project.wires.map(current => current.id === wire.id ? wire : current) });
+  }
   function moveWireEnd(wire: Wire, end: 'start' | 'end', point: Point) {
     setError('');setNotice('');
     if(layerFlag(project,wire.layerId,'locked')){setError('Слой заблокирован.');return;}
     const target=findEndpointAt(project.devices.filter(d=>visibleDevice(project,d)),point,END_SNAP_RADIUS);
     if(!target){setError('Отпустите конец жилы на контакте аппарата.');return;}
+    if(equalEndpoint(end==='start'?wire.from:wire.to,target)){setSelection({kind:'wire',id:wire.id});return;}
     const result=retargetWire(wire,end,target,project.wires);
     if('error' in result){setError(result.error);return;}
     updateWire(result.wire);

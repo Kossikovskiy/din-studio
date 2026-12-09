@@ -10,7 +10,9 @@ import path from 'node:path';
 
 const url = process.env.APP_URL || 'http://127.0.0.1:4173/';
 const reportDir = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'panel-smoke-'));
+fs.mkdirSync(reportDir, { recursive: true });
 const executablePath = process.env.CHROME_PATH || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(candidate => fs.existsSync(candidate));
+if (!executablePath) throw new Error('Не найден Chrome/Edge. Укажите путь в CHROME_PATH.');
 const reportFile = path.join(reportDir, 'panel-interaction-report.json');
 const report = { url, steps: [], problems: [] };
 const save = () => fs.writeFileSync(reportFile, JSON.stringify(report, null, 1), 'utf8');
@@ -89,10 +91,11 @@ try {
     moved, expectedY,
     magnetized: Math.abs(moved.y - expectedY) < 1e-6,
     gridAligned: onGrid(moved.x, target.x),
-    insideRail: moved.x >= target.x - 1e-6 && moved.x + modelHeight <= target.x + target.width + 1e-6,
+    insideRail: moved.x >= target.x - 1e-6 && moved.x + moved.width <= target.x + target.width + 1e-6,
   });
   if (Math.abs(moved.y - expectedY) > 1e-6) report.problems.push('device did not magnetize to the rail: y=' + moved.y + ' expected ' + expectedY);
   if (!onGrid(moved.x, target.x)) report.problems.push('device x is not on the module grid: x=' + moved.x);
+  if (!(moved.x >= target.x - 1e-6 && moved.x + moved.width <= target.x + target.width + 1e-6)) report.problems.push('device is outside the rail: x=' + moved.x + ', width=' + moved.width);
 
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(250);

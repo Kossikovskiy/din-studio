@@ -50,18 +50,28 @@ test('panel: occupied slot resolves to the nearest free module on the same rail'
   assert.equal(point.y,railCenter(rail)-model.height/2);
 });
 
-test('panel: graphic DIN module magnetizes to the rail too',()=>{
+test('panel: real catalog graphics (frames, busbars, combs, pins) do not magnetize',()=>{
   const library=JSON.parse(fs.readFileSync(fileURLToPath(new URL('../src/equipment-library.json',import.meta.url)),'utf8'));
   const board=m.projectEnclosure(panel());
-  const rails=railsOf(board);
-  const sample=library.models.find(model=>model.graphic&&model.width<=rails[0].width&&model.height<=railCenter(rails[0])*2);
-  assert.ok(sample,'нужен графический модуль, влезающий на рейку');
-  const model=m.getModel(sample.id);
-  const point=m.positionDevice({x:rails[0].x+31,y:railCenter(rails[0])+40},model,true,board);
-  assert.ok(point);
-  const nearest=rails.reduce((best,rail)=>Math.abs(railCenter(rail)-(railCenter(rails[0])+40+model.height/2))<Math.abs(railCenter(best)-(railCenter(rails[0])+40+model.height/2))?rail:best);
-  assert.equal(point.y,railCenter(nearest)-model.height/2);
-  assert.ok(onGrid(point.x,nearest,board.pitch));
+  const rail=railsOf(board)[0];
+  const graphics=library.models.filter(model=>model.graphic);
+  assert.ok(graphics.length>=8,'в каталоге должны быть графические фигуры');
+  for(const sample of graphics){
+    const model=m.getModel(sample.id);
+    assert.equal(m.railMounted(model),false,sample.name+' не монтируется на рейку');
+    const point=m.positionDevice({x:rail.x+31,y:railCenter(rail)+40},model,true,board);
+    if(model.width<=board.width&&model.height<=board.height){
+      assert.ok(point);
+      assert.notEqual(point.y,railCenter(rail)-model.height/2,sample.name+' не должен вставать на рейку');
+    } else assert.equal(point,undefined,sample.name+' больше щита');
+  }
+});
+
+test('explicit din flag overrides the graphic heuristic',()=>{
+  const model={...m.getModel('mcb2'),graphic:true,din:true,name:'Гребёнка 4Р'};
+  assert.equal(m.railMounted(model),true);
+  const off={...m.getModel('mcb2'),din:false};
+  assert.equal(m.railMounted(off),false);
 });
 
 test('panel: oversized device is still placed instead of staying frozen',()=>{
@@ -78,7 +88,7 @@ test('panel: disabling snap keeps free placement inside the sheet',()=>{
   const board=m.projectEnclosure(panel());
   const model=m.getModel('mcb2');
   const point=m.positionDevice({x:63.3,y:203.7},model,false,board);
-  assert.deepEqual(point,m.clampFreePoint({x:63.3,y:203.7},model,board.width-model.width,board.height-model.height));
+  assert.deepEqual(point,m.clampFreePoint({x:63.3,y:203.7},model,board.width-model.width,board.height-model.height,board));
   assert.equal(point.x,63.3);
   assert.equal(point.y,203.7);
 });
@@ -138,10 +148,10 @@ test('retargeting a wire end keeps identity, markings and waypoints',()=>{
   assert.equal(result.wire.color,wire.color);
   assert.equal(result.wire.section,wire.section);
   assert.equal(result.wire.layerId,wire.layerId);
-  assert.deepEqual(result.wire.waypoints,wire.waypoints);
+  assert.deepEqual(result.wire.waypoints,wire.waypoints,'ручные точки маршрута сохраняются');
   assert.equal(result.wire.conductor,'1');
   assert.equal(result.wire.cableName,'W1');
-  assert.deepEqual(result.wire.sourceEndLabels,{start:'X1:1',end:'X2:2'});
+  assert.deepEqual(result.wire.sourceEndLabels,{start:'X1:1',end:''},'подпись второго конца остаётся');
   assert.deepEqual(result.wire.from,wire.from);
   assert.deepEqual(result.wire.to,target);
   assert.equal(result.wire.sourceRoute,undefined,'импортированная трасса должна сбрасываться');
@@ -155,6 +165,16 @@ test('retargeting the start end only touches from',()=>{
   assert.ok(!('error' in result));
   assert.deepEqual(result.wire.from,target);
   assert.deepEqual(result.wire.to,wire.to);
+});
+
+test('dropping a wire end on its own contact keeps route and labels',()=>{
+  const wire=wireFixture();
+  const result=m.retargetWire(wire,'start',wire.from,[wire]);
+  assert.ok(!('error' in result));
+  assert.equal(result.wire,wire,'провод не меняется');
+  assert.deepEqual(result.wire.sourceRoute,wire.sourceRoute);
+  assert.deepEqual(result.wire.sourceEndLabels,wire.sourceEndLabels);
+  assert.deepEqual(result.wire.waypoints,wire.waypoints);
 });
 
 test('retargeting rejects a loop on one contact and duplicate wires',()=>{
