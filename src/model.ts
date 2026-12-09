@@ -309,13 +309,54 @@ export function exampleProject(): Project {
     wires: [{ id: 'demo-wire', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
   };
 }
-export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure): Point | undefined {
+export function clampFreePoint(point: Point, model: Model, maxX: number, maxY: number): Point {
+  const marginX = Math.min(3, maxX / 2);
+  const marginY = Math.min(4, maxY / 2);
+  return {
+    x: clamp(Math.round(point.x * 10) / 10, marginX, maxX - marginX),
+    y: clamp(Math.round(point.y * 10) / 10, marginY, maxY - marginY),
+  };
+}
+/** Место на DIN-рейке щита: x по модульной сетке (шаг = ширина модуля), y по центру рейки.
+ *  Если точка занята — ищется ближайший свободный модуль на той же рейке.
+ *  `others` — аппараты щита без перемещаемого устройства. */
+export function panelRailSlot(point: Point, model: Model, board: Enclosure, others: Device[] = []): Point | undefined {
+  const pitch = board.pitch > 0 ? board.pitch : 1;
+  const center = (part: PanelPart) => part.y + part.height / 2;
+  const rails = (board.panelParts ?? []).filter(part => part.kind === 'rail'
+    && part.width + 0.001 >= model.width
+    && center(part) >= model.height / 2 - 0.001
+    && center(part) <= board.height - model.height / 2 + 0.001);
+  if (!rails.length) return;
+  let rail = rails[0];
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const part of rails) {
+    const distance = Math.hypot(point.x + model.width / 2 - (part.x + part.width / 2), point.y + model.height / 2 - center(part));
+    if (distance < nearest) { nearest = distance; rail = part; }
+  }
+  const slots = Math.floor((rail.width - model.width) / pitch + 1e-9);
+  const y = clamp(center(rail) - model.height / 2, 0, board.height - model.height);
+  const at = (index: number): Point => ({ x: rail.x + clamp(index, 0, slots) * pitch, y });
+  const target = clamp(Math.round((point.x - rail.x) / pitch), 0, slots);
+  if (!others.length || deviceFits(at(target), model, others)) return at(target);
+  for (let offset = 1; offset <= slots; offset += 1) {
+    for (const index of [target - offset, target + offset]) {
+      if (index < 0 || index > slots) continue;
+      if (deviceFits(at(index), model, others)) return at(index);
+    }
+  }
+  return at(target);
+}
+export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure, others: Device[] = []): Point | undefined {
   if(board.free)return {x:clamp(Math.round(point.x*10)/10,-FREE_LIMIT,FREE_LIMIT-model.width),y:clamp(Math.round(point.y*10)/10,-FREE_LIMIT,FREE_LIMIT-model.height)};
   const maxX = board.width - model.width;
   const maxY = board.height - model.height;
   if (maxX < 0 || maxY < 0) return;
   const step = board.pitch / 2;
-  if(snap&&!model.graphic&&board.panelParts){const rails=board.panelParts.filter(p=>p.kind==='rail'&&p.width>=model.width);if(!rails.length)return;const rail=rails.sort((a,b)=>Math.hypot(point.x+model.width/2-(a.x+a.width/2),point.y+model.height/2-(a.y+9))-Math.hypot(point.x+model.width/2-(b.x+b.width/2),point.y+model.height/2-(b.y+9)))[0];return {x:clamp(rail.x+Math.round((point.x-rail.x)/step)*step,rail.x,rail.x+rail.width-model.width),y:rail.y+9-model.height/2};}
+  if (board.panelParts) {
+    const slot = snap ? panelRailSlot(point, model, board, others) : undefined;
+    return slot ?? clampFreePoint(point, model, maxX, maxY);
+  }
   const rail = snap && !model.graphic && maxX >= board.left * 2 ? board.rails
     .filter(y => y >= model.height / 2 && y <= board.height - model.height / 2)
     .sort((a, b) => Math.abs(a - point.y - model.height / 2) - Math.abs(b - point.y - model.height / 2))[0] : undefined;
@@ -323,12 +364,7 @@ export function positionDevice(point: Point, model: Model, snap: boolean, board:
     const x = board.left + Math.round((point.x - board.left) / step) * step;
     return { x: clamp(x, board.left, board.left + Math.floor((maxX - board.left * 2) / step) * step), y: rail - model.height / 2 };
   }
-  const marginX = Math.min(3, maxX / 2);
-  const marginY = Math.min(4, maxY / 2);
-  return {
-    x: clamp(Math.round(point.x * 10) / 10, marginX, maxX - marginX),
-    y: clamp(Math.round(point.y * 10) / 10, marginY, maxY - marginY),
-  };
+  return clampFreePoint(point, model, maxX, maxY);
 }
 export function guideSnap(point:Point, guides:Guide[],distance:number|{x:number;y:number}=5):Point { const p={...point};for(const axis of ['x','y'] as const){const g=guides.filter(g=>g.axis===axis).sort((a,b)=>Math.abs(a.position-p[axis])-Math.abs(b.position-p[axis]))[0];if(g&&(typeof distance==='number'?distance:distance[axis])>0&&Math.abs(g.position-p[axis])<=(typeof distance==='number'?distance:distance[axis]))p[axis]=g.position;}return p;}
 export function mechanicalSnap(point:Point,model:Model,devices:Device[],except?:string,distance=5):Point {let best=distance;let result=point;const compatible=(a:string,b:string)=>!!a&&a===b;const consider=(x:number,y:number)=>{const d=Math.hypot(x-point.x,y-point.y);if(d<=best){best=d;result={x,y};}};for(const other of devices){if(other.id===except)continue;const om=getModel(other.model);if(!om)continue;for(const a of model.snapPoints??[]){for(const b of om.snapPoints??[])if(compatible(a.compatibility,b.compatibility))consider(other.x+b.x-a.x,other.y+b.y-a.y);for(const b of om.snapLines??[]){if(!compatible(a.compatibility,b.compatibility))continue;const q=b.axis==='x'?point.y+a.y-other.y:point.x+a.x-other.x;if(q<b.from||q>b.to)continue;if(b.axis==='x')consider(other.x+b.position-a.x,point.y);else consider(point.x,other.y+b.position-a.y);}}}return result;}
@@ -355,7 +391,7 @@ export function deviceFits(position: Point, model: Model, devices: Device[], exc
 }
 export function findSlot(model: Model, devices: Device[], board: Enclosure): Point | undefined {
   if(board.free){for(let y=0;y<10000;y+=90)for(let x=0;x<10000;x+=18)if(deviceFits({x,y},model,devices))return {x,y};return;}
-  if(board.panelParts&&!model.graphic){for(const rail of board.panelParts.filter(p=>p.kind==='rail'))for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch/2){const point={x,y:rail.y+9-model.height/2};if(deviceFits(point,model,devices))return point;}return;}
+  if(board.panelParts&&!model.graphic){for(const rail of board.panelParts.filter(p=>p.kind==='rail'))for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch){const point={x,y:rail.y+9-model.height/2};if(deviceFits(point,model,devices))return point;}return;}
   const maxX = board.width - model.width;
   const maxY = board.height - model.height;
   if (maxX < 0 || maxY < 0) return;
@@ -397,6 +433,33 @@ export function endpointName(devices: Device[], endpoint: Endpoint) {
   return `${device.label || deviceModel(device)!.name}:${endpointContact(device, endpoint).name}`;
 }
 export function equalEndpoint(a: Endpoint, b: Endpoint) { return a.device === b.device && a.side === b.side && a.pole === b.pole; }
+/** Ближайший контакт аппарата к точке — цель для переноса конца жилы перетаскиванием. */
+export const END_SNAP_RADIUS = 8;
+export function findEndpointAt(devices: Device[], point: Point, radius: number): Endpoint | undefined {
+  let best: { endpoint: Endpoint; distance: number } | undefined;
+  for (const device of devices) {
+    const model = deviceModel(device);
+    if (!model) continue;
+    for (const side of ['top', 'bottom'] as const) {
+      contactsOn(model, side).forEach((contact, pole) => {
+        const spot = { x: device.x + contact.x, y: device.y + contact.y };
+        const distance = Math.hypot(spot.x - point.x, spot.y - point.y);
+        if (distance > radius || (best && distance >= best.distance)) return;
+        best = { endpoint: { device: device.id, side, pole, contactId: contactId(model, side, pole) }, distance };
+      });
+    }
+  }
+  return best?.endpoint;
+}
+/** Перенос конца жилы на найденный контакт: сохраняет ID, маркировку и точки трассы,
+ *  сбрасывает импортированную трассу, чтобы маршрут пересчитался под новый контакт. */
+export function retargetWire(wire: Wire, end: 'start' | 'end', target: Endpoint, wires: Wire[]): { wire: Wire } | { error: string } {
+  const other = end === 'start' ? wire.to : wire.from;
+  if (equalEndpoint(other, target)) return { error: 'Начало и конец жилы должны различаться.' };
+  const duplicate = wires.some(w => w.id !== wire.id && ((equalEndpoint(w.from, target) && equalEndpoint(w.to, other)) || (equalEndpoint(w.from, other) && equalEndpoint(w.to, target))));
+  if (duplicate) return { error: 'Между этими контактами уже есть провод.' };
+  return { wire: end === 'start' ? { ...wire, from: target, sourceRoute: undefined } : { ...wire, to: target, sourceRoute: undefined } };
+}
 export function terminalGeometry(devices:Device[],wire:Wire,end:'start'|'end',wires:Wire[]=[]){
  const endpoint=end==='start'?wire.from:wire.to,p=contactPoint(devices,endpoint),dir=endpoint.side==='top'?-1:1,group=sharedFerrule(wires,wire,end),offset=terminalOffset(wires,wire,endpoint),has=ferrulePresent(wire,end);
  const width=group?.width??Math.max(2,Math.min(5,Math.sqrt(ferruleSize(wire))*1.45));const split=group?6:offset?1.1:0;const x=p.x+offset;const collarStart=group?0.8:offset?2.5:0.8;const collarX=group?p.x:x;const collarLength=has?5.2:0;

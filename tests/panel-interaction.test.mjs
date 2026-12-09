@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const source=fs.readFileSync(new URL('../src/model.ts',import.meta.url),'utf8').replace("import equipmentLibrary from './equipment-library.json';",'const equipmentLibrary = '+fs.readFileSync(new URL('../src/equipment-library.json',import.meta.url),'utf8')+';').replace("import terminalCatalogData from './terminal-catalog.json';",'const terminalCatalogData = '+fs.readFileSync(new URL('../src/terminal-catalog.json',import.meta.url),'utf8')+';');
+const js=stripTypeScriptTypes(source,{mode:'strip'});
+const m=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const testBase = [ ['mcb1',18,1],['mcb2',36,2],['mcb3',54,3],['rcd4',72,4] ].map(([id,width,poles])=>({id,name:id,brand:'Test fixture',series:'',category:'Test fixture',code:id,prefix:'QF',width,height:60,svg:'<svg xmlns="http://www.w3.org/2000/svg"><rect width="18" height="60"/></svg>',source:'test only',license:'test',contacts:['top','bottom'].flatMap(side=>Array.from({length:poles},(_,pole)=>({side,id:side+'-'+pole,x:(pole+.5)*width/poles,y:side==='top'?0:60,name:String(pole*2+(side==='top'?1:2))}))),snapPoints:[],snapLines:[],variants:[]}));
+m.registerEmbeddedFigures(m.exportFigureLibrary(testBase));
+m.setCustomFigures([]);
+const device=(id,model,x,y,layerId='base')=>({id,model,x,y,layerId,label:id,notes:''});
+const panel=overrides=>({...m.blankProject('panel-test','panel'),panel:{...m.defaultPanel,...overrides}});
+const railsOf=board=>board.panelParts.filter(part=>part.kind==='rail');
+const railCenter=part=>part.y+9;
+const onGrid=(x,part,pitch)=>Math.abs(((x-part.x)/pitch)-Math.round((x-part.x)/pitch))<1e-9;
+
+test('panel: device snaps to a module slot on the nearest DIN rail',()=>{
+  const board=m.projectEnclosure(panel());
+  const rails=railsOf(board);
+  assert.ok(rails.length>=2);
+  const model=m.getModel('mcb2');
+  const target=rails[1];
+  const point=m.positionDevice({x:target.x+47,y:railCenter(target)+20},model,true,board);
+  assert.ok(point);
+  assert.equal(point.y,railCenter(target)-model.height/2);
+  assert.ok(onGrid(point.x,target,board.pitch),'x должен стоять на модульной сетке');
+  assert.ok(point.x>=target.x&&point.x+model.width<=target.x+target.width+1e-9);
+});
+
+test('panel: x never lands on a half-module slot',()=>{
+  const board=m.projectEnclosure(panel());
+  const model=m.getModel('mcb1');
+  for(const x of [41,49,53,67,101,143]) {
+    const point=m.positionDevice({x,y:railCenter(railsOf(board)[0])},model,true,board);
+    assert.ok(point);
+    assert.ok(onGrid(point.x,railsOf(board)[0],board.pitch),'x='+x+' дал '+point.x);
+  }
+});
+
+test('panel: occupied slot resolves to the nearest free module on the same rail',()=>{
+  const project=panel();
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  const model=m.getModel('mcb2');
+  const first={...device('q1','mcb2',0,0),x:rail.x,y:railCenter(rail)-model.height/2};
+  const point=m.positionDevice({x:rail.x+4,y:railCenter(rail)},model,true,board,[first]);
+  assert.ok(point);
+  assert.equal(point.x,rail.x+2*board.pitch);
+  assert.equal(point.y,railCenter(rail)-model.height/2);
+});
+
+test('panel: graphic DIN module magnetizes to the rail too',()=>{
+  const library=JSON.parse(fs.readFileSync(fileURLToPath(new URL('../src/equipment-library.json',import.meta.url)),'utf8'));
+  const board=m.projectEnclosure(panel());
+  const rails=railsOf(board);
+  const sample=library.models.find(model=>model.graphic&&model.width<=rails[0].width&&model.height<=railCenter(rails[0])*2);
+  assert.ok(sample,'нужен графический модуль, влезающий на рейку');
+  const model=m.getModel(sample.id);
+  const point=m.positionDevice({x:rails[0].x+31,y:railCenter(rails[0])+40},model,true,board);
+  assert.ok(point);
+  const nearest=rails.reduce((best,rail)=>Math.abs(railCenter(rail)-(railCenter(rails[0])+40+model.height/2))<Math.abs(railCenter(best)-(railCenter(rails[0])+40+model.height/2))?rail:best);
+  assert.equal(point.y,railCenter(nearest)-model.height/2);
+  assert.ok(onGrid(point.x,nearest,board.pitch));
+});
+
+test('panel: oversized device is still placed instead of staying frozen',()=>{
+  const board=m.projectEnclosure(panel());
+  const wide={id:'wide-fixture',name:'wide',width:railsOf(board)[0].width+40,height:60,graphic:false,contacts:[]};
+  const point=m.positionDevice({x:10,y:120},wide,true,board);
+  assert.ok(point,'аппарат шире рейки не должен терять позицию');
+  assert.ok(point.x>=0&&point.x+wide.width<=board.width+1e-9);
+  assert.ok(point.y>=0&&point.y+wide.height<=board.height+1e-9);
+  assert.notEqual(point.y,railCenter(railsOf(board)[0])-wide.height/2);
+});
+
+test('panel: disabling snap keeps free placement inside the sheet',()=>{
+  const board=m.projectEnclosure(panel());
+  const model=m.getModel('mcb2');
+  const point=m.positionDevice({x:63.3,y:203.7},model,false,board);
+  assert.deepEqual(point,m.clampFreePoint({x:63.3,y:203.7},model,board.width-model.width,board.height-model.height));
+  assert.equal(point.x,63.3);
+  assert.equal(point.y,203.7);
+});
+
+test('panel: auto placement fills whole module slots in order',()=>{
+  const project=panel({modulesPerRail:6,totalModules:6,rows:1});
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  for(const [index,id] of ['mcb2','mcb2','mcb1'].entries()){
+    const point=m.findSlot(m.getModel(id),project.devices,board);
+    assert.ok(point);
+    assert.ok(onGrid(point.x,rail,board.pitch),'findSlot дал '+point.x);
+    project.devices.push(device('slot'+index,id,point.x,point.y));
+  }
+  assert.deepEqual(project.devices.map(item=>item.x-rail.x),[0,36,72]);
+});
+
+const panelWithDevices=()=>{
+  const project=panel();
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  const model=m.getModel('mcb1');
+  project.devices=[device('d1','mcb1',rail.x,railCenter(rail)-model.height/2),device('d2','mcb1',rail.x+board.pitch,railCenter(rail)-model.height/2)];
+  return {project,board,rail};
+};
+const wireFixture=()=>({id:'w1',index:7,from:{device:'d1',side:'top',pole:0,contactId:'top-0'},to:{device:'d2',side:'top',pole:0,contactId:'top-0'},color:m.wireColors[0].value,section:1.5,layerId:'base',waypoints:[{x:0,y:12}],sourceRoute:[{x:0,y:0},{x:4,y:4}],conductor:'1',cableName:'W1',sourceEndLabels:{start:'X1:1',end:'X2:2'}});
+
+test('endpoint magnet finds the contact under the pointer and ignores far drops',()=>{
+  const {project}=panelWithDevices();
+  const contact={device:'d2',side:'bottom',pole:0};
+  const spot=m.contactPoint(project.devices,contact);
+  assert.deepEqual(m.findEndpointAt(project.devices,{x:spot.x+2,y:spot.y+2},8),{...contact,contactId:'bottom-0'});
+  assert.deepEqual(m.findEndpointAt(project.devices,spot,0),{...contact,contactId:'bottom-0'});
+  assert.equal(m.findEndpointAt(project.devices,{x:spot.x+40,y:spot.y+40},8),undefined);
+});
+
+test('endpoint magnet prefers the nearest contact when several are in range',()=>{
+  const {project}=panelWithDevices();
+  const model=m.getModel('mcb1');
+  const bottom=m.contactPoint(project.devices,{device:'d2',side:'bottom',pole:0});
+  const target=m.findEndpointAt(project.devices,{x:bottom.x,y:bottom.y-6},8);
+  assert.equal(target.side,'bottom');
+  const top=m.contactPoint(project.devices,{device:'d2',side:'top',pole:0});
+  const nearTop=m.findEndpointAt(project.devices,{x:top.x,y:top.y+6},8);
+  assert.equal(nearTop.side,'top');
+  assert.ok(model);
+});
+
+test('retargeting a wire end keeps identity, markings and waypoints',()=>{
+  const {project}=panelWithDevices();
+  const wire=wireFixture();
+  const target={device:'d1',side:'bottom',pole:0,contactId:'bottom-0'};
+  const result=m.retargetWire(wire,'end',target,[wire]);
+  assert.ok(!('error' in result));
+  assert.equal(result.wire.id,wire.id);
+  assert.equal(result.wire.index,wire.index);
+  assert.equal(result.wire.color,wire.color);
+  assert.equal(result.wire.section,wire.section);
+  assert.equal(result.wire.layerId,wire.layerId);
+  assert.deepEqual(result.wire.waypoints,wire.waypoints);
+  assert.equal(result.wire.conductor,'1');
+  assert.equal(result.wire.cableName,'W1');
+  assert.deepEqual(result.wire.sourceEndLabels,{start:'X1:1',end:'X2:2'});
+  assert.deepEqual(result.wire.from,wire.from);
+  assert.deepEqual(result.wire.to,target);
+  assert.equal(result.wire.sourceRoute,undefined,'импортированная трасса должна сбрасываться');
+  assert.ok(project.devices.length===2);
+});
+
+test('retargeting the start end only touches from',()=>{
+  const wire=wireFixture();
+  const target={device:'d2',side:'bottom',pole:0,contactId:'bottom-0'};
+  const result=m.retargetWire(wire,'start',target,[wire]);
+  assert.ok(!('error' in result));
+  assert.deepEqual(result.wire.from,target);
+  assert.deepEqual(result.wire.to,wire.to);
+});
+
+test('retargeting rejects a loop on one contact and duplicate wires',()=>{
+  const wire=wireFixture();
+  const same=m.retargetWire(wire,'end',wire.from,[wire]);
+  assert.ok('error' in same);
+  assert.match(same.error,/различаться/);
+  const twin={...wire,id:'w2',from:wire.from,to:{device:'d1',side:'bottom',pole:0,contactId:'bottom-0'}};
+  const duplicate=m.retargetWire(wire,'end',twin.to,[wire,twin]);
+  assert.ok('error' in duplicate);
+  assert.match(duplicate.error,/уже есть провод/);
+});
+
+test('retargeted wire keeps route recomputation and survives JSON roundtrip',()=>{
+  const {project}=panelWithDevices();
+  const wire=wireFixture();
+  project.wires=[wire];
+  const target={device:'d1',side:'bottom',pole:0,contactId:'bottom-0'};
+  const result=m.retargetWire(wire,'end',target,[wire]);
+  assert.ok(!('error' in result));
+  project.wires=[result.wire];
+  const saved=m.parseProject(JSON.stringify(project));
+  assert.deepEqual(saved.wires[0].to,target);
+  assert.equal(saved.wires[0].index,7);
+  assert.deepEqual(saved.wires[0].waypoints,wire.waypoints);
+  const points=m.wireRoute(saved.devices,saved.wires[0],saved);
+  const end=m.contactPoint(saved.devices,target);
+  const reached=points[points.length-1];
+  assert.ok(Math.hypot(reached.x-end.x,reached.y-end.y)<1e-6,'маршрут должен заканчиваться на новом контакте');
+});
