@@ -2,12 +2,15 @@ export type RecentProject={index:number;name:string;path:string};
 
 /**
  * Resolved storage location reported by the desktop host.
- * `reason` explains the decision (`flag`, `legacy-store`, `pinned`, `default`,
- * `fallback-unwritable`, `pinned-unavailable-fallback`); `degraded` is true when
- * the intended portable root was unavailable and the standard directory is used
- * instead — the UI must warn rather than silently accept the move.
+ * `reason` explains the decision (`flag`, `legacy-store`, `pinned`,
+ * `pin-ignored`, `default`, `portable-unwritable`); `degraded` is true when the intended portable root is
+ * unavailable. Portable mode never falls back to AppData — the UI must warn and
+ * the user must move the folder to a writable location.
+ *
+ * The path fields are only populated in portable mode; they are empty for an
+ * installed copy, which uses the standard Windows app-data location.
  */
-export type DataInfo={mode:'portable'|'standard';root:string;writable:boolean;reason:string;degraded:boolean};
+export type DataInfo={mode:'portable'|'standard';root:string;writable:boolean;reason:string;degraded:boolean;webview2_dir?:string;cache_dir?:string;logs_dir?:string;temp_dir?:string;legacy_webview2_dir?:string|null;warning?:string|null};
 export type MigrateItem={file:string;status:string;bytes:number|null;sha256:string|null};
 export type MigrateReport={mode:string;source:string;dest:string;items:MigrateItem[];deleted:boolean};
 type Opened={text:string;name:string};
