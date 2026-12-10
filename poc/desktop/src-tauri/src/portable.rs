@@ -1,21 +1,40 @@
-//! Portable data storage for the DIN Studio desktop PoC.
+//! Portable data storage for the DIN Studio desktop application.
 //!
-//! ## Mode resolution (explicit, sticky)
+//! ## Mode resolution
 //!
-//! Portable mode is **opt-in** and recorded explicitly:
-//!   - `portable.flag` next to the EXE declares the intent (shipped with a
-//!     portable package, or created by the `portable_enable` command);
+//! Portable mode is the primary distribution format and is **not** recorded in
+//! AppData:
+//!   - `portable.flag` next to the EXE declares the intent (it ships inside the
+//!     portable ZIP, and the `portable_enable` command can create it);
 //!   - a store that already contains DIN Studio data beside the EXE is treated
 //!     as portable (backward compatibility with builds that created
-//!     `DINStudioPortable` implicitly) and the flag is recorded;
-//!   - the first resolution is pinned in `<app_data>/mode-state.json` so the
-//!     application never silently alternates between two stores later.
+//!     `DINStudioPortable` implicitly);
+//!   - legacy `mode-state.json` pins are still *read* for compatibility, but
+//!     the resolver never writes one. A portable package therefore starts on
+//!     another computer even when no AppData is available.
 //!
-//! Standard mode uses the Windows app-data directory and is the default for a
-//! fresh install. If a pinned/flagged portable root stops being writable, the
-//! application falls back to standard mode **without** rewriting the pin and
-//! reports `degraded: true` + `reason`, so the UI can warn instead of quietly
-//! moving user data.
+//! Standard mode uses the Windows app-data directory and is the default for an
+//! installed copy (no flag beside the EXE). If a portable root stops being
+//! writable the resolver stays in portable mode and reports `degraded: true`
+//! with `reason: "portable-unwritable"`; startup shows an actionable error and
+//! exits instead of silently moving user data into AppData.
+//!
+//! Portable layout (all relative to the application folder):
+//!
+//! ```text
+//! DIN Studio/
+//!   DIN Studio.exe
+//!   portable.flag
+//!   DINStudioPortable/
+//!     settings.json
+//!     recent-projects.json
+//!     backups/
+//!     libraries/
+//!     cache/
+//!     logs/startup.log
+//!     temp/
+//!     webview2/          <- WebView2 user data folder (profile + cache)
+//! ```
 //!
 //! ## Data safety
 //!
@@ -43,6 +62,23 @@ pub const SETTINGS_FILE: &str = "settings.json";
 pub const RECENT_FILE: &str = "recent-projects.json";
 pub const BACKUPS_DIR: &str = "backups";
 pub const LIBRARIES_DIR: &str = "libraries";
+pub const CACHE_DIR: &str = "cache";
+pub const LOGS_DIR: &str = "logs";
+pub const TEMP_DIR: &str = "temp";
+pub const WEBVIEW2_DIR: &str = "webview2";
+pub const STARTUP_LOG: &str = "startup.log";
+/// Optional fixed WebView2 runtime shipped beside the EXE for offline use.
+pub const WEBVIEW2_RUNTIME_DIR: &str = "WebView2Runtime";
+
+/// Directories created inside `DINStudioPortable` on every portable start.
+pub const PORTABLE_LAYOUT: [&str; 6] = [
+    BACKUPS_DIR,
+    LIBRARIES_DIR,
+    CACHE_DIR,
+    LOGS_DIR,
+    TEMP_DIR,
+    WEBVIEW2_DIR,
+];
 
 pub const SETTINGS_LIMIT: usize = 5_000_000;
 pub const BACKUP_LIMIT: usize = 150_000_000;
@@ -79,12 +115,43 @@ pub struct ModeState { pub mode: Mode }
 pub struct DataRoot {
     pub root: PathBuf,
     pub portable: bool,
-    /// `flag` | `legacy-store` | `pinned` | `default` |
-    /// `fallback-unwritable` | `pinned-unavailable-fallback`
+    /// `flag` | `legacy-store` | `pinned` | `default` | `portable-unwritable`
     pub reason: String,
-    /// True when the intended portable root was unavailable and the standard
-    /// directory is being used instead; the pin is deliberately not rewritten.
+    /// True when the intended portable root was unavailable. The app never
+    /// falls back to AppData for a portable package; startup reports this.
     pub degraded: bool,
+    /// WebView2 user data folder (profile, cookies, HTTP cache).
+    #[serde(default)]
+    pub webview2_dir: PathBuf,
+    /// Application cache, kept out of the WebView2 profile.
+    #[serde(default)]
+    pub cache_dir: PathBuf,
+    /// Diagnostic logs (`startup.log`).
+    #[serde(default)]
+    pub logs_dir: PathBuf,
+    /// Temporary files and WebView2 scratch data.
+    #[serde(default)]
+    pub temp_dir: PathBuf,
+}
+
+impl DataRoot {
+    pub fn with_layout(
+        root: PathBuf,
+        portable: bool,
+        reason: impl Into<String>,
+        degraded: bool,
+    ) -> Self {
+        Self {
+            webview2_dir: root.join(WEBVIEW2_DIR),
+            cache_dir: root.join(CACHE_DIR),
+            logs_dir: root.join(LOGS_DIR),
+            temp_dir: root.join(TEMP_DIR),
+            root,
+            portable,
+            reason: reason.into(),
+            degraded,
+        }
+    }
 }
 
 // ------------------------------------------------------------------ naming
@@ -250,37 +317,43 @@ pub fn write_mode_state(app_data: &Path, mode: Mode) -> Res<()> {
 
 /// Pure mode decision: no filesystem access, fully unit tested.
 ///
-/// `pinned` is the previously recorded mode. A pin always wins so that the
-/// store cannot alternate between launches; when a pinned portable root is
-/// unavailable the result is a *degraded* standard fallback and the pin stays.
+/// Portable intent (`flag`, legacy store, or a legacy portable pin) always wins
+/// over a standard pin. The portable package is the primary distribution, so an
+/// old standard pin written by a previous build must not keep it in AppData.
+/// An unwritable portable root produces a degraded *portable* result, never a
+/// silent switch to AppData.
 pub fn decide_mode(flag: bool, legacy: bool, pinned: Option<Mode>, portable_writable: bool) -> (Mode, &'static str, bool) {
-    match pinned {
-        Some(Mode::Portable) => {
-            if portable_writable { (Mode::Portable, "pinned", false) } else { (Mode::Standard, "pinned-unavailable-fallback", true) }
+    let wants_portable = flag || legacy || pinned == Some(Mode::Portable);
+    if wants_portable {
+        if portable_writable {
+            let reason = if flag { "flag" } else if legacy { "legacy-store" } else { "pinned" };
+            (Mode::Portable, reason, false)
+        } else {
+            (Mode::Portable, "portable-unwritable", true)
         }
-        Some(Mode::Standard) => (Mode::Standard, "pinned", false),
-        None => {
-            let wants_portable = flag || legacy;
-            if wants_portable && portable_writable {
-                (Mode::Portable, if flag { "flag" } else { "legacy-store" }, false)
-            } else if wants_portable {
-                (Mode::Standard, "fallback-unwritable", true)
-            } else {
-                (Mode::Standard, "default", false)
-            }
-        }
+    } else if pinned == Some(Mode::Standard) {
+        (Mode::Standard, "pinned", false)
+    } else {
+        (Mode::Standard, "default", false)
     }
 }
 
-/// Resolve the data root and record the decision once.
+/// Resolve the data root. No AppData write happens here: portable mode is
+/// declared by files beside the EXE, so the folder can move between computers.
 ///
 /// The probe directory is only created when portable mode is actually intended,
 /// so a standard install never leaves an empty `DINStudioPortable` folder behind.
 pub fn resolve_and_pin(exe_dir: Option<&Path>, app_data: Option<&Path>) -> DataRoot {
     let flag = exe_dir.map(has_portable_flag).unwrap_or(false);
     let legacy = exe_dir.map(|d| looks_like_portable_store(&portable_root(d))).unwrap_or(false);
-    let pinned = app_data.and_then(read_mode_state);
-    let wants_portable = pinned == Some(Mode::Portable) || (pinned.is_none() && (flag || legacy));
+    // Reading a legacy pin is only needed when there is no explicit intent.
+    // A fresh portable ZIP therefore never touches AppData at all.
+    let pinned = if flag || legacy {
+        None
+    } else {
+        app_data.and_then(read_mode_state)
+    };
+    let wants_portable = pinned == Some(Mode::Portable) || flag || legacy;
     let mut writable = false;
     if wants_portable {
         if let Some(dir) = exe_dir {
@@ -292,12 +365,92 @@ pub fn resolve_and_pin(exe_dir: Option<&Path>, app_data: Option<&Path>) -> DataR
         Mode::Portable => exe_dir.map(portable_root).unwrap_or_default(),
         Mode::Standard => app_data.map(Path::to_path_buf).unwrap_or_default(),
     };
-    // Record the decision once; never rewrite it when degraded so that a
-    // temporarily unavailable portable root does not flip the store forever.
-    if pinned.is_none() && !degraded {
-        if let Some(d) = app_data { let _ = write_mode_state(d, mode); }
+    if mode == Mode::Portable && !degraded {
+        // Make the store self-describing immediately (and keep legacy detection
+        // working if the flag is later lost).
+        let _ = prepare_portable_layout(&root);
     }
-    DataRoot { root, portable: mode == Mode::Portable, reason: reason.to_string(), degraded }
+    DataRoot::with_layout(root, mode == Mode::Portable, reason, degraded)
+}
+
+/// Create the portable store layout and point WebView2/scratch data at it.
+///
+/// Returns the portable root when this process should run in portable mode.
+/// The intent is checked *before* any directory is created so a standard install
+/// does not gain a stray `DINStudioPortable` folder.
+pub fn prepare_portable_startup() -> Res<Option<PathBuf>> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let Some(exe_dir) = exe_dir else { return Ok(None) };
+    if !has_portable_flag(&exe_dir) && !looks_like_portable_store(&portable_root(&exe_dir)) {
+        return Ok(None);
+    }
+    let root = portable_root(&exe_dir);
+    if !ensure_dir_writable(&root) {
+        return Err(format!(
+            "Не удалось открыть Portable-хранилище для записи:\n{}\n\n\
+             Распакуйте приложение в папку, доступную для записи (например, на рабочий стол \
+             или в личную папку), и запустите снова. Права администратора не требуются.",
+            root.display()
+        ));
+    }
+    prepare_portable_layout(&root)?;
+    apply_portable_environment(&root);
+    if let Some(runtime) = fixed_runtime_dir(&exe_dir) {
+        std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &runtime);
+        append_startup_log(&root, &format!("WebView2 fixed runtime: {}", runtime.display()));
+    }
+    append_startup_log(&root, &format!("Portable root: {}", root.display()));
+    Ok(Some(root))
+}
+
+/// Create every directory the portable store needs. Idempotent.
+pub fn prepare_portable_layout(root: &Path) -> Res<()> {
+    fs::create_dir_all(root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
+    for name in PORTABLE_LAYOUT {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// Environment variables that keep WebView2 profile, HTTP cache and temp files
+/// inside the application folder. Set before the webview is created.
+pub fn apply_portable_environment(root: &Path) {
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", root.join(WEBVIEW2_DIR));
+    std::env::set_var("TEMP", root.join(TEMP_DIR));
+    std::env::set_var("TMP", root.join(TEMP_DIR));
+}
+
+/// Optional fixed WebView2 runtime shipped beside the EXE
+/// (`WebView2Runtime\msedgewebview2.exe`) for fully offline portable runs.
+pub fn fixed_runtime_dir(exe_dir: &Path) -> Option<PathBuf> {
+    let dir = exe_dir.join(WEBVIEW2_RUNTIME_DIR);
+    if dir.join("msedgewebview2.exe").is_file() { Some(dir) } else { None }
+}
+
+/// Append a bounded diagnostic line to `DINStudioPortable/logs/startup.log`.
+pub fn append_startup_log(root: &Path, message: &str) {
+    let dir = root.join(LOGS_DIR);
+    if fs::create_dir_all(&dir).is_err() { return; }
+    let path = dir.join(STARTUP_LOG);
+    if fs::metadata(&path).map(|m| m.len() > 256 * 1024).unwrap_or(false) {
+        let _ = fs::write(&path, b"");
+    }
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "{} {message}", timestamp());
+    }
+}
+
+/// Native error dialog usable before Tauri starts (e.g. missing WebView2).
+pub fn show_fatal(message: &str) {
+    eprintln!("{message}");
+    let _ = rfd::MessageDialog::new()
+        .set_title("DIN Studio")
+        .set_description(message)
+        .set_level(rfd::MessageLevel::Error)
+        .show();
 }
 
 /// True when `dir` can be created and written to. Leaves no persistent file:
@@ -620,7 +773,7 @@ mod tests {
     // ---------------------------------------------------------- mode rules
 
     #[test]
-    fn flag_enables_portable_mode() {
+    fn flag_enables_portable_mode_and_writes_no_appdata_pin() {
         let (dir, _exe) = exe_dir_with_flag();
         let app_data = tmp_root();
         let r = resolve_and_pin(Some(dir.path()), Some(app_data.as_path()));
@@ -628,6 +781,8 @@ mod tests {
         assert_eq!(r.reason, "flag");
         assert!(!r.degraded);
         assert_eq!(r.root, portable_root(dir.path()));
+        // Portable mode must not depend on or create AppData state.
+        assert!(!mode_state_path(&app_data).exists());
     }
 
     #[test]
@@ -642,6 +797,8 @@ mod tests {
         // Regression: the old resolver created an empty DINStudioPortable
         // folder next to the EXE even when it did not use it.
         assert!(!portable_root(dir.path()).exists());
+        // The resolver must not record a pin either.
+        assert!(!mode_state_path(&r.root).exists());
     }
 
     #[test]
@@ -658,44 +815,47 @@ mod tests {
     }
 
     #[test]
-    fn pinned_mode_is_not_re_decided_when_the_folder_becomes_writable() {
-        // A user migrated/started in standard mode; later the EXE folder becomes
-        // writable. The pin must keep the same store: no silent switch.
+    fn portable_flag_wins_over_an_old_standard_pin() {
+        // The portable package is primary: an old AppData pin left by a previous
+        // build must not keep a freshly unpacked portable copy in AppData.
         let dir = exe_dir_with_flag();
         let app_data = tmp_root();
         write_mode_state(&app_data, Mode::Standard).unwrap();
         let r = resolve_and_pin(Some(dir.0.path()), Some(app_data.as_path()));
-        assert!(!r.portable);
-        assert_eq!(r.reason, "pinned");
-        assert_eq!(r.root, app_data);
+        assert!(r.portable);
+        assert_eq!(r.reason, "flag");
+        assert_eq!(r.root, portable_root(dir.0.path()));
+        // The old pin is only read in the no-intent case; it is never rewritten.
+        assert_eq!(read_mode_state(&app_data), Some(Mode::Standard));
     }
 
     #[test]
-    fn pinned_portable_falls_back_degraded_and_keeps_the_pin() {
+    fn pinned_portable_without_exe_is_degraded_but_stays_portable() {
         let app_data = tmp_root();
         write_mode_state(&app_data, Mode::Portable).unwrap();
         // No EXE dir at all -> portable root cannot be probed -> degraded.
         let r = resolve_and_pin(None, Some(app_data.as_path()));
-        assert!(!r.portable);
+        assert!(r.portable);
         assert!(r.degraded);
-        assert_eq!(r.reason, "pinned-unavailable-fallback");
-        // Pin unchanged, so the next launch with a usable folder returns to it.
+        assert_eq!(r.reason, "portable-unwritable");
+        // Never silently switch to AppData.
+        assert_ne!(r.root, app_data);
         assert_eq!(read_mode_state(&app_data), Some(Mode::Portable));
     }
 
     #[test]
-    fn decision_recorded_once_so_the_store_cannot_alternate() {
+    fn removing_the_flag_keeps_portable_through_the_store() {
         let app_data = tmp_root();
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(PORTABLE_FLAG), b"{}").unwrap();
         let first = resolve_and_pin(Some(dir.path()), Some(app_data.as_path()));
         assert!(first.portable);
-        assert_eq!(read_mode_state(&app_data), Some(Mode::Portable));
-        // Remove the flag: the pin keeps portable mode, no data disappears.
+        // Layout is created eagerly, so the store identifies itself without a pin.
+        assert!(first.root.join(BACKUPS_DIR).is_dir());
         fs::remove_file(dir.path().join(PORTABLE_FLAG)).unwrap();
         let second = resolve_and_pin(Some(dir.path()), Some(app_data.as_path()));
         assert!(second.portable);
-        assert_eq!(second.reason, "pinned");
+        assert_eq!(second.reason, "legacy-store");
         assert_eq!(second.root, first.root);
     }
 
@@ -704,10 +864,31 @@ mod tests {
         assert_eq!(decide_mode(true, false, None, true), (Mode::Portable, "flag", false));
         assert_eq!(decide_mode(false, true, None, true), (Mode::Portable, "legacy-store", false));
         assert_eq!(decide_mode(false, false, None, true), (Mode::Standard, "default", false));
-        assert_eq!(decide_mode(true, false, None, false), (Mode::Standard, "fallback-unwritable", true));
-        assert_eq!(decide_mode(true, false, Some(Mode::Standard), true), (Mode::Standard, "pinned", false));
+        assert_eq!(decide_mode(false, false, Some(Mode::Standard), true), (Mode::Standard, "pinned", false));
         assert_eq!(decide_mode(false, false, Some(Mode::Portable), true), (Mode::Portable, "pinned", false));
-        assert_eq!(decide_mode(false, false, Some(Mode::Portable), false), (Mode::Standard, "pinned-unavailable-fallback", true));
+        // Portable intent never falls back to AppData.
+        assert_eq!(decide_mode(true, false, None, false), (Mode::Portable, "portable-unwritable", true));
+        assert_eq!(decide_mode(true, false, Some(Mode::Standard), true), (Mode::Portable, "flag", false));
+        assert_eq!(decide_mode(false, false, Some(Mode::Portable), false), (Mode::Portable, "portable-unwritable", true));
+    }
+
+    #[test]
+    fn prepare_portable_layout_creates_every_directory() {
+        let root = tmp_root();
+        prepare_portable_layout(&root).unwrap();
+        for name in PORTABLE_LAYOUT {
+            assert!(root.join(name).is_dir(), "missing {name}");
+        }
+    }
+
+    #[test]
+    fn fixed_runtime_is_detected_beside_the_exe() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(fixed_runtime_dir(dir.path()), None);
+        let runtime = dir.path().join(WEBVIEW2_RUNTIME_DIR);
+        fs::create_dir_all(&runtime).unwrap();
+        fs::write(runtime.join("msedgewebview2.exe"), b"exe").unwrap();
+        assert_eq!(fixed_runtime_dir(dir.path()), Some(runtime));
     }
 
     #[test]

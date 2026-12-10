@@ -25,9 +25,12 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "windows": {
+      "webviewInstallMode": { "type": "offlineInstaller" },
       "nsis": {
-        "installMode": "currentUser",
-        "languages": ["English", "Russian"]
+        "installMode": "perMachine",
+        "languages": ["English", "Russian"],
+        "compression": "lzma",
+        "startMenuFolder": "DIN Studio"
       }
     }
   }

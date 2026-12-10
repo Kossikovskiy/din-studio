@@ -1,9 +1,13 @@
 # Portable-режим DIN Studio (desktop PoC)
 
 Цель: программа запускается без установки и прав администратора и хранит данные
-рядом с EXE; если папка приложения недоступна для записи — безопасно переходит к
-стандартной папке данных Windows. Существующие пользовательские данные никогда не
-удаляются и не перемещаются автоматически; миграция добровольная и проверяемая.
+(включая профиль WebView2) рядом с EXE. Если папка приложения недоступна для
+записи, запуск показывает ошибку и завершается: **молчаливого перехода в AppData
+нет**. Существующие пользовательские данные никогда не удаляются и не
+перемещаются автоматически; миграция добровольная и проверяемая.
+
+Portable — основной формат поставки; установщик NSIS (установка по умолчанию в
+`Program Files`) — дополнительный формат.
 
 Реализация изолирована в `poc/desktop/src-tauri` (Tauri 2 + Rust:
 `src/portable.rs` + команды в `src/main.rs`). Браузерная сборка `src/` не
@@ -17,41 +21,61 @@
 | Список недавних проектов | `recent-projects.json` (до 12 путей) | `project_open/recent/accept/save` |
 | Резервные копии | `backups/*.json` (каждая до 150 МБ, валидный проект) | `backup_list`, `backup_create`, `backup_restore` |
 | Пользовательские библиотеки | `libraries/*.json` (манифест-объект, до 50 МБ) | `library_list`, `library_import`, `library_export` |
+| Профиль и кэш WebView2 | `webview2/EBWebView/` (UDF, IndexedDB, LocalStorage, cookies) | переменные окружения до создания webview |
+| Прочее | `cache/`, `logs/startup.log`, `temp/` | создаются при каждом portable-запуске |
 
-Служебные файлы режима: `portable.flag` рядом с EXE (явный признак) и
-`mode-state.json` в стандартной папке данных (закрепление решения).
+Служебный файл режима — `portable.flag` рядом с EXE. `mode-state.json` в
+AppData больше **не создаётся**: старые закрепления только читаются для
+совместимости, поэтому папку можно перенести на другой компьютер.
 
-## Определение режима: явный признак и закрепление
+## Определение режима: явный признак, без закрепления в AppData
 
 Режим **не** выводится из одной лишь доступности записи — иначе достаточно
 появления/исчезновения прав, чтобы приложение молча сменило хранилище.
 
 Правила (`decide_mode`, чистая функция, покрыта табличным тестом):
 
-1. Если в `mode-state.json` уже записан режим (**закрепление**), он имеет
-   приоритет. Папка, ставшая writable, не переключает приложение на portable.
-2. Иначе portable-режим включается только при явном намерении:
-   - есть `portable.flag` рядом с EXE (поставляется в portable-пакете или
-     создаётся явной командой `portable_enable`), **или**
-   - рядом с EXE уже лежит `DINStudioPortable` с данными DIN Studio
-     (совместимость со сборкой 0bd9355, которая создавала папку неявно).
+1. Portable-намерение задаётся файлами рядом с EXE: `portable.flag` (поставляется
+   в ZIP или создаётся командой `portable_enable`) **или** существующая папка
+   `DINStudioPortable` с данными DIN Studio. Флаг имеет приоритет над старым
+   закреплённым режимом `standard` в AppData, чтобы свежая распаковка не
+   оказалась в AppData из-за прошлой установки на этом компьютере.
+2. Если явного признака нет, читается только старый `mode-state.json`
+   (совместимость со сборками, которые уже создавали закрепление). **Новый
+   `mode-state.json` не пишется никогда** — portable-пакет не зависит от AppData.
 3. Свежая установка без флага и без данных → стандартный режим (`reason:"default"`),
-   и пустая папка `DINStudioPortable` рядом с EXE **не создаётся**.
+   пустая папка `DINStudioPortable` рядом с EXE **не создаётся**.
 
 `reason` в ответе `data_info`: `flag`, `legacy-store`, `pinned`, `default`,
-`fallback-unwritable`, `pinned-unavailable-fallback`.
+`portable-unwritable`.
 
-### Запуск из защищённого каталога и fallback
+### Запуск из защищённого каталога (без fallback)
 
 - Проба записи выполняется только когда portable-режим действительно
-  предполагается (флаг, существующие данные или закрепление). Проба создаёт и
-  удаляет файл `din-studio-portable-check-<pid>.tmp`, мусора не остаётся.
-- Если портативный корень недоступен, приложение работает в стандартной папке и
-  сообщает `degraded: true` + `reason`. **Закрепление при этом не перезаписывается**,
-  поэтому временная недоступность (флешка, сетевой диск, блокировка антивирусом)
-  не переносит хранилище навсегда.
-- Обратная ситуация (закреплён standard, папка приложения стала writable) тоже не
-  переключает режим: `reason:"pinned"`.
+  предполагается (флаг, существующие данные или старое portable-закрепление).
+  Проба создаёт и удаляет файл `din-studio-portable-check-<pid>.tmp`, мусора не
+  остаётся.
+- Если корень недоступен для записи, `prepare_portable_startup()` показывает
+  системный диалог с actionable-сообщением и завершает процесс **до создания
+  webview**. `data_info` в этом случае сообщает `mode:"portable"`,
+  `degraded:true`, `reason:"portable-unwritable"`; данные не уходят в AppData.
+- Обратная ситуация (старое закрепление `standard`, папка приложения стала
+  writable) тоже не переключает режим без флага: `reason:"pinned"`.
+
+## WebView2 и автономный запуск
+
+До создания webview выставляются `WEBVIEW2_USER_DATA_FOLDER` (= `webview2/` в
+portable-корне), `TEMP` и `TMP` (= `temp/`). Профиль WebView2, IndexedDB,
+LocalStorage и HTTP-кэш остаются рядом с EXE; это подтверждено командной строкой
+дочерних `msedgewebview2.exe` (`--user-data-dir=...\DINStudioPortable\webview2\EBWebView`)
+и ответом IPC `data_info`.
+
+Если рядом с EXE есть `WebView2Runtime\msedgewebview2.exe`, выставляется
+`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` — используется фиксированная версия
+Runtime. Portable-ZIP по умолчанию **не** содержит WebView2 Runtime: нужен
+установленный Runtime или отдельно положенная папка `WebView2Runtime`.
+NSIS-установщик собирается с `webviewInstallMode: offlineInstaller`, то есть
+включает офлайн-установщик WebView2.
 
 ## Надёжность файловых операций
 
@@ -117,37 +141,69 @@ tauri-build не генерирует разрешение и сборка па�
 SHA-2), новых пакетов в lock-файл не добавлено — изменился только список прямых
 зависимостей пакета.
 
-## Приёмка (фактические результаты)
+## Сборка portable-пакета
 
-- `cargo test --locked` в `poc/desktop/src-tauri`: **39 passed; 0 failed**
-  (4 исходных + 35 в `portable.rs`).
-- `npm test`: **59/59**, `npx tsc --noEmit`: exit 0, `npm run build`: успешно
-  (`dist/index.html` 5 755 015 байт, реальный frontend).
-- Release-EXE собран с актуальным `dist` (`build.ps1`, SHA-256 копии проверен),
-  размер 10 511 360 байт.
-- Реальный запуск (Windows 11 26300, WebView2 158.0.4370.61, без прав
-  администратора), три сценария в отдельных временных каталогах:
-  - без флага → `mode-state.json` = `{"mode":"standard"}`, папка
-    `DINStudioPortable` рядом с EXE не создана;
-  - с `portable.flag` → `{"mode":"portable"}`, папка создана;
-  - с флагом, но имя `DINStudioPortable` занято файлом → приложение работает,
-    папка не создана, закрепление не записано (degraded-путь).
-  Во всех случаях процесс оставался живым (WebView2 инициализировался), файл
-  `recent-projects.json` пользователя побайтно не изменился; созданный тестом
-  `mode-state.json` удалён, исходное состояние восстановлено.
+```powershell
+npm.cmd ci
+npm.cmd test
+npm.cmd run build
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\poc\desktop\build.ps1 -Html .\dist\index.html -PrepareOnly
+cd poc\desktop
+npx.cmd --yes @tauri-apps/cli@^2 build
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\package-portable.ps1
+```
+
+`package-portable.ps1` кладёт в
+`src-tauri/target/release/bundle/portable/` ZIP с EXE, `portable.flag` и
+`PORTABLE.txt`. Необязательный параметр `-WebView2Runtime <папка>` добавляет
+фиксированный WebView2 Runtime. Подробности и фактические размеры —
+[BUILD.md](../BUILD.md) и [отчёт INFRA-0004](reports/INFRA-0004.md).
+
+## Приёмка (фактические результаты, 2026-12-10)
+
+- `npm.cmd test`: **94/94**; `npm.cmd run build`: exit 0,
+  `dist/index.html` 12 343 280 байт.
+- `cargo test --locked --manifest-path poc/desktop/src-tauri/Cargo.toml`:
+  **42 passed; 0 failed**.
+- `npx.cmd --yes @tauri-apps/cli@^2 build` из `poc/desktop`: release-EXE
+  11 608 064 байт; NSIS-установщик 302 655 533 байт (≈288.63 MiB,
+  `webviewInstallMode: offlineInstaller`). Конфиг проверен по
+  `config.schema.json` CLI 2.13.0 (`installMode: perMachine`).
+- Portable-ZIP: 4 842 464 байт, SHA-256
+  `9DBE754C...DCB41`. Распакован в каталог с кириллицей и пробелом;
+  запуск из пакета через CDP вернул `mode:"portable"`, `reason:"flag"`,
+  `degraded:false` и все четыре пути внутри `DINStudioPortable`.
+- Реальный запуск (Windows 11, WebView2 158.0.4370.61) в каталоге
+  «DIN Studio — тест кириллица»: процесс жив, папки `backups`, `cache`,
+  `libraries`, `logs`, `temp`, `webview2` созданы; в командной строке
+  `msedgewebview2.exe` найден `--user-data-dir=...\DINStudioPortable\webview2\EBWebView`.
+  IPC `settings_set`/`settings_get`/`backup_create` записали файлы
+  `settings.json` и `backups/*.json` в portable-корень. Файлы AppData
+  (`ru.dinstudio.desktop.poc`) не изменились.
+- Недоступный корень (`DINStudioPortable` занят файлом): показан диалог
+  «DIN Studio», процесс не создал webview и не записал данные в AppData;
+  хеши AppData не изменились.
+- После перемещения папки в «Перенесённая папка DIN Studio» CDP снова вернул
+  portable-режим с новым корнем; `settings.json` и исходный бэкап сохранили
+  хеш. Замена EXE поверх существующей папки («обновление») сохранила
+  настройки, бэкапы и структуру каталогов; AppData по-прежнему не тронут.
 
 ## Ограничения (честно)
 
-- Визуальный интерфейс не проверялся: сценарии проверены по файловым эффектам
-  рантайма, окно не обозревалось (headless-сессия).
-- Запуск на «чистой» Windows и на машинах без установленного WebView2 не
-  выполнялся; проверена только текущая Windows 11 с WebView2 158.
+- NSIS-установщик **собран, но не запускался**: проверены конфиг по схеме CLI и
+  успешная сборка; факт установки по умолчанию в `Program Files` не проверен
+  фактическим запуском инсталлятора.
+- Запуск на машине без системного WebView2 не выполнялся: Portable-ZIP не
+  включает Runtime. Путь с `WebView2Runtime` проверен только юнит-тестом
+  `fixed_runtime_dir`; готовые файлы Runtime в пакет не добавлены.
+- Визуальный интерфейс не обозревался: сценарии проверены через CDP, IPC и
+  файловые эффекты; окно и диалоги не снимались.
 - Символические ссылки в этой среде создать нельзя (нужны права), поэтому
   отклонение симлинков проверено условно; junction — проверен фактически.
 - `fsync` каталога в Windows недоступен через `std`; защита от потери
-  переименования при отключении питания в Windows не гарантирована.
-- Проверки свободного места заранее нет — только диагностика отказа записи.
-- Реальный UX (стартовый экран, save/save-as, предупреждение о degraded-режиме)
-  остаётся незакрытым пунктом `docs/desktop-foundation.md`.
-- Windows-реализация; macOS/Linux не затрагивались.
-- Формат проекта и основной редактор не менялись.
+  переименования при отключении питания не гарантирована. Проверки свободного
+  места заранее нет — только диагностика отказа записи.
+- Реальный UX (стартовый экран, save/save-as, предупреждение об ошибке) остаётся
+  незакрытым пунктом `docs/desktop-foundation.md`.
+- Windows-реализация; macOS/Linux не затрагивались. Формат проекта и основной
+  редактор не менялись.

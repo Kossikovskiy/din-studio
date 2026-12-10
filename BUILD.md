@@ -110,6 +110,38 @@ JSON project file is the transfer format.
 - `poc/desktop/dist`, `target` and generated schemas are gitignored. The browser
   build is unaffected and remains supported. This is a PoC, not a release.
 
+## Portable package and NSIS installer (Alpha 5, INFRA-0004)
+
+Commands actually run on 2026-12-10 in `fix/portable-distribution` (Node
+26.14.0, Rust 1.100.1, Tauri CLI 2.13.0; PowerShell 5.1, `npm.cmd` used because
+`npm.ps1` is blocked by the local execution policy):
+
+```powershell
+npm.cmd ci
+npm.cmd test
+npm.cmd run build
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\poc\desktop\build.ps1 -Html .\dist\index.html -PrepareOnly
+cd poc\desktop
+npx.cmd --yes @tauri-apps/cli@^2 build
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\package-portable.ps1
+```
+
+Observed results: `npm test` 94/94; `npm run build` produced
+`dist/index.html` 12 343 280 bytes; `cargo test --locked` 42/42; Tauri build
+produced `src-tauri/target/release/din-studio-desktop-poc.exe` (11 608 064
+bytes) and
+`src-tauri/target/release/bundle/nsis/DIN Studio_0.5.0-alpha.5_x64-setup.exe`
+(302 655 533 bytes, offline WebView2 installer, `installMode: perMachine`).
+`package-portable.ps1` produced
+`src-tauri/target/release/bundle/portable/DIN Studio_0.5.0-alpha.5_portable_x64.zip`
+(4 842 464 bytes, SHA-256
+`9DBE754CF1E21BD11115B35E311571B10E8DC1DF21C3014E85AFE73E852DCB41`) with the
+EXE, `portable.flag` and `PORTABLE.txt`. The ZIP was unpacked to a folder with
+Cyrillic characters and a space and launched successfully; all application data
+and the WebView2 UDF stayed under `DINStudioPortable`. Details and limits:
+[docs/portable-mode.md](docs/portable-mode.md),
+[docs/reports/INFRA-0004.md](docs/reports/INFRA-0004.md).
+
 ## Verification record (to repeat after changes)
 
 After any code change: `npm test` (expect 59 passing on this tree) and

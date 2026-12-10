@@ -156,18 +156,26 @@ fn project_clear(app:AppHandle)->Res<()> {
 }
 
 #[derive(Serialize)]
-struct DataInfo { mode:String, root:String, writable:bool, reason:String, degraded:bool }
+struct DataInfo {
+    mode:String, root:String, writable:bool, reason:String, degraded:bool,
+    webview2_dir:String, cache_dir:String, logs_dir:String, temp_dir:String,
+}
 
 #[tauri::command]
 fn data_info(app:AppHandle)->Res<DataInfo> {
     let r=data_root(&app);
     let writable=!r.root.as_os_str().is_empty() && portable::ensure_dir_writable(&r.root);
+    let path:fn(&Path)->String=if r.portable {|p|p.to_string_lossy().into_owned()} else {|_|String::new()};
     Ok(DataInfo{
         mode: if r.portable {"portable".to_string()} else {"standard".to_string()},
         root: r.root.to_string_lossy().into_owned(),
         writable,
         reason: r.reason,
         degraded: r.degraded,
+        webview2_dir:path(&r.webview2_dir),
+        cache_dir:path(&r.cache_dir),
+        logs_dir:path(&r.logs_dir),
+        temp_dir:path(&r.temp_dir),
     })
 }
 
@@ -237,7 +245,13 @@ fn project_recent(app:AppHandle)->Res<Vec<Recent>>{
     Ok(state.recent.iter().enumerate().map(|(index,path)|Recent{index,name:name(path),path:path.to_string_lossy().into_owned()}).collect())
 }
 fn main() {
-    tauri::Builder::default()
+    // Must happen before the webview is created: WebView2 reads these
+    // environment variables when it initializes its user data folder.
+    if let Err(message)=portable::prepare_portable_startup() {
+        portable::show_fatal(&message);
+        std::process::exit(1);
+    }
+    let result=tauri::Builder::default()
         .manage(Mutex::new(Files::default()))
         .setup(|app|{
             if let Ok(file)=recent_path(app.handle()) {
@@ -251,8 +265,15 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_open_dinproj,project_save_dinproj,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
-        .run(tauri::generate_context!())
-        .expect("DIN Studio desktop PoC failed");
+        .run(tauri::generate_context!());
+    if let Err(error)=result {
+        portable::show_fatal(&format!(
+            "Не удалось запустить DIN Studio.\n\n{error}\n\n\
+             Проверьте, что установлен Microsoft Edge WebView2 Runtime. Для автономной работы \
+             распакуйте рядом с приложением папку WebView2Runtime с фиксированной версией WebView2."
+        ));
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
