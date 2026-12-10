@@ -87,8 +87,9 @@ built editor in a real browser and must be started explicitly:
 ```powershell
 npm ci
 npm run build
-npm run preview -- --port 4173   # separate terminal; keep running
-npm run test:smoke               # optional first argument: report directory
+npm run preview -- --port 4173          # separate terminal; keep running
+npm run test:smoke                      # report goes to a temporary directory
+npm run test:smoke -- ./smoke-report    # optional report directory after `--`
 ```
 
 Requirements:
@@ -101,15 +102,15 @@ Requirements:
 - Google Chrome or Microsoft Edge at one of the paths probed by the script, or
   `CHROME_PATH` pointing to a Chromium/Chrome/Edge executable. The browser runs
   headless; no login, network account or telemetry is involved.
-- Optional first CLI argument selects the report directory; by default a
-  temporary directory is created. The script writes
+- An optional report directory must be passed after `--` (`npm run test:smoke -- <dir>`);
+  without it a temporary directory is created. The script writes
   `panel-interaction-report.json` and a screenshot there, prints the report
   path and exits with code 1 if any check reports a problem.
 
 The check covers module-grid placement, rail magnet on drag/zoom, undo/redo,
 wire-end retargeting, visibility of the endpoint handles above device figures,
-and rejection of a drop on empty space. It is not part of `npm test` or
-`npm run build`.
+rejection of a drop on empty space, and fallback to free placement when a rail
+is full. It is not part of `npm test` or `npm run build`.
 
 ## Tooling in `tools/` (scripts, not build steps)
 

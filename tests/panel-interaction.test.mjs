@@ -228,12 +228,15 @@ test('panel: a full rail makes panelRailSlot return no occupied position',()=>{
   assert.ok(m.positionDevice({x:occupied.x,y:occupied.y},model,true,board,devices),'полная рейка не должна замораживать размещение');
 });
 
-test('explicit din:false survives figure validation and project reopen',()=>{
+test('explicit din:false survives figure validation, project reopen and panel rail logic',()=>{
   const source={...testBase[0],id:'din-off',name:'Графика без рейки',graphic:true,din:false};
   const figures=m.validateLibrary([source]);
   assert.equal(figures[0].din,false,'валидация фигуры не должна терять явный false');
-  const project={...m.blankProject('din-off'),customFigures:figures,devices:[device('d','din-off',0,0)]};
+  const project=panel();
+  project.customFigures=figures;
+  project.devices=[device('d','din-off',0,0)];
   const saved=m.parseProject(JSON.stringify(project));
+  assert.equal(saved.layout,'panel','тест должен проверять путь panelRailSlot');
   assert.equal(saved.customFigures[0].din,false,'после открытия проекта флаг должен остаться');
   m.setCustomFigures(saved.customFigures);
   try{
@@ -243,10 +246,49 @@ test('explicit din:false survives figure validation and project reopen',()=>{
     assert.equal(m.railMounted(model),false);
     assert.equal(m.deviceFits({x:0,y:0},model,[device('q','mcb1',0,0)]),true);
     const board=m.projectEnclosure(saved);
-    const railY=board.rails[0];
-    const point=m.positionDevice({x:board.left,y:railY},model,true,board);
+    assert.ok(board.panelParts?.some(part=>part.kind==='rail'),'щит должен содержать panelParts');
+    const rail=railsOf(board)[0];
+    const probe={x:rail.x+board.pitch,y:railCenter(rail)+20};
+    const mounted={...model,din:true};
+    const slot=m.panelRailSlot(probe,mounted,board);
+    assert.ok(slot,'контроль: монтируемая модель получает слот на рейке');
+    assert.equal(slot.y,railCenter(rail)-model.height/2);
+    assert.deepEqual(m.positionDevice(probe,mounted,true,board),slot,'positionDevice должен идти через panelRailSlot');
+    const point=m.positionDevice(probe,model,true,board);
     assert.ok(point);
-    assert.notEqual(point.y,railY-model.height/2,'din:false не должен прилипать к рейке');
+    assert.notEqual(point.y,slot.y,'din:false не должен прилипать к рейке в layout: panel');
+  }finally{m.setCustomFigures([]);}
+});
+
+test('old graphic figures without explicit din still open and remain overlays',()=>{
+  const legacy={...testBase[0],id:'legacy-graphic',name:'Старая накладка',category:'Прочее',graphic:true};
+  const figures=m.validateLibrary([legacy]);
+  assert.equal('din' in figures[0],false,'в старой фигуре поля din нет');
+  const project=panel();
+  project.customFigures=figures;
+  project.devices=[device('old','legacy-graphic',0,0)];
+  const saved=m.parseProject(JSON.stringify(project));
+  assert.equal(saved.layout,'panel');
+  assert.equal('din' in saved.customFigures[0],false,'старый проект не получает поле din');
+  m.setCustomFigures(saved.customFigures);
+  try{
+    const model=m.getModel('legacy-graphic');
+    assert.ok(model,'старая фигура должна открываться по прежнему ID');
+    assert.equal(model.graphic,true);
+    assert.equal(model.din,undefined);
+    assert.equal(m.railMounted(model),false,'графика без din не монтируется');
+    const board=m.projectEnclosure(saved);
+    const rail=railsOf(board)[0];
+    const occupied=device('q','mcb1',rail.x,railCenter(rail)-m.getModel('mcb1').height/2);
+    const onRail={x:rail.x,y:railCenter(rail)-model.height/2};
+    assert.equal(m.deviceFits(onRail,model,[occupied]),true,'старая графика не вытесняет аппарат со слота');
+    const probe={x:rail.x+2*board.pitch,y:railCenter(rail)+20};
+    const point=m.positionDevice(probe,model,true,board);
+    assert.ok(point);
+    assert.notEqual(point.y,onRail.y,'старая графика не прилипает к рейке');
+    const mountedPoint=m.positionDevice(probe,{...model,din:true},true,board);
+    assert.ok(mountedPoint);
+    assert.equal(mountedPoint.y,onRail.y,'фигура с явным din:true сохраняет монтаж на рейку');
   }finally{m.setCustomFigures([]);}
 });
 

@@ -1,7 +1,7 @@
 // Проверка взаимодействия «аппарат ↔ DIN-рейка» и «конец жилы ↔ контакт» в настоящем браузере.
 // Требует playwright-core (как tools/smoke-browser.mjs) и собранного приложения:
 //   npm run build && npm run preview -- --port 4173
-//   npm run test:smoke
+//   npm run test:smoke -- <каталог отчёта>
 // Отчёт (JSON) и скриншоты пишутся в каталог из первого аргумента (по умолчанию — временный).
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -202,6 +202,45 @@ try {
   step('snap stays correct when zoomed', { scaleBefore, scaleAfter, zoomChanged: scaleAfter > scaleBefore * 1.2, moved: zoomedMoved, snapped: zoomOk });
   if (!(scaleAfter > scaleBefore * 1.2)) report.problems.push('zoom level did not change');
   if (!zoomOk) report.problems.push('device stopped magnetizing when zoomed');
+
+  // Полная рейка: после заполнения всех модулей свободный слот отсутствует,
+  // поэтому перетаскивание не должно прилипать к занятой координате.
+  await page.locator('button[title="Показать весь щит"]').click();
+  await page.waitForTimeout(300);
+  if ((await page.locator('.catalog-item').count()) === 0) {
+    await page.getByRole('button', { name: /DKC/ }).first().click();
+    await page.waitForTimeout(200);
+  }
+  const fillItem = page.locator('.catalog-item').first();
+  const capacity = Math.floor(railList[0].width / METER);
+  for (let i = 0; i < capacity + 4; i += 1) { await fillItem.click(); await page.waitForTimeout(60); }
+  const filled = await page.$$eval('[data-device]', list => list.map(g => {
+    const [, x, y] = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(g.getAttribute('transform'));
+    const box = g.getBBox();
+    return { id: g.getAttribute('data-device'), x: +x, y: +y, width: box.width, height: box.height };
+  }));
+  const firstCenter = railList[0].y + 9;
+  const onFirstRail = filled.filter(d => Math.abs(d.y - first.y) < 1e-6
+    && d.x >= railList[0].x - 1e-6 && d.x + d.width <= railList[0].x + railList[0].width + 1e-6);
+  step('first rail occupancy', { capacity, devicesOnRail: onFirstRail.length, totalDevices: filled.length });
+
+  // Перетаскиваемый аппарат должен быть с другой рейки: иначе его собственный
+  // слот исключается из занятых и привязка возвращает его на прежнее место.
+  // Цель — пустой зазор между рамами: нет пересечения, но при активной
+  // привязке аппарат всё равно был бы притянут к занятой рейке.
+  const secondRailY = railList[1].y + 9 - modelHeight / 2;
+  const probeDevice = filled.find(d => Math.abs(d.y - secondRailY) < 1e-6 && d.x > railList[0].x + 40);
+  if (probeDevice) {
+    const freeGap = { x: railList[0].x + railList[0].width + 24, y: firstCenter + 20 };
+    await drag(await toScreen(probeDevice.x + probeDevice.width / 2, probeDevice.y + probeDevice.height / 2), await toScreen(freeGap.x, freeGap.y));
+    const afterFull = await device(probeDevice.id);
+    const railY = first.y;
+    const started = Math.abs(afterFull.y - probeDevice.y) > 1e-6;
+    const fallback = started && Math.abs(afterFull.y - railY) > 1e-6;
+    step('drag with a full rail uses free placement', { source: probeDevice, freeGap, after: afterFull, railY, started, fallback });
+    if (!started) report.problems.push('drag with the full rail did not start');
+    if (!fallback) report.problems.push('full rail still magnetized into an occupied slot');
+  } else report.problems.push('no device was placed on the second rail');
 
   await page.screenshot({ path: path.join(reportDir, 'panel-interaction.png') });
 } catch (error) {
