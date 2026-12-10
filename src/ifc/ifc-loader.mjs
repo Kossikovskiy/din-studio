@@ -12,7 +12,7 @@
 
 import { IfcAPI } from 'web-ifc';
 import wasmUrl from 'web-ifc/web-ifc.wasm?url';
-import { TYPE, categoryFromTypeName } from './ifc-types.mjs';
+import { CATEGORIES, TYPE, categoryFromTypeName } from './ifc-types.mjs';
 import { computeBbox, wallPlanFromPoints } from './geometry-math.mjs';
 import {
   LIMITS, ImportError, safeText, isValidIfcGuid,
@@ -137,29 +137,30 @@ function readContainment(a, modelID) {
 }
 
 // Категории, для которых мы собираем элементы (с учётом наследования подтипов).
-const INTEREST = [
-  ['wall', TYPE.IFCWALL],
-  ['slab', TYPE.IFCSLAB],
-  ['window', TYPE.IFCWINDOW],
-  ['door', TYPE.IFCDOOR],
-  ['space', TYPE.IFCSPACE],
-  ['roof', TYPE.IFCROOF],
-  ['column', TYPE.IFCCOLUMN],
-  ['beam', TYPE.IFCBEAM],
-  ['stair', TYPE.IFCSTAIR],
+// Список ведётся из ifc-types.mjs, чтобы UI категорий и загрузчик не расходились.
+// IfcStairFlight не наследуется от IfcStair и добавляется отдельной строкой.
+export const INTEREST = [
+  ...CATEGORIES.map((c) => [c.key, c.baseType]),
+  ['stair', TYPE.IFCSTAIRFLIGHT],
 ];
 
-function collectProductIds(a, modelID) {
+export function collectProductIds(a, modelID) {
   const byCategory = new Map(); // category -> Set of ids
-  let total = 0;
+  const allIds = new Set();
   for (const [cat, baseType] of INTEREST) {
     const ids = a.GetLineIDsWithType(modelID, baseType, true); // includeInherited
-    const set = new Set();
-    for (let i = 0; i < ids.size(); i++) set.add(ids.get(i));
-    total += set.size;
-    byCategory.set(cat, set);
+    let set = byCategory.get(cat);
+    if (!set) { set = new Set(); byCategory.set(cat, set); }
+    for (let i = 0; i < ids.size(); i++) {
+      const id = ids.get(i);
+      set.add(id);
+      allIds.add(id);
+    }
   }
-  return { byCategory, total };
+  if (byCategory.has('space')) {
+    for (const id of byCategory.get('space')) allIds.add(id);
+  }
+  return { byCategory, total: allIds.size };
 }
 
 // web-ifc отдаёт вершины интерлированными: 6 float на вершину
@@ -277,6 +278,7 @@ function buildModelDataset(a, modelID, { fileName, limits, data }) {
   const planAcc = new Map();    // wallId -> вершины IFC-мм для точной рамки
   let triangleCount = 0;
   let meshCount = 0;
+  const geometryProducts = new Set();
 
   function ensureElement(id) {
     if (elementMap.has(id)) return elementMap.get(id);
@@ -311,6 +313,7 @@ function buildModelDataset(a, modelID, { fileName, limits, data }) {
     }
     const el = ensureElement(id);
     meshCount++;
+    geometryProducts.add(id);
     // графический bbox
     let mnx = Infinity, mny = Infinity, mnz = Infinity;
     let mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
@@ -440,6 +443,7 @@ function buildModelDataset(a, modelID, { fileName, limits, data }) {
     stats: {
       elementCount: elements.length,
       meshCount,
+      geometryProductCount: geometryProducts.size,
       withGeometry,
       triangleCount: Math.round(triangleCount),
       categoryCounts,
