@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { App as IfcApp } from './ifc/app.mjs';
-import { getSession, setElectrical } from './session';
+import { getSession, isCurrentGeneration, setElectrical } from './session';
 import type { ElectricalData } from './session';
 import './ifc/styles.css';
 
@@ -205,6 +205,9 @@ const IfcWorkspace = forwardRef<IfcWorkspaceHandle>(function IfcWorkspace(_props
     const app = new IfcApp() as unknown as IfcAppInstance;
     appRef.current = app;
 
+    // Generation belongs to a project, not to a workspace: switching panels
+    // keeps it, replacing the project invalidates this instance's data.
+    const generation = getSession().generation;
     const session = getSession();
     if (session.ifcBytes) {
       const bytes = session.ifcBytes as Uint8Array;
@@ -213,10 +216,10 @@ const IfcWorkspace = forwardRef<IfcWorkspaceHandle>(function IfcWorkspace(_props
       void (async () => {
         try {
           const ok = await app.loadModelBytes(bytes, name);
-          // Компонент мог быть размонтирован, пока web-ifc разбирал модель.
-          // В этом случае app.dispose() уже пометил экземпляр как уничтоженный
-          // и освободил распарсенную модель внутри loadModelBytes().
-          if (cancelled || appRef.current !== app) return;
+          // Компонент мог быть размонтирован, пока web-ifc разбирал модель;
+          // за это время мог быть открыт другой проект. app.dispose() уже
+          // пометил старый экземпляр как уничтоженный и освободил модель.
+          if (cancelled || appRef.current !== app || !isCurrentGeneration(generation)) return;
           if (ok && electrical) {
             try { app.loadElectrical(electrical); } catch { /* импорт валидируется в app.mjs */ }
           }
@@ -229,10 +232,14 @@ const IfcWorkspace = forwardRef<IfcWorkspaceHandle>(function IfcWorkspace(_props
       // Сначала отсоединяем экземпляр от ref: асинхронный колбэк не должен
       // применять результат загрузки или импорт после размонтирования.
       appRef.current = null;
-      try {
-        const src = app.getIfcSource?.() ?? null;
-        setElectrical(app.getElectricalData?.() ?? null, src?.bytes ?? null, src?.name ?? null);
-      } catch { /* игнорируем ошибки финализации */ }
+      // При смене проекта данные этого экземпляра уже не имеют отношения к
+      // новому проекту — записывать их обратно в сессию нельзя.
+      if (isCurrentGeneration(generation)) {
+        try {
+          const src = app.getIfcSource?.() ?? null;
+          setElectrical(app.getElectricalData?.() ?? null, src?.bytes ?? null, src?.name ?? null);
+        } catch { /* игнорируем ошибки финализации */ }
+      }
       try { app.dispose(); } catch { /* ignore */ }
       if (hostRef.current) hostRef.current.innerHTML = '';
     };

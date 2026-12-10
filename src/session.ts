@@ -5,8 +5,10 @@
 // store so a single `.dinproj` file can carry both the panel project and the
 // IFC/electrical workspace data.
 //
-// This is a pragmatic singleton for a single-window desktop app; it is not a
-// general-purpose state manager and holds only serializable data.
+// All transitions between independent projects go through `adoptProject` or
+// `beginProjectSwitch`. Both bump `generation`, which lets asynchronous IFC
+// loads recognize results belonging to a project that is no longer active.
+// Switching workspaces inside the same project never changes the generation.
 
 import type { Project } from './model';
 
@@ -23,9 +25,24 @@ export interface Session {
   ifcBytes: Uint8Array | null;
   /** Original file name of the imported IFC file. */
   ifcName: string | null;
+  /** Increases on every independent project switch; never on workspace switch. */
+  generation: number;
 }
 
-const session: Session = { panel: null, electrical: null, ifcBytes: null, ifcName: null };
+export interface ProjectSnapshot {
+  panel: Project | null;
+  electrical?: ElectricalData | null;
+  ifcBytes?: Uint8Array | null;
+  ifcName?: string | null;
+}
+
+const session: Session = {
+  panel: null,
+  electrical: null,
+  ifcBytes: null,
+  ifcName: null,
+  generation: 0,
+};
 
 export function getSession(): Session {
   return session;
@@ -45,9 +62,38 @@ export function setElectrical(
   session.ifcName = ifcName;
 }
 
-export function resetSession(): void {
-  session.panel = null;
+/**
+ * Leave the current panel project untouched but detach its IFC workspace.
+ * Use before returning to the start screen or before any operation that may
+ * end with a different project; a cancelled/failed open must not call it.
+ */
+export function beginProjectSwitch(): number {
+  session.generation += 1;
   session.electrical = null;
   session.ifcBytes = null;
   session.ifcName = null;
+  return session.generation;
+}
+
+/**
+ * Install every piece of data that belongs to one independent project in a
+ * single step. Omitted IFC fields clear the previous project's IFC workspace.
+ * Returns the new generation for guarding in-flight asynchronous work.
+ */
+export function adoptProject(snapshot: ProjectSnapshot): number {
+  session.generation += 1;
+  session.panel = snapshot.panel ?? null;
+  session.electrical = snapshot.electrical ?? null;
+  session.ifcBytes = snapshot.ifcBytes ?? null;
+  session.ifcName = snapshot.ifcName ?? null;
+  return session.generation;
+}
+
+/** True only while `token` still describes the active project. */
+export function isCurrentGeneration(token: number): boolean {
+  return session.generation === token;
+}
+
+export function resetSession(): void {
+  adoptProject({ panel: null });
 }

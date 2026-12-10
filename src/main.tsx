@@ -19,7 +19,7 @@ import {nativeFiles} from './nativeFiles';
 import type {RecentProject} from './nativeFiles';
 import IfcWorkspace from './IfcWorkspace';
 import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
-import {getSession, setPanel, setElectrical} from './session';
+import {adoptProject, beginProjectSwitch, getSession, setPanel} from './session';
 import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
 
 const storageKey = 'panel-workbench-v4';
@@ -117,6 +117,9 @@ function App({initial}:{initial:Project|null}) {
   function resizePane(e:ReactPointerEvent<HTMLDivElement>){const p=paneDrag.current;if(!p)return;const width=clamp(p.width+(e.clientX-p.x)*(p.side==='left'?1:-1),180,Math.max(190,Math.min(470,window.innerWidth*.34)));(p.side==='left'?setLeftWidth:setRightWidth)(Math.round(width));}
   const [page, setPage] = useState<'editor' | 'list'>('editor');
   const [workspace, setWorkspace] = useState<'panel' | 'ifc'>('panel');
+  // Remounting the IFC workspace on a project change discards the old viewer
+  // instance; workspace switches inside one project keep the same key.
+  const [projectKey, setProjectKey] = useState(0);
   const ifcRef = useRef<IfcWorkspaceHandle>(null);
   const dinprojInput = useRef<HTMLInputElement>(null);
   const [autosave, setAutosave] = useState(true);
@@ -282,7 +285,12 @@ function App({initial}:{initial:Project|null}) {
     try{await action();}catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
     finally{busyRef.current=false;setFileBusy(false);}
   }
-  function installProject(next:Project,file:string|null=null,changed=false){
+  function installProject(next:Project,file:string|null=null,changed=false,ifc?:IfcSnapshot){
+    // Single entry point for independent project changes: session data and the
+    // viewer instance are replaced together. A panel-only project carries no
+    // IFC/electrical payload, so none of the previous project's model leaks in.
+    adoptProject({panel:next,electrical:ifc?.electrical??null,ifcBytes:ifc?.ifcBytes??null,ifcName:ifc?.ifcName??null});
+    setProjectKey(key=>key+1);
     setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');
   }
   function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
@@ -328,10 +336,11 @@ function App({initial}:{initial:Project|null}) {
       const result=await nativeFiles!.openDinproj(recent);
       if(!result)return;
       const bytes=base64ToBytes(result.data);
-      const {project:next,electrical,ifcBytes}=await unpackUnifiedDinproj(bytes,{parseProject});
+      const {project:next,electrical,ifcBytes,ifcName}=await unpackUnifiedDinproj(bytes,{parseProject});
       await nativeFiles!.accept();
-      setElectrical(electrical,ifcBytes,ifcBytes?'model.ifc':null);
-      installProject(next as Project,result.name);
+      // Adopt the container's IFC data only after a successful open: a cancelled
+      // or failed open leaves the current project and its model untouched.
+      installProject(next as Project,result.name,false,{electrical,ifcBytes,ifcName});
       setNotice('Открыт проект DINPROJ «'+next.title+'»');refreshRecents();
     });
   }
@@ -340,9 +349,8 @@ function App({initial}:{initial:Project|null}) {
     await fileOperation(async()=>{
       if(file.size>200_000_000)throw Error('Файл превышает лимит 200 МБ.');
       const bytes=new Uint8Array(await file.arrayBuffer());
-      const {project:next,electrical,ifcBytes}=await unpackUnifiedDinproj(bytes,{parseProject});
-      setElectrical(electrical,ifcBytes,ifcBytes?'model.ifc':null);
-      installProject(next as Project);
+      const {project:next,electrical,ifcBytes,ifcName}=await unpackUnifiedDinproj(bytes,{parseProject});
+      installProject(next as Project,null,false,{electrical,ifcBytes,ifcName});
       setNotice('Открыт проект DINPROJ «'+next.title+'»');
     });
   }
@@ -352,7 +360,7 @@ function App({initial}:{initial:Project|null}) {
     void fileOperation(async()=>{await nativeFiles?.clear();installProject({...next,customFigures:home?[]:project.customFigures,wireDefaults:wireDraft},null,true);});
   }
   function recoverProject(){if(!recovery)return;void fileOperation(async()=>{await nativeFiles?.clear();installProject(recovery,null,true);setNotice('Локальная копия восстановлена. Сохраните её в отдельный файл.');});}
-  function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();setRecovery(project);setNativeFile(null);setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
+  function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();beginProjectSwitch();setProjectKey(key=>key+1);setRecovery(project);setNativeFile(null);setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       if(busyRef.current){event.preventDefault();return;}
@@ -394,7 +402,7 @@ function App({initial}:{initial:Project|null}) {
   const exportWires=useMemo(()=>project.wires.filter(w=>includedWire(project,w)),[project]);
   const equipment=useMemo(()=>equipmentSummary(project),[project]);
   const exportLength=useMemo(()=>exportWires.reduce((n,w)=>n+routeLength(wireRoute(devices,w,project)),0),[exportWires,devices,project]);
-  function createPanel(){try{generatePanel(panelConfig);if(!mayReplace())return;setProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,wireDefaults:wireDraft,panel:{...panelConfig}});setPast([]);setFuture([]);setActiveLayer('base');resetTemporary();setView(initialView);setPanelDialog(false);setNativeFile(null);setHome(false);dirty.current=true;void nativeFiles?.clear();}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
+  function createPanel(){try{generatePanel(panelConfig);if(!mayReplace())return;installProject({...blankProject('Новый щит','panel'),customFigures:project.customFigures,wireDefaults:wireDraft,panel:{...panelConfig}},null,true);setPanelDialog(false);void nativeFiles?.clear();}catch(e){setError(e instanceof Error?e.message:'Ошибка генератора');}}
   function exportCsv() {
     const rows = [
       ['Оборудование', 'Модель', 'Количество, шт.'], ...equipment.map(item => [item.name, item.code, item.count]), [],
@@ -444,7 +452,7 @@ function App({initial}:{initial:Project|null}) {
         <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта DINPROJ" onChange={event => void openDinprojFile(event)} />
       </header>
 
-      {workspace === 'ifc' ? <IfcWorkspace ref={ifcRef} /> : <>
+      {workspace === 'ifc' ? <IfcWorkspace key={projectKey} ref={ifcRef} /> : <>
       <section className="project-header">
         <div className="project-identity">
           <div className="project-mark"><Layers2 size={21}/></div>

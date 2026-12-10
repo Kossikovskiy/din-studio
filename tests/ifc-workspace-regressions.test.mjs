@@ -10,7 +10,9 @@ import { dirname, resolve } from 'node:path';
 // браузерными проверками в tools/smoke-browser.mjs.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (rel) => readFileSync(resolve(root, rel), 'utf8');
+// Нормализуем переводы строк: на Windows с core.autocrlf=true исходники
+// попадают в рабочее дерево с CRLF, а контракты ниже ищут точные `\n`.
+const read = (rel) => readFileSync(resolve(root, rel), 'utf8').replace(/\r\n?/g, '\n');
 const workspace = read('src/IfcWorkspace.tsx');
 const app = read('src/ifc/app.mjs');
 const css = read('src/ifc/styles.css');
@@ -64,7 +66,7 @@ test('REV-IFC-0001-02: все селекторы IFC-стилей изолиро
 test('REV-IFC-0001-03: результат загрузки не применяется после размонтирования', () => {
   const effect = workspace.slice(workspace.indexOf('useEffect(() =>'), workspace.indexOf('return <div id="ifc-app"'));
   const awaitIndex = effect.indexOf('await app.loadModelBytes(bytes, name)');
-  const guardIndex = effect.indexOf('if (cancelled || appRef.current !== app) return;');
+  const guardIndex = effect.indexOf('if (cancelled || appRef.current !== app || !isCurrentGeneration(generation)) return;');
   const electricalIndex = effect.indexOf('app.loadElectrical(electrical)');
   assert.ok(awaitIndex >= 0 && guardIndex > awaitIndex && electricalIndex > guardIndex);
   const cleanup = effect.slice(effect.indexOf('return () => {'));

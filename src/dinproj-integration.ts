@@ -27,11 +27,17 @@ export { DINPROJ_FORMAT };
 
 export const DINPROJ_ELECTRICAL_PATH = 'electrical/electrical.json';
 export const DINPROJ_IFC_PATH = 'architecture/model.ifc';
+// Optional companion entry: the original file name of model.ifc. Old containers
+// have no such entry and keep opening with DEFAULT_IFC_NAME.
+export const DINPROJ_IFC_NAME_PATH = 'architecture/model.ifc-name';
+export const DEFAULT_IFC_NAME = 'model.ifc';
 
 // Match the IFC workspace's own limits so a container cannot smuggle more than
 // the viewer would accept directly.
 export const MAX_ELECTRICAL_BYTES = 8 * 1024 * 1024;
 export const MAX_IFC_BYTES = 64 * 1024 * 1024;
+export const MAX_IFC_NAME_BYTES = 1024;
+const MAX_SAFE_NAME_BYTES = 200;
 
 export type ElectricalData = Record<string, unknown>;
 
@@ -51,6 +57,8 @@ export interface UnpackedUnified {
   manifest: DinprojManifest;
   electrical: ElectricalData | null;
   ifcBytes: Uint8Array | null;
+  /** Original IFC file name, or `model.ifc` for containers written without it. */
+  ifcName: string;
 }
 
 export interface UnifiedOptions {
@@ -132,6 +140,28 @@ export async function readPreservedEntry(
   return out;
 }
 
+/** Basename safe to store as the IFC entry's companion text file. */
+export function normalizeIfcName(name: string | null | undefined): string {
+  if (typeof name !== 'string') return DEFAULT_IFC_NAME;
+  const base = name.split(/[\\/]/).filter(Boolean).pop() ?? '';
+  let safe = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '_').trim().replace(/[. ]+$/, '');
+  if (!safe) return DEFAULT_IFC_NAME;
+  while (new TextEncoder().encode(safe).length > MAX_SAFE_NAME_BYTES) safe = safe.slice(0, -1);
+  safe = safe.replace(/[. ]+$/, '');
+  return safe || DEFAULT_IFC_NAME;
+}
+
+async function readIfcName(preserved: PreservedEntry[]): Promise<string> {
+  const bytes = await readPreservedEntry(preserved, DINPROJ_IFC_NAME_PATH, MAX_IFC_NAME_BYTES);
+  if (!bytes || bytes.length === 0) return DEFAULT_IFC_NAME;
+  try {
+    const name = new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim();
+    return name ? normalizeIfcName(name) : DEFAULT_IFC_NAME;
+  } catch {
+    return DEFAULT_IFC_NAME;
+  }
+}
+
 export async function packUnifiedDinproj(
   panel: unknown,
   payload: UnifiedPackPayload,
@@ -143,6 +173,7 @@ export async function packUnifiedDinproj(
   }
   if (payload.ifcBytes) {
     extraFiles[DINPROJ_IFC_PATH] = payload.ifcBytes;
+    extraFiles[DINPROJ_IFC_NAME_PATH] = normalizeIfcName(payload.ifcName);
   }
   const { bytes, manifest } = await packDinproj(panel, {
     parseProject: options.parseProject,
@@ -170,6 +201,7 @@ export async function unpackUnifiedDinproj(
   }
 
   const ifcBytes = await readPreservedEntry(preserved, DINPROJ_IFC_PATH, MAX_IFC_BYTES);
+  const ifcName = await readIfcName(preserved);
 
-  return { project, manifest, electrical, ifcBytes };
+  return { project, manifest, electrical, ifcBytes, ifcName };
 }
