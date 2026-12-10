@@ -39,7 +39,10 @@
 | [research/3d-engines.md](research/3d-engines.md) | RU | исследование | Кандидаты 3D/IFC (не запускались) |
 | [research/branches.md](research/branches.md) | RU | исследование | Обзор исследовательских веток и их статус |
 | [integrations/etm.md](integrations/etm.md) | RU | исследование | ЭТМ iPRO read-only, без заказов |
-| [development-workflow.md](development-workflow.md) | RU | процесс | Единая структура окружений, стандарт имён, перечень на сохранение/удаление (INFRA-0001) |
+| [development-workflow.md](development-workflow.md) | RU | процесс | Единая структура окружений, стандарт имён, перечень на сохранение/удаление (INFRA-0001), локальные агенты OpenCode |
+| [integration/alpha-5.1.md](integration/alpha-5.1.md) | RU | передача | Пакет Alpha 5.1 для Codex: HEAD, порядок интеграции, пересечения, критерии готовности |
+| [known-issues.md](known-issues.md) | RU | риски | Открытые вопросы после работ 7–10.12.2026, включая отложенные пункты IFC |
+| [reports/DOCS-0001.md](reports/DOCS-0001.md) | RU | отчёт | Итоговая консолидация DOCS-0001 и подготовка Alpha 5.1 |
 | [audits/environment-audit-2026-12-10.md](audits/environment-audit-2026-12-10.md) | RU | аудит | Аудит рабочих окружений 10.12.2026 и проверка резервных копий |
 | [audits/oss-readiness-2026-12-08.md](audits/oss-readiness-2026-12-08.md) | RU | аудит | Сохранённый OSS-аудит готовности к публикации |
 
@@ -64,6 +67,7 @@
 - `docs/perf-large-boards.md` — `perf/large-boards`;
 - `docs/research/pixi-renderer.md` — `deepseek/pixi-renderer`;
 - `docs/research/ifc-viewer.md` — `deepseek/ifc-viewer`;
+- [alpha-5-ifc-ux.md](alpha-5-ifc-ux.md) — `fix/alpha-5-ifc-ux` (отчёт IFC-0002 и скриншоты в `screenshots/alpha-5-ifc-ux/`);
 - `docs/ci.md` — `gigachat/oss-infrastructure`;
 - `poc/dinproj-format/README.md` — `deepseek/dinproj-format`.
 
