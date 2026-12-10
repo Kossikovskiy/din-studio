@@ -80,6 +80,7 @@ const IFC_HTML = `
   </aside>
   <main id="stage" class="ifc-stage">
     <div id="canvas" class="ifc-canvas"></div>
+    <div id="tools" class="tools" role="toolbar" aria-label="Инструменты IFC"></div>
     <div id="empty" class="ifc-empty">
       <div class="empty-card">
         <b>Модель не загружена</b>
@@ -206,25 +207,33 @@ const IfcWorkspace = forwardRef<IfcWorkspaceHandle>(function IfcWorkspace(_props
 
     const session = getSession();
     if (session.ifcBytes) {
+      const bytes = session.ifcBytes as Uint8Array;
+      const name = session.ifcName || 'model.ifc';
+      const electrical = session.electrical;
       void (async () => {
-        const ok = await app.loadModelBytes(session.ifcBytes as Uint8Array, session.ifcName || 'model.ifc');
-        if (ok && session.electrical) {
-          try { app.loadElectrical(session.electrical); } catch { /* импорт валидируется в app.mjs */ }
-        }
+        try {
+          const ok = await app.loadModelBytes(bytes, name);
+          // Компонент мог быть размонтирован, пока web-ifc разбирал модель.
+          // В этом случае app.dispose() уже пометил экземпляр как уничтоженный
+          // и освободил распарсенную модель внутри loadModelBytes().
+          if (cancelled || appRef.current !== app) return;
+          if (ok && electrical) {
+            try { app.loadElectrical(electrical); } catch { /* импорт валидируется в app.mjs */ }
+          }
+        } catch { /* состояние размонтированного приложения не изменяем */ }
       })();
     }
 
     return () => {
       cancelled = true;
-      const current = appRef.current;
-      if (current) {
-        try {
-          const src = current.getIfcSource?.() ?? null;
-          setElectrical(current.getElectricalData?.() ?? null, src?.bytes ?? null, src?.name ?? null);
-        } catch { /* игнорируем ошибки финализации */ }
-        try { current.dispose(); } catch { /* ignore */ }
-      }
+      // Сначала отсоединяем экземпляр от ref: асинхронный колбэк не должен
+      // применять результат загрузки или импорт после размонтирования.
       appRef.current = null;
+      try {
+        const src = app.getIfcSource?.() ?? null;
+        setElectrical(app.getElectricalData?.() ?? null, src?.bytes ?? null, src?.name ?? null);
+      } catch { /* игнорируем ошибки финализации */ }
+      try { app.dispose(); } catch { /* ignore */ }
       if (hostRef.current) hostRef.current.innerHTML = '';
     };
   }, []);

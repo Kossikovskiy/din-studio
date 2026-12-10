@@ -54,6 +54,32 @@ try {
   await page.waitForTimeout(800);
   check('IFC-рабочее пространство смонтировано', await page.locator('#ifc-app').count() === 1);
 
+  // REV-IFC-0001-01: восемь кнопок инструментов, активное состояние и горячие клавиши.
+  const tools = page.locator('#tools .tool');
+  await page.waitForFunction(() => document.querySelectorAll('#tools .tool').length === 8, null, { timeout: 10000 });
+  const toolKeys = await tools.evaluateAll((nodes) => nodes.map((n) => n.dataset.tool));
+  check('панель #tools содержит 8 инструментов', toolKeys.join(',') === 'select,socket,switch,light,junction,panel,cable,measure', toolKeys.join(','));
+  const visibleTools = await tools.evaluateAll((nodes) => nodes.every((n) => {
+    const r = n.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.top >= 0 && r.left >= 0;
+  }));
+  check('все кнопки инструментов видимы', visibleTools);
+  check('активный инструмент — выбор', await page.locator('#tools .tool.active').getAttribute('data-tool') === 'select');
+
+  for (const key of toolKeys) {
+    await page.locator(`#tools .tool[data-tool="${key}"]`).click();
+    const stateTool = await page.evaluate(() => window.__poc.getState().tool);
+    const activeTool = await page.locator('#tools .tool.active').getAttribute('data-tool');
+    check(`кнопка «${key}» переключает инструмент мышью`, stateTool === key && activeTool === key);
+  }
+  for (const [hotkey, key] of [['v', 'select'], ['1', 'socket'], ['2', 'switch'], ['3', 'light'],
+    ['4', 'junction'], ['5', 'panel'], ['c', 'cable'], ['m', 'measure']]) {
+    await page.keyboard.press(hotkey);
+    const stateTool = await page.evaluate(() => window.__poc.getState().tool);
+    const activeTool = await page.locator('#tools .tool.active').getAttribute('data-tool');
+    check(`горячая клавиша ${hotkey.toUpperCase()} → ${key}`, stateTool === key && activeTool === key);
+  }
+
   // Загружаем встроенную тестовую модель через API
   const loaded = await page.evaluate(async () => {
     if (!window.__poc) return 'no __poc api';
@@ -63,6 +89,29 @@ try {
     return { elementCount: st.elementCount, ready: st.ready, schema: st.schema, lastError: st.lastError };
   });
   check('IFC-модель загружена', loaded && loaded.ready === true && loaded.elementCount > 0, JSON.stringify(loaded));
+  await page.evaluate(() => { window.__firstModelId = window.__poc.getMemory().modelID; });
+
+  // Геометрические измерения: параметры стены, положение точки на ней и
+  // обратимое преобразование IFC (мм, Z-up) <-> Three.js (м, Y-up).
+  const geometry = await page.evaluate(() => {
+    const api = window.__poc;
+    const wall = api.getElements('wall')[0];
+    if (!wall) return { error: 'нет стены' };
+    const plan = api.getWallPlan(wall.id);
+    if (!plan) return { error: 'нет плана стены' };
+    const mid = { x: (plan.cornerA.x + plan.cornerB.x) / 2, y: (plan.cornerA.y + plan.cornerB.y) / 2 };
+    const measured = api.measureOnWall(wall.id, mid);
+    const back = api.graphicsToIfc(api.ifcToGraphics({ x: 1234, y: -567, z: 890 }));
+    return {
+      lengthMm: plan.lengthMm,
+      thicknessMm: plan.thicknessMm,
+      angleFinite: Number.isFinite(plan.angleDeg ?? 0),
+      withinLength: measured?.withinLength === true,
+      roundTripMm: Math.max(Math.abs(back.x - 1234), Math.abs(back.y + 567), Math.abs(back.z - 890)),
+    };
+  });
+  check('геометрические измерения', geometry.lengthMm > 0 && geometry.thicknessMm > 0
+    && geometry.angleFinite && geometry.withinLength && geometry.roundTripMm < 1e-6, JSON.stringify(geometry));
 
   // Размещаем электроточку на стене (по данным модели)
   const placed = await page.evaluate(async () => {
@@ -81,6 +130,34 @@ try {
   // Строим трассы
   const cables = await page.evaluate(() => window.__poc.buildCables({ cableHeightMm: 2300, slackPercent: 10 }));
   check('кабельные трассы построены', Array.isArray(cables) && cables.length >= 0, `участков: ${cables?.length}`);
+
+  // REV-IFC-0001-03/04: быстрый переход в Щитовую во время загрузки модели.
+  await page.evaluate(() => {
+    window.__oldApp = window.__poc.app;
+    window.__oldLoad = window.__oldApp.loadDefaultModel().catch(() => false);
+  });
+  await page.locator('.navigation button', { hasText: 'Щитовая' }).click();
+  await page.waitForTimeout(2500);
+  const cancelled = await page.evaluate(() => ({
+    disposed: window.__oldApp._disposed === true,
+    modelReleased: window.__oldApp.model === null,
+    raf: window.__oldApp._hoverRaf,
+    timers: window.__oldApp._timers.size,
+    ready: document.body.dataset.ready,
+  }));
+  check('отменённая загрузка освобождена', cancelled.disposed && cancelled.modelReleased
+    && cancelled.raf === 0 && cancelled.timers === 0 && !cancelled.ready, JSON.stringify(cancelled));
+
+  await page.locator('.navigation button', { hasText: 'IFC 3D' }).click();
+  await page.waitForFunction(() => window.__poc?.getState?.().ready === true, null, { timeout: 20000 });
+  const reopened = await page.evaluate(() => ({
+    tools: document.querySelectorAll('#tools .tool').length,
+    elementCount: window.__poc.getState().elementCount,
+    modelID: window.__poc.getMemory().modelID,
+    firstModelId: window.__firstModelId,
+  }));
+  check('повторное открытие IFC и новые ресурсы', reopened.tools === 8 && reopened.elementCount > 0
+    && reopened.modelID != null && reopened.modelID !== reopened.firstModelId, JSON.stringify(reopened));
 
   // Возвращаемся в Щитовую
   await page.locator('.navigation button', { hasText: 'Щитовая' }).click();

@@ -39,6 +39,24 @@ function el(tag, className, text) {
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
 const $ = (id) => document.getElementById(id);
+
+// Отложенная задача, привязанная к жизненному циклу приложения.
+// После dispose() запланированные колбэки не выполняются.
+function schedule(app, fn, ms) {
+  if (app._disposed) return 0;
+  const id = setTimeout(() => {
+    app._timers.delete(id);
+    if (!app._disposed) fn();
+  }, ms);
+  app._timers.add(id);
+  return id;
+}
+
+function cancelScheduled(app, id) {
+  if (!id) return;
+  clearTimeout(id);
+  app._timers.delete(id);
+}
 const CATEGORY_LABELS = Object.fromEntries(
   CATEGORIES.map((c) => [c.key, c.label]),
 );
@@ -69,6 +87,10 @@ export class App {
     this._cableFrom = null;
     this._hoverRaf = 0;
     this._hoverEvent = null;
+    // Все отложенные задачи (сворачивание панелей, debounce resize, revoke URL)
+    // регистрируются здесь, чтобы dispose() гарантированно их отменил.
+    this._timers = new Set();
+    this._disposed = false;
     this._wireUi();
     this._wireLayout();
     this._wireCanvas();
@@ -317,20 +339,20 @@ export class App {
     $('btn-collapse-left')?.addEventListener('click', () => {
       app.classList.toggle('left-collapsed');
       this._layoutUser.left = true;
-      setTimeout(() => this.viewer.resize(), 180);
+      schedule(this, () => this.viewer.resize(), 180);
     });
     $('btn-collapse-right')?.addEventListener('click', () => {
       app.classList.toggle('right-collapsed');
       this._layoutUser.right = true;
-      setTimeout(() => this.viewer.resize(), 180);
+      schedule(this, () => this.viewer.resize(), 180);
     });
     // На ноутбуках не отнимаем место у 3D; при возврате окна — разворачиваем,
     // если пользователь не сворачивал панель вручную.
     applyAutoLayout();
-    let timer = 0;
+    this._resizeDebounce = 0;
     this._onWindowResize = () => {
-      clearTimeout(timer);
-      timer = setTimeout(applyAutoLayout, 120);
+      cancelScheduled(this, this._resizeDebounce);
+      this._resizeDebounce = schedule(this, applyAutoLayout, 120);
     };
     window.addEventListener('resize', this._onWindowResize);
   }
@@ -383,12 +405,13 @@ export class App {
   }
 
   _updateHover(clientX, clientY) {
+    if (this._disposed) return;
     this._hoverEvent = { clientX, clientY };
     if (this._hoverRaf) return;
     this._hoverRaf = requestAnimationFrame(() => {
       this._hoverRaf = 0;
       const e = this._hoverEvent;
-      if (e) this._doHover(e.clientX, e.clientY);
+      if (e && !this._disposed) this._doHover(e.clientX, e.clientY);
     });
   }
 
@@ -563,6 +586,9 @@ export class App {
       assertByteLimit(bytes, limits.maxIfcBytes ?? LIMITS.maxIfcBytes, 'IFC');
       model = await loadIfcModel(bytes, { fileName, limits: { ...LIMITS, ...(limits || {}) } });
     } catch (err) {
+      // Разбор мог завершиться уже после dispose(): в уничтоженное приложение
+      // не пишем в DOM и не оставляем сообщение в глобальном статусе.
+      if (this._disposed) return false;
       const message = describeImportError(err);
       this.lastError = { code: err?.code || 'IMPORT_FAILED', message };
       document.body.dataset.lastError = message;
@@ -570,6 +596,13 @@ export class App {
       return false;
     }
     const t1 = performance.now();
+
+    // Отменённая загрузка: распарсенную модель нужно закрыть в WASM,
+    // не добавляя её в сцену и не меняя состояние уничтоженного приложения.
+    if (this._disposed) {
+      disposeModel(model);
+      return false;
+    }
 
     // Успех: заменяем модель, освобождая предыдущую (WASM-модель и сцену Three.js).
     const previous = this.model;
@@ -1157,7 +1190,7 @@ export class App {
     a.href = URL.createObjectURL(blob);
     a.download = 'electrical.json';
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    schedule(this, () => URL.revokeObjectURL(a.href), 1000);
     return data;
   }
 
@@ -1201,18 +1234,33 @@ export class App {
     return entries;
   }
 
-  // Освободить все ресурсы приложения (WASM-модель, сцена, обработчики).
-  // Используется при выгрузке страницы и в тестах на утечки.
+  // Освободить все ресурсы приложения (WASM-модель, сцена, обработчики,
+  // отложенные задачи и ожидающий requestAnimationFrame). Повторный вызов
+  // безопасен: асинхронная загрузка может завершиться после dispose().
   dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
     try { window.removeEventListener('keydown', this._onKeyDown); } catch { /* ignore */ }
     try { if (this._onWindowResize) window.removeEventListener('resize', this._onWindowResize); } catch { /* ignore */ }
+    if (this._hoverRaf) {
+      try { cancelAnimationFrame(this._hoverRaf); } catch { /* ignore */ }
+      this._hoverRaf = 0;
+    }
+    this._hoverEvent = null;
+    for (const id of this._timers || []) {
+      try { clearTimeout(id); } catch { /* ignore */ }
+    }
+    this._timers?.clear();
+    this._resizeDebounce = 0;
     if (this._statusTimer) { clearInterval(this._statusTimer); this._statusTimer = null; }
     if (this.model) { disposeModel(this.model); this.model = null; }
     this.viewer.dispose();
     document.body.dataset.ready = '';
+    try { if (window.__poc?.app === this) delete window.__poc; } catch { /* ignore */ }
   }
 
   setStatus(msg, isError = false) {
+    if (this._disposed) return;
     const node = $('status');
     if (node) {
       node.textContent = msg; // только текст
@@ -1227,7 +1275,8 @@ export class App {
       app,
       async ready() {
         const t0 = Date.now();
-        while (document.body.dataset.ready !== '1' && Date.now() - t0 < 30000) { await new Promise((r) => setTimeout(r, 30)); }
+        while (!app._disposed && document.body.dataset.ready !== '1' && Date.now() - t0 < 30000) { await new Promise((r) => setTimeout(r, 30)); }
+        if (app._disposed) throw new Error('app disposed');
         if (document.body.dataset.ready !== '1') throw new Error('model not ready');
         return true;
       },
