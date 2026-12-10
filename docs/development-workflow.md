@@ -64,3 +64,38 @@
 3. Перенос уникальных наработок в новые задачи с ID и ветками по стандарту раздела 2.
 4. Проверка восстановления из Archive повторными `git apply --check` / `git bundle verify` / SHA-256.
 5. Только после этого — согласованные merge/push и удаление временных worktree.
+
+## 5. Локальные агенты OpenCode (`DOCS-0001`, 2026-12-10)
+
+Команда использует определения локальных агентов проекта в `.opencode/agents/`. До `DOCS-0001` эти файлы были незатрекированными; проверенные определения подготовлены к хранению в Git без изменения системных промтов и разрешений.
+
+| Агент | Файл | Шаги | Назначение |
+| --- | --- | --- | --- |
+| DIN-Developer | `.opencode/agents/din-developer.md` | 60 | реализация задач, тесты, отчёты в `docs/reports/` |
+| DIN-Reviewer | `.opencode/agents/din-reviewer.md` | 50 | независимое ревью без изменения кода, отчёты в `docs/reviews/` |
+| DIN-UX | `.opencode/agents/din-ux.md` | 20 | UX/UI-оценка и рекомендации без изменения кода |
+| DIN-Docs | `.opencode/agents/din-docs.md` | 20 | документация, отчёты, инструкции по сборке и выпуску |
+| DIN-Experiment | `.opencode/agents/din-experiment.md` | 40 | изолированные PoC и исследования в `docs/research/` |
+
+Проверено:
+
+- все пять определений имеют `mode: primary` и запрет подагентов;
+- у DIN-Reviewer и DIN-UX изменение кода и изменение Git запрещены;
+- у DIN-Docs общий `edit: deny`, а запись разрешена только для `docs/*`, `README.md`, `ROADMAP.md` и `BUILD.md`;
+- содержимое файлов совпадает в восьми проверенных worktree;
+- в текущих файлах не найдены API-ключи, пароли, токены, машинозависимые абсолютные пути и конфигурация других проектов.
+
+Глобальные настройки OpenCode и проект CRM не изменялись. Изменение промтов или разрешений агентов требует отдельного согласования.
+
+## 6. Фактические HEAD на 2026-12-10 (`DOCS-0001`)
+
+| Ветка | HEAD |
+| --- | --- |
+| `integration/alpha-5` | `a3e78ac2232a7a5a49217a6f057964d84d221726` |
+| `fix/alpha-5-panel-interaction` | `9464a286707e0ecdcfd73c9bf024aad63d3aed05` |
+| `fix/portable-distribution` | `094940532aa2b4d42dd2010ab7c4b6d540cb4dab` |
+| `fix/alpha-5-ifc-ux` | `550f8afa6823cc020fe1aea801749232bb916005` |
+| `docs/INFRA-0003-worktree-cleanup` | `2f7be1d8963708ce3323c83ceb9c1ed7f784d93c` |
+| `docs/DOCS-0001-alpha-5.1-handoff` | `274da9a745699016d13851a62cf683a759a7db84` (пакет); текущий HEAD — см. Git |
+
+Локальные ветки `fix/alpha-5-panel-interaction` и `fix/alpha-5-ifc-ux` опережают свои удалённые версии; `fix/portable-distribution` не имеет upstream. При передаче Codex следует использовать локальные HEAD. Подробности — [docs/integration/alpha-5.1.md](integration/alpha-5.1.md).
