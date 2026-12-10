@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const source=fs.readFileSync(new URL('../src/model.ts',import.meta.url),'utf8').replace("import equipmentLibrary from './equipment-library.json';",'const equipmentLibrary = '+fs.readFileSync(new URL('../src/equipment-library.json',import.meta.url),'utf8')+';').replace("import terminalCatalogData from './terminal-catalog.json';",'const terminalCatalogData = '+fs.readFileSync(new URL('../src/terminal-catalog.json',import.meta.url),'utf8')+';');
+const js=stripTypeScriptTypes(source,{mode:'strip'});
+const m=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const testBase = [ ['mcb1',18,1],['mcb2',36,2],['mcb3',54,3],['rcd4',72,4] ].map(([id,width,poles])=>({id,name:id,brand:'Test fixture',series:'',category:'Test fixture',code:id,prefix:'QF',width,height:60,svg:'<svg xmlns="http://www.w3.org/2000/svg"><rect width="18" height="60"/></svg>',source:'test only',license:'test',contacts:['top','bottom'].flatMap(side=>Array.from({length:poles},(_,pole)=>({side,id:side+'-'+pole,x:(pole+.5)*width/poles,y:side==='top'?0:60,name:String(pole*2+(side==='top'?1:2))}))),snapPoints:[],snapLines:[],variants:[]}));
+m.registerEmbeddedFigures(m.exportFigureLibrary(testBase));
+m.setCustomFigures([]);
+const device=(id,model,x,y,layerId='base')=>({id,model,x,y,layerId,label:id,notes:''});
+const panel=overrides=>({...m.blankProject('panel-test','panel'),panel:{...m.defaultPanel,...overrides}});
+const railsOf=board=>board.panelParts.filter(part=>part.kind==='rail');
+const railCenter=part=>part.y+9;
+const onGrid=(x,part,pitch)=>Math.abs(((x-part.x)/pitch)-Math.round((x-part.x)/pitch))<1e-9;
+
+test('panel: device snaps to a module slot on the nearest DIN rail',()=>{
+  const board=m.projectEnclosure(panel());
+  const rails=railsOf(board);
+  assert.ok(rails.length>=2);
+  const model=m.getModel('mcb2');
+  const target=rails[1];
+  const point=m.positionDevice({x:target.x+47,y:railCenter(target)+20},model,true,board);
+  assert.ok(point);
+  assert.equal(point.y,railCenter(target)-model.height/2);
+  assert.ok(onGrid(point.x,target,board.pitch),'x должен стоять на модульной сетке');
+  assert.ok(point.x>=target.x&&point.x+model.width<=target.x+target.width+1e-9);
+});
+
+test('panel: x never lands on a half-module slot',()=>{
+  const board=m.projectEnclosure(panel());
+  const model=m.getModel('mcb1');
+  for(const x of [41,49,53,67,101,143]) {
+    const point=m.positionDevice({x,y:railCenter(railsOf(board)[0])},model,true,board);
+    assert.ok(point);
+    assert.ok(onGrid(point.x,railsOf(board)[0],board.pitch),'x='+x+' дал '+point.x);
+  }
+});
+
+test('panel: occupied slot resolves to the nearest free module on the same rail',()=>{
+  const project=panel();
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  const model=m.getModel('mcb2');
+  const first={...device('q1','mcb2',0,0),x:rail.x,y:railCenter(rail)-model.height/2};
+  const point=m.positionDevice({x:rail.x+4,y:railCenter(rail)},model,true,board,[first]);
+  assert.ok(point);
+  assert.equal(point.x,rail.x+2*board.pitch);
+  assert.equal(point.y,railCenter(rail)-model.height/2);
+});
+
+test('panel: real catalog graphics (frames, busbars, combs, pins) do not magnetize',()=>{
+  const library=JSON.parse(fs.readFileSync(fileURLToPath(new URL('../src/equipment-library.json',import.meta.url)),'utf8'));
+  const board=m.projectEnclosure(panel());
+  const rail=railsOf(board)[0];
+  const graphics=library.models.filter(model=>model.graphic);
+  assert.ok(graphics.length>=8,'в каталоге должны быть графические фигуры');
+  for(const sample of graphics){
+    const model=m.getModel(sample.id);
+    assert.equal(m.railMounted(model),false,sample.name+' не монтируется на рейку');
+    const point=m.positionDevice({x:rail.x+31,y:railCenter(rail)+40},model,true,board);
+    if(model.width<=board.width&&model.height<=board.height){
+      assert.ok(point);
+      assert.notEqual(point.y,railCenter(rail)-model.height/2,sample.name+' не должен вставать на рейку');
+    } else assert.equal(point,undefined,sample.name+' больше щита');
+  }
+});
+
+test('explicit din flag overrides the graphic heuristic',()=>{
+  const model={...m.getModel('mcb2'),graphic:true,din:true,name:'Гребёнка 4Р'};
+  assert.equal(m.railMounted(model),true);
+  const off={...m.getModel('mcb2'),din:false};
+  assert.equal(m.railMounted(off),false);
+});
+
+test('panel: oversized device is still placed instead of staying frozen',()=>{
+  const board=m.projectEnclosure(panel());
+  const wide={id:'wide-fixture',name:'wide',width:railsOf(board)[0].width+40,height:60,graphic:false,contacts:[]};
+  const point=m.positionDevice({x:10,y:120},wide,true,board);
+  assert.ok(point,'аппарат шире рейки не должен терять позицию');
+  assert.ok(point.x>=0&&point.x+wide.width<=board.width+1e-9);
+  assert.ok(point.y>=0&&point.y+wide.height<=board.height+1e-9);
+  assert.notEqual(point.y,railCenter(railsOf(board)[0])-wide.height/2);
+});
+
+test('panel: disabling snap keeps free placement inside the sheet',()=>{
+  const board=m.projectEnclosure(panel());
+  const model=m.getModel('mcb2');
+  const point=m.positionDevice({x:63.3,y:203.7},model,false,board);
+  assert.deepEqual(point,m.clampFreePoint({x:63.3,y:203.7},model,board.width-model.width,board.height-model.height,board));
+  assert.equal(point.x,63.3);
+  assert.equal(point.y,203.7);
+});
+
+test('panel: auto placement fills whole module slots in order',()=>{
+  const project=panel({modulesPerRail:6,totalModules:6,rows:1});
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  for(const [index,id] of ['mcb2','mcb2','mcb1'].entries()){
+    const point=m.findSlot(m.getModel(id),project.devices,board);
+    assert.ok(point);
+    assert.ok(onGrid(point.x,rail,board.pitch),'findSlot дал '+point.x);
+    project.devices.push(device('slot'+index,id,point.x,point.y));
+  }
+  assert.deepEqual(project.devices.map(item=>item.x-rail.x),[0,36,72]);
+});
+
+const panelWithDevices=()=>{
+  const project=panel();
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  const model=m.getModel('mcb1');
+  project.devices=[device('d1','mcb1',rail.x,railCenter(rail)-model.height/2),device('d2','mcb1',rail.x+board.pitch,railCenter(rail)-model.height/2)];
+  return {project,board,rail};
+};
+const wireFixture=()=>({id:'w1',index:7,from:{device:'d1',side:'top',pole:0,contactId:'top-0'},to:{device:'d2',side:'top',pole:0,contactId:'top-0'},color:m.wireColors[0].value,section:1.5,layerId:'base',waypoints:[{x:0,y:12}],sourceRoute:[{x:0,y:0},{x:4,y:4}],conductor:'1',cableName:'W1',sourceEndLabels:{start:'X1:1',end:'X2:2'}});
+
+test('endpoint magnet finds the contact under the pointer and ignores far drops',()=>{
+  const {project}=panelWithDevices();
+  const contact={device:'d2',side:'bottom',pole:0};
+  const spot=m.contactPoint(project.devices,contact);
+  assert.deepEqual(m.findEndpointAt(project.devices,{x:spot.x+2,y:spot.y+2},8),{...contact,contactId:'bottom-0'});
+  assert.deepEqual(m.findEndpointAt(project.devices,spot,0),{...contact,contactId:'bottom-0'});
+  assert.equal(m.findEndpointAt(project.devices,{x:spot.x+40,y:spot.y+40},8),undefined);
+});
+
+test('endpoint magnet prefers the nearest contact when several are in range',()=>{
+  const {project}=panelWithDevices();
+  const model=m.getModel('mcb1');
+  const bottom=m.contactPoint(project.devices,{device:'d2',side:'bottom',pole:0});
+  const target=m.findEndpointAt(project.devices,{x:bottom.x,y:bottom.y-6},8);
+  assert.equal(target.side,'bottom');
+  const top=m.contactPoint(project.devices,{device:'d2',side:'top',pole:0});
+  const nearTop=m.findEndpointAt(project.devices,{x:top.x,y:top.y+6},8);
+  assert.equal(nearTop.side,'top');
+  assert.ok(model);
+});
+
+test('retargeting a wire end keeps identity, markings and waypoints',()=>{
+  const {project}=panelWithDevices();
+  const wire=wireFixture();
+  const target={device:'d1',side:'bottom',pole:0,contactId:'bottom-0'};
+  const result=m.retargetWire(wire,'end',target,[wire]);
+  assert.ok(!('error' in result));
+  assert.equal(result.wire.id,wire.id);
+  assert.equal(result.wire.index,wire.index);
+  assert.equal(result.wire.color,wire.color);
+  assert.equal(result.wire.section,wire.section);
+  assert.equal(result.wire.layerId,wire.layerId);
+  assert.deepEqual(result.wire.waypoints,wire.waypoints,'ручные точки маршрута сохраняются');
+  assert.equal(result.wire.conductor,'1');
+  assert.equal(result.wire.cableName,'W1');
+  assert.deepEqual(result.wire.sourceEndLabels,{start:'X1:1',end:''},'подпись второго конца остаётся');
+  assert.deepEqual(result.wire.from,wire.from);
+  assert.deepEqual(result.wire.to,target);
+  assert.equal(result.wire.sourceRoute,undefined,'импортированная трасса должна сбрасываться');
+  assert.ok(project.devices.length===2);
+});
+
+test('retargeting the start end only touches from',()=>{
+  const wire=wireFixture();
+  const target={device:'d2',side:'bottom',pole:0,contactId:'bottom-0'};
+  const result=m.retargetWire(wire,'start',target,[wire]);
+  assert.ok(!('error' in result));
+  assert.deepEqual(result.wire.from,target);
+  assert.deepEqual(result.wire.to,wire.to);
+});
+
+test('dropping a wire end on its own contact keeps route and labels',()=>{
+  const wire=wireFixture();
+  const result=m.retargetWire(wire,'start',wire.from,[wire]);
+  assert.ok(!('error' in result));
+  assert.equal(result.wire,wire,'провод не меняется');
+  assert.deepEqual(result.wire.sourceRoute,wire.sourceRoute);
+  assert.deepEqual(result.wire.sourceEndLabels,wire.sourceEndLabels);
+  assert.deepEqual(result.wire.waypoints,wire.waypoints);
+});
+
+test('retargeting rejects a loop on one contact and duplicate wires',()=>{
+  const wire=wireFixture();
+  const same=m.retargetWire(wire,'end',wire.from,[wire]);
+  assert.ok('error' in same);
+  assert.match(same.error,/различаться/);
+  const twin={...wire,id:'w2',from:wire.from,to:{device:'d1',side:'bottom',pole:0,contactId:'bottom-0'}};
+  const duplicate=m.retargetWire(wire,'end',twin.to,[wire,twin]);
+  assert.ok('error' in duplicate);
+  assert.match(duplicate.error,/уже есть провод/);
+});
+
+test('retargeted wire keeps route recomputation and survives JSON roundtrip',()=>{
+  const {project}=panelWithDevices();
+  const wire=wireFixture();
+  project.wires=[wire];
+  const target={device:'d1',side:'bottom',pole:0,contactId:'bottom-0'};
+  const result=m.retargetWire(wire,'end',target,[wire]);
+  assert.ok(!('error' in result));
+  project.wires=[result.wire];
+  const saved=m.parseProject(JSON.stringify(project));
+  assert.deepEqual(saved.wires[0].to,target);
+  assert.equal(saved.wires[0].index,7);
+  assert.deepEqual(saved.wires[0].waypoints,wire.waypoints);
+  const points=m.wireRoute(saved.devices,saved.wires[0],saved);
+  const end=m.contactPoint(saved.devices,target);
+  const reached=points[points.length-1];
+  assert.ok(Math.hypot(reached.x-end.x,reached.y-end.y)<1e-6,'маршрут должен заканчиваться на новом контакте');
+});
+
+test('panel: findSlot keeps a tall device inside the panel vertically',()=>{
+  const project=panel({modulesPerRail:6,totalModules:6,rows:1});
+  const board=m.projectEnclosure(project);
+  const tall={...m.getModel('mcb1'),height:board.height-20};
+  const point=m.findSlot(tall,[],board);
+  assert.ok(point,'findSlot должен найти свободную позицию в листе');
+  assert.ok(point.y>=-1e-9&&point.y+tall.height<=board.height+1e-9,
+    `findSlot дал y=${point.y} при высоте ${tall.height} и высоте щита ${board.height}`);
+  for(const rail of railsOf(board))assert.notEqual(point.y,railCenter(rail)-tall.height/2,'высокий аппарат не должен висеть на рейке');
+});
+
+test('panel: a full rail makes panelRailSlot return no occupied position',()=>{
+  const project=panel({modulesPerRail:6,totalModules:6,rows:1});
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  const model=m.getModel('mcb1');
+  const devices=Array.from({length:6},(_,i)=>device('full-'+i,'mcb1',rail.x+i*board.pitch,railCenter(rail)-model.height/2));
+  const occupied=devices[3];
+  assert.equal(m.panelRailSlot({x:occupied.x,y:occupied.y},model,board,devices),undefined,'полная рейка не должна возвращать занятый слот');
+  assert.ok(m.positionDevice({x:occupied.x,y:occupied.y},model,true,board,devices),'полная рейка не должна замораживать размещение');
+});
+
+test('explicit din:false survives figure validation, project reopen and panel rail logic',()=>{
+  const source={...testBase[0],id:'din-off',name:'Графика без рейки',graphic:true,din:false};
+  const figures=m.validateLibrary([source]);
+  assert.equal(figures[0].din,false,'валидация фигуры не должна терять явный false');
+  const project=panel();
+  project.customFigures=figures;
+  project.devices=[device('d','din-off',0,0)];
+  const saved=m.parseProject(JSON.stringify(project));
+  assert.equal(saved.layout,'panel','тест должен проверять путь panelRailSlot');
+  assert.equal(saved.customFigures[0].din,false,'после открытия проекта флаг должен остаться');
+  m.setCustomFigures(saved.customFigures);
+  try{
+    const model=m.getModel('din-off');
+    assert.ok(model);
+    assert.equal(model.din,false,'figureModels должны сохранять явный false');
+    assert.equal(m.railMounted(model),false);
+    assert.equal(m.deviceFits({x:0,y:0},model,[device('q','mcb1',0,0)]),true);
+    const board=m.projectEnclosure(saved);
+    assert.ok(board.panelParts?.some(part=>part.kind==='rail'),'щит должен содержать panelParts');
+    const rail=railsOf(board)[0];
+    const probe={x:rail.x+board.pitch,y:railCenter(rail)+20};
+    const mounted={...model,din:true};
+    const slot=m.panelRailSlot(probe,mounted,board);
+    assert.ok(slot,'контроль: монтируемая модель получает слот на рейке');
+    assert.equal(slot.y,railCenter(rail)-model.height/2);
+    assert.deepEqual(m.positionDevice(probe,mounted,true,board),slot,'positionDevice должен идти через panelRailSlot');
+    const point=m.positionDevice(probe,model,true,board);
+    assert.ok(point);
+    assert.notEqual(point.y,slot.y,'din:false не должен прилипать к рейке в layout: panel');
+  }finally{m.setCustomFigures([]);}
+});
+
+test('old graphic figures without explicit din still open and remain overlays',()=>{
+  const legacy={...testBase[0],id:'legacy-graphic',name:'Старая накладка',category:'Прочее',graphic:true};
+  const figures=m.validateLibrary([legacy]);
+  assert.equal('din' in figures[0],false,'в старой фигуре поля din нет');
+  const project=panel();
+  project.customFigures=figures;
+  project.devices=[device('old','legacy-graphic',0,0)];
+  const saved=m.parseProject(JSON.stringify(project));
+  assert.equal(saved.layout,'panel');
+  assert.equal('din' in saved.customFigures[0],false,'старый проект не получает поле din');
+  m.setCustomFigures(saved.customFigures);
+  try{
+    const model=m.getModel('legacy-graphic');
+    assert.ok(model,'старая фигура должна открываться по прежнему ID');
+    assert.equal(model.graphic,true);
+    assert.equal(model.din,undefined);
+    assert.equal(m.railMounted(model),false,'графика без din не монтируется');
+    const board=m.projectEnclosure(saved);
+    const rail=railsOf(board)[0];
+    const occupied=device('q','mcb1',rail.x,railCenter(rail)-m.getModel('mcb1').height/2);
+    const onRail={x:rail.x,y:railCenter(rail)-model.height/2};
+    assert.equal(m.deviceFits(onRail,model,[occupied]),true,'старая графика не вытесняет аппарат со слота');
+    const probe={x:rail.x+2*board.pitch,y:railCenter(rail)+20};
+    const point=m.positionDevice(probe,model,true,board);
+    assert.ok(point);
+    assert.notEqual(point.y,onRail.y,'старая графика не прилипает к рейке');
+    const mountedPoint=m.positionDevice(probe,{...model,din:true},true,board);
+    assert.ok(mountedPoint);
+    assert.equal(mountedPoint.y,onRail.y,'фигура с явным din:true сохраняет монтаж на рейку');
+  }finally{m.setCustomFigures([]);}
+});
+
+test('rail mounting and slot occupancy use the same explicit rule',()=>{
+  const placed=device('q','mcb1',0,0);
+  const graphic={...m.getModel('mcb1'),graphic:true,category:'Прочее',name:'Накладка',din:undefined};
+  assert.equal(m.railMounted(graphic),false,'графика без явного din не монтируется');
+  assert.equal(m.deviceFits({x:0,y:0},graphic,[placed]),true,'такая графика не занимает слот');
+  const mounted={...graphic,din:true};
+  assert.equal(m.railMounted(mounted),true);
+  assert.equal(m.deviceFits({x:0,y:0},mounted,[placed]),false,'din:true занимает слот');
+  const off={...m.getModel('mcb1'),din:false};
+  assert.equal(m.railMounted(off),false);
+  assert.equal(m.deviceFits({x:0,y:0},off,[placed]),true,'явный false не занимает слот');
+  assert.equal(m.deviceFits({x:0,y:0},m.getModel('mcb1'),[placed]),false,'обычный аппарат занимает слот');
+});
+
+test('wire endpoint handles are painted after device figures',()=>{
+  const source=fs.readFileSync(new URL('../src/Board.tsx',import.meta.url),'utf8');
+  const handles=source.indexOf('data-wire-end="start"');
+  const figures=source.indexOf('figures.filter(({ model }) => !model.graphic).map(drawDevice)');
+  assert.ok(handles>0&&figures>0);
+  assert.ok(handles>figures,'ручки data-wire-end должны рисоваться поверх фигур устройств');
+});

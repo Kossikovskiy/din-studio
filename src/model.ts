@@ -81,11 +81,14 @@ export type Contact = Point & { side: Side; name: string; id?:string; role?:'inp
 export type SnapPoint = Point & {id:string; name:string; compatibility:string};
 export type SnapLine = {id:string; name:string; axis:'x'|'y'; position:number; from:number; to:number; compatibility:string};
 export type FigureVariant = {id:string; name:string; code:string; parameters:string; svg?:string; attributes?:Record<string,string>};
-export type CustomFigure = {id:string;name:string;brand:string;series:string;category:string;code:string;prefix:string;width:number;height:number;svg:string;source:string;license:string;contacts:Contact[];snapPoints:SnapPoint[];snapLines:SnapLine[];variants:FigureVariant[];attributes?:Record<string,string>;graphic?:boolean};
+export type CustomFigure = {id:string;name:string;brand:string;series:string;category:string;code:string;prefix:string;width:number;height:number;svg:string;source:string;license:string;contacts:Contact[];snapPoints:SnapPoint[];snapLines:SnapLine[];variants:FigureVariant[];attributes?:Record<string,string>;graphic?:boolean;din?:boolean};
 export const contactId=(model:Model,side:Side,pole:number)=>contactsOn(model,side)[pole]?.id??`${side}:${pole}`;
 export type Model = {
   id: string; name: string; category: string; code: string; width: number; height: number; prefix: string;
   contacts: Contact[]; graphic?: boolean; basic?: { poles: number; cap: string; bar: string };
+  // Явный признак монтажа на DIN-рейку: единственный источник и для прилипания,
+  // и для занятости слота (railMounted). Для графики без флага — false.
+  din?: boolean;
   customId?:string; familyId?:string; attributes?:Record<string,string>; brand?:string; series?:string; variantName?:string; parameters?:string; source?:string; snapPoints?:SnapPoint[]; snapLines?:SnapLine[];
   artwork?: Point & { image: string; width: number; height: number };
 };
@@ -177,10 +180,10 @@ export function validateFigure(v:unknown):CustomFigure {
  const snapPoints=v.snapPoints.map(c=>{if(!isRecord(c)||!safeId(c.id)||!inRange(c.x,0,width)||!inRange(c.y,0,height))throw new Error('Некорректная точка привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),x:c.x,y:c.y};});unique(snapPoints);
  const snapLines=v.snapLines.map(c=>{if(!isRecord(c)||!safeId(c.id)||(c.axis!=='x'&&c.axis!=='y')||!inRange(c.position,0,c.axis==='x'?width:height)||!inRange(c.from,0,c.axis==='x'?height:width)||!inRange(c.to,c.from,c.axis==='x'?height:width))throw new Error('Некорректная линия привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),axis:c.axis as 'x'|'y',position:c.position,from:c.from,to:c.to};});unique(snapLines);
  const variants=v.variants.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!safeText(c.code))throw new Error('Вариант требует названия и артикула.');return {id:String(c.id),name:safeText(c.name),code:safeText(c.code),parameters:safeText(c.parameters,300),...(c.svg?{svg:validateSvg(c.svg)}:{}),...(c.attributes!==undefined?{attributes:validateAttributes(c.attributes)}:{})};});unique(variants);if(new Set(variants.map(v=>v.code.toLowerCase())).size!==variants.length)throw new Error('Повтор артикула варианта.');
- return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants,...(v.graphic===true?{graphic:true}:{}),...(v.attributes!==undefined?{attributes:validateAttributes(v.attributes)}:{})};
+ return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants,...(v.graphic===true?{graphic:true}:{}),...(typeof v.din==='boolean'?{din:v.din}:{}),...(v.attributes!==undefined?{attributes:validateAttributes(v.attributes)}:{})};
 }
 export function figureModelIds(f:CustomFigure){return [f.id,...f.variants.map(v=>`${f.id}--${v.id}`)];}
-function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.graphic?{graphic:true}:{}),...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
+function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.graphic?{graphic:true}:{}),...(typeof f.din==='boolean'?{din:f.din}:{}),...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
 const sameFigure=(a:CustomFigure,b:CustomFigure)=>JSON.stringify(a)===JSON.stringify(b);
 export function stripEmbeddedDuplicates(figures:CustomFigure[]){return figures.filter(f=>{const built=embeddedFigures.get(f.id);return !built||!sameFigure(built,f);});}
 function terminalRoutingAnchors(m:Model):Model{const known:Record<string,number>={'plc-jxb-st-1.5':2,'plc-jxb-st-1.5-pen':2,'plc-jxb-st-1.5-3':3,'plc-jxb-st-1.5-4':4,'plc-jxb-st-2.5-3':3,'plc-jxb-st-2.5-4':4};const n=known[m.code.toLowerCase()];if(!n||m.contacts.length||catalogBrand(m)!=='EKF')return m;return {...m,parameters:'Условные точки подключения, не координаты отверстий; число выводов по каталогу EKF',contacts:Array.from({length:n},(_,i)=>({id:'routing-'+(i+1),name:String(i+1),side:i<Math.floor(n/2)?'top':'bottom',x:m.width/2,y:i<Math.floor(n/2)?i*7:m.height-(n-1-i)*7}))};}
@@ -309,13 +312,88 @@ export function exampleProject(): Project {
     wires: [{ id: 'demo-wire', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
   };
 }
-export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure): Point | undefined {
+export function clampFreePoint(point: Point, model: Model, maxX: number, maxY: number, board?: Enclosure): Point {
+  const marginX = Math.min(3, maxX / 2);
+  const marginY = Math.min(4, maxY / 2);
+  const x = clamp(Math.round(point.x * 10) / 10, marginX, maxX - marginX);
+  const y = clamp(Math.round(point.y * 10) / 10, marginY, maxY - marginY);
+  const frames = (board?.panelParts ?? []).filter(part => part.kind === 'frame'
+    && part.width + 0.001 >= model.width && part.height + 0.001 >= model.height);
+  if (!frames.length) return { x, y };
+  // Свободная установка не должна уезжать в зазор между рамами монтажного поля.
+  const distance = (part: PanelPart) => part.x <= point.x && point.x <= part.x + part.width
+    && part.y <= point.y && point.y <= part.y + part.height
+    ? 0 : Math.hypot(point.x + model.width / 2 - (part.x + part.width / 2), point.y + model.height / 2 - (part.y + part.height / 2));
+  const frame = frames.reduce((best, part) => distance(part) < distance(best) ? part : best);
+  return {
+    x: clamp(x, frame.x, frame.x + frame.width - model.width),
+    y: clamp(y, frame.y, frame.y + frame.height - model.height),
+  };
+}
+/** Монтируется на DIN-рейку: явный din для графики, остальные фигуры — да.
+ *  Та же проверка используется в deviceFits(), поэтому прилипание и занятость
+ *  слота не могут расходиться (включая явный din:false). */
+export function railMounted(model: Model): boolean {
+  if (typeof model.din === 'boolean') return model.din;
+  return !model.graphic;
+}
+/** Устройства, занимающие место на рейке/полке. Скрытый слой не освобождает
+ *  место: иначе аппарат «проваливается» в занятый слот и при показе слоя
+ *  оказывается поверх соседа. */
+export function occupancyDevices(project: Project, exceptIds: string[] = []): Device[] {
+  if (!exceptIds.length) return project.devices;
+  const skip = new Set(exceptIds);
+  return project.devices.filter(d => !skip.has(d.id));
+}
+/** Смещение группы при перетаскивании: ведущее устройство прилипает по тем же
+ *  правилам, что и одиночное, а остальные сдвигаются на тот же вектор. */
+export function snapGroupDelta(position: Point, leader: Device, model: Model, board: Enclosure, others: Device[] = []): Point {
+  const snapped = positionDevice(position, model, true, board, others);
+  if (!snapped) return { x: position.x - leader.x, y: position.y - leader.y };
+  return { x: snapped.x - leader.x, y: snapped.y - leader.y };
+}
+/** Место на DIN-рейке щита: x по модульной сетке (шаг = ширина модуля), y по центру рейки.
+ *  Если точка занята — ищется ближайший свободный модуль на той же рейке.
+ *  `others` — аппараты щита без перемещаемого устройства. */
+export function panelRailSlot(point: Point, model: Model, board: Enclosure, others: Device[] = []): Point | undefined {
+  const pitch = board.pitch > 0 ? board.pitch : 1;
+  const center = (part: PanelPart) => part.y + part.height / 2;
+  const rails = (board.panelParts ?? []).filter(part => part.kind === 'rail'
+    && part.width + 0.001 >= model.width
+    && center(part) >= model.height / 2 - 0.001
+    && center(part) <= board.height - model.height / 2 + 0.001);
+  if (!rails.length) return;
+  let rail = rails[0];
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const part of rails) {
+    const distance = Math.hypot(point.x + model.width / 2 - (part.x + part.width / 2), point.y + model.height / 2 - center(part));
+    if (distance < nearest) { nearest = distance; rail = part; }
+  }
+  const slots = Math.floor((rail.width - model.width) / pitch + 1e-9);
+  const y = clamp(center(rail) - model.height / 2, 0, board.height - model.height);
+  const at = (index: number): Point => ({ x: rail.x + clamp(index, 0, slots) * pitch, y });
+  const target = clamp(Math.round((point.x - rail.x) / pitch), 0, slots);
+  if (!others.length || deviceFits(at(target), model, others)) return at(target);
+  for (let offset = 1; offset <= slots; offset += 1) {
+    for (const index of [target - offset, target + offset]) {
+      if (index < 0 || index > slots) continue;
+      if (deviceFits(at(index), model, others)) return at(index);
+    }
+  }
+  // Полная рейка: занятую позицию не возвращаем, вызывающий переходит
+  // к свободной установке так же, как при перетаскивании без привязки.
+  return undefined;
+}
+export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure, others: Device[] = []): Point | undefined {
   if(board.free)return {x:clamp(Math.round(point.x*10)/10,-FREE_LIMIT,FREE_LIMIT-model.width),y:clamp(Math.round(point.y*10)/10,-FREE_LIMIT,FREE_LIMIT-model.height)};
   const maxX = board.width - model.width;
   const maxY = board.height - model.height;
   if (maxX < 0 || maxY < 0) return;
   const step = board.pitch / 2;
-  if(snap&&!model.graphic&&board.panelParts){const rails=board.panelParts.filter(p=>p.kind==='rail'&&p.width>=model.width);if(!rails.length)return;const rail=rails.sort((a,b)=>Math.hypot(point.x+model.width/2-(a.x+a.width/2),point.y+model.height/2-(a.y+9))-Math.hypot(point.x+model.width/2-(b.x+b.width/2),point.y+model.height/2-(b.y+9)))[0];return {x:clamp(rail.x+Math.round((point.x-rail.x)/step)*step,rail.x,rail.x+rail.width-model.width),y:rail.y+9-model.height/2};}
+  if (board.panelParts) {
+    const slot = snap && railMounted(model) ? panelRailSlot(point, model, board, others) : undefined;
+    return slot ?? clampFreePoint(point, model, maxX, maxY, board);
+  }
   const rail = snap && !model.graphic && maxX >= board.left * 2 ? board.rails
     .filter(y => y >= model.height / 2 && y <= board.height - model.height / 2)
     .sort((a, b) => Math.abs(a - point.y - model.height / 2) - Math.abs(b - point.y - model.height / 2))[0] : undefined;
@@ -323,12 +401,7 @@ export function positionDevice(point: Point, model: Model, snap: boolean, board:
     const x = board.left + Math.round((point.x - board.left) / step) * step;
     return { x: clamp(x, board.left, board.left + Math.floor((maxX - board.left * 2) / step) * step), y: rail - model.height / 2 };
   }
-  const marginX = Math.min(3, maxX / 2);
-  const marginY = Math.min(4, maxY / 2);
-  return {
-    x: clamp(Math.round(point.x * 10) / 10, marginX, maxX - marginX),
-    y: clamp(Math.round(point.y * 10) / 10, marginY, maxY - marginY),
-  };
+  return clampFreePoint(point, model, maxX, maxY);
 }
 export function guideSnap(point:Point, guides:Guide[],distance:number|{x:number;y:number}=5):Point { const p={...point};for(const axis of ['x','y'] as const){const g=guides.filter(g=>g.axis===axis).sort((a,b)=>Math.abs(a.position-p[axis])-Math.abs(b.position-p[axis]))[0];if(g&&(typeof distance==='number'?distance:distance[axis])>0&&Math.abs(g.position-p[axis])<=(typeof distance==='number'?distance:distance[axis]))p[axis]=g.position;}return p;}
 export function mechanicalSnap(point:Point,model:Model,devices:Device[],except?:string,distance=5):Point {let best=distance;let result=point;const compatible=(a:string,b:string)=>!!a&&a===b;const consider=(x:number,y:number)=>{const d=Math.hypot(x-point.x,y-point.y);if(d<=best){best=d;result={x,y};}};for(const other of devices){if(other.id===except)continue;const om=getModel(other.model);if(!om)continue;for(const a of model.snapPoints??[]){for(const b of om.snapPoints??[])if(compatible(a.compatibility,b.compatibility))consider(other.x+b.x-a.x,other.y+b.y-a.y);for(const b of om.snapLines??[]){if(!compatible(a.compatibility,b.compatibility))continue;const q=b.axis==='x'?point.y+a.y-other.y:point.x+a.x-other.x;if(q<b.from||q>b.to)continue;if(b.axis==='x')consider(other.x+b.position-a.x,point.y);else consider(point.x,other.y+b.position-a.y);}}}return result;}
@@ -345,17 +418,20 @@ export function edgeSnap(point:Point,model:Model,devices:Device[],board:Enclosur
  return valid.sort((a,b)=>Math.hypot(a.x-point.x,a.y-point.y)-Math.hypot(b.x-point.x,b.y-point.y))[0]??point;
 }
 export function deviceFits(position: Point, model: Model, devices: Device[], except?: string) {
-  if (model.graphic) return true;
+  // Занимает слот ровно то, что монтируется на рейку по railMounted().
+  // Остальная графика (рамы, шины, гребёнки) — накладка.
+  const occupies = (item: Model) => railMounted(item);
+  if (!occupies(model)) return true;
   return !devices.some(device => {
     if (device.id === except) return false;
     const placed = deviceModel(device)!;
-    return !placed.graphic && position.x < device.x + placed.width - 0.001 && device.x < position.x + model.width - 0.001 &&
+    return occupies(placed) && position.x < device.x + placed.width - 0.001 && device.x < position.x + model.width - 0.001 &&
       position.y < device.y + placed.height - 0.001 && device.y < position.y + model.height - 0.001;
   });
 }
 export function findSlot(model: Model, devices: Device[], board: Enclosure): Point | undefined {
   if(board.free){for(let y=0;y<10000;y+=90)for(let x=0;x<10000;x+=18)if(deviceFits({x,y},model,devices))return {x,y};return;}
-  if(board.panelParts&&!model.graphic){for(const rail of board.panelParts.filter(p=>p.kind==='rail'))for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch/2){const point={x,y:rail.y+9-model.height/2};if(deviceFits(point,model,devices))return point;}return;}
+  if(board.panelParts&&railMounted(model)){for(const rail of board.panelParts.filter(p=>p.kind==='rail')){const y=rail.y+rail.height/2-model.height/2;if(y<-1e-9||y+model.height>board.height+1e-9)continue;for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch){const point={x,y};if(deviceFits(point,model,devices))return point;}}/* Рейка не подошла — та же свободная установка, что и при перетаскивании. */}
   const maxX = board.width - model.width;
   const maxY = board.height - model.height;
   if (maxX < 0 || maxY < 0) return;
@@ -365,7 +441,8 @@ export function findSlot(model: Model, devices: Device[], board: Enclosure): Poi
   if (rails.length && maxX >= board.left * 2) {
     for (const y of rails) {
       for (let x = board.left; x <= maxX - board.left; x += step) {
-        if (deviceFits({ x, y }, model, devices)) return { x, y };
+        const point = clampFreePoint({ x, y }, model, maxX, maxY, board);
+        if (deviceFits(point, model, devices)) return point;
       }
     }
     return;
@@ -374,7 +451,8 @@ export function findSlot(model: Model, devices: Device[], board: Enclosure): Poi
   const top = Math.min(4, maxY / 2);
   for (let y = top; y <= maxY - top; y += step) {
     for (let x = left; x <= maxX - left; x += step) {
-      if (deviceFits({ x, y }, model, devices)) return { x, y };
+      const point = clampFreePoint({ x, y }, model, maxX, maxY, board);
+      if (deviceFits(point, model, devices)) return point;
     }
   }
 }
@@ -397,6 +475,44 @@ export function endpointName(devices: Device[], endpoint: Endpoint) {
   return `${device.label || deviceModel(device)!.name}:${endpointContact(device, endpoint).name}`;
 }
 export function equalEndpoint(a: Endpoint, b: Endpoint) { return a.device === b.device && a.side === b.side && a.pole === b.pole; }
+/** Ближайший контакт аппарата к точке — цель для переноса конца жилы перетаскиванием. */
+export const END_SNAP_RADIUS = 8;
+export function findEndpointAt(devices: Device[], point: Point, radius: number): Endpoint | undefined {
+  let best: { endpoint: Endpoint; distance: number } | undefined;
+  for (const device of devices) {
+    const model = deviceModel(device);
+    if (!model) continue;
+    for (const side of ['top', 'bottom'] as const) {
+      contactsOn(model, side).forEach((contact, pole) => {
+        const spot = { x: device.x + contact.x, y: device.y + contact.y };
+        const distance = Math.hypot(spot.x - point.x, spot.y - point.y);
+        if (distance > radius || (best && distance >= best.distance)) return;
+        best = { endpoint: { device: device.id, side, pole, contactId: contactId(model, side, pole) }, distance };
+      });
+    }
+  }
+  return best?.endpoint;
+}
+/** Перенос конца жилы на найденный контакт: сохраняет ID, маркировку и точки трассы,
+ *  сбрасывает импортированную трассу, чтобы маршрут пересчитался под новый контакт. */
+export function retargetWire(wire: Wire, end: 'start' | 'end', target: Endpoint, wires: Wire[]): { wire: Wire } | { error: string } {
+  const other = end === 'start' ? wire.to : wire.from;
+  const current = end === 'start' ? wire.from : wire.to;
+  if (equalEndpoint(current, target)) return { wire };
+  if (equalEndpoint(other, target)) return { error: 'Начало и конец жилы должны различаться.' };
+  const duplicate = wires.some(w => w.id !== wire.id && ((equalEndpoint(w.from, target) && equalEndpoint(w.to, other)) || (equalEndpoint(w.from, other) && equalEndpoint(w.to, target))));
+  if (duplicate) return { error: 'Между этими контактами уже есть провод.' };
+  // Устаревает только подпись перенесённого конца: маркировка второго контакта
+  // остаётся достоверной и не должна теряться.
+  const stale = wire.sourceEndLabels && {
+    start: end === 'start' ? '' : wire.sourceEndLabels.start,
+    end: end === 'end' ? '' : wire.sourceEndLabels.end,
+  };
+  const sourceEndLabels = stale && (stale.start || stale.end) ? stale : undefined;
+  return { wire: end === 'start'
+    ? { ...wire, from: target, sourceRoute: undefined, sourceEndLabels }
+    : { ...wire, to: target, sourceRoute: undefined, sourceEndLabels } };
+}
 export function terminalGeometry(devices:Device[],wire:Wire,end:'start'|'end',wires:Wire[]=[]){
  const endpoint=end==='start'?wire.from:wire.to,p=contactPoint(devices,endpoint),dir=endpoint.side==='top'?-1:1,group=sharedFerrule(wires,wire,end),offset=terminalOffset(wires,wire,endpoint),has=ferrulePresent(wire,end);
  const width=group?.width??Math.max(2,Math.min(5,Math.sqrt(ferruleSize(wire))*1.45));const split=group?6:offset?1.1:0;const x=p.x+offset;const collarStart=group?0.8:offset?2.5:0.8;const collarX=group?p.x:x;const collarLength=has?5.2:0;

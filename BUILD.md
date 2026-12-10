@@ -16,14 +16,16 @@ command below was actually run on the `origin/main` tree at commit
 ## Standard sequence
 
 ```powershell
-npm ci      # install exact dependency versions from package-lock.json
-npm test    # model tests
+npm ci             # install exact dependency versions from package-lock.json
+npm test           # model tests
 npm run build
 ```
 
+The browser interaction smoke check is separate from `npm test` (see below).
+
 ## What `npm test` does and what was observed
 
-- `package.json` → `"test": "node --test tests/model.test.mjs"`.
+- `package.json` → `"test": "node --test tests/"`.
 - The test file reads `src/model.ts` source, strips TypeScript types with
   `node:module`'s `stripTypeScriptTypes` (Node 24), and imports it as data
   URL. It also reads `src/equipment-library.json` and `src/terminal-catalog.json`.
@@ -77,6 +79,39 @@ is the offline artifact: no server, no network, no account. Browser storage
 (IndexedDB, localStorage fallback) holds a local working copy; the portable
 JSON project file is the transfer format.
 
+## Browser interaction smoke check (`npm run test:smoke`)
+
+`npm test` runs model tests only. The panel-interaction smoke check drives the
+built editor in a real browser and must be started explicitly:
+
+```powershell
+npm ci
+npm run build
+npm run preview -- --port 4173          # separate terminal; keep running
+npm run test:smoke                      # report goes to a temporary directory
+npm run test:smoke -- ./smoke-report    # optional report directory after `--`
+```
+
+Requirements:
+
+- Node.js 24 and dependencies installed with `npm ci` (`playwright-core` is a
+  dev dependency; no browsers are downloaded by npm).
+- A built `dist/index.html` and a running preview/server at `APP_URL`
+  (default `http://127.0.0.1:4173/`). The same check points at a dev server if
+  `APP_URL` is set, but the recorded command above uses the standalone build.
+- Google Chrome or Microsoft Edge at one of the paths probed by the script, or
+  `CHROME_PATH` pointing to a Chromium/Chrome/Edge executable. The browser runs
+  headless; no login, network account or telemetry is involved.
+- An optional report directory must be passed after `--` (`npm run test:smoke -- <dir>`);
+  without it a temporary directory is created. The script writes
+  `panel-interaction-report.json` and a screenshot there, prints the report
+  path and exits with code 1 if any check reports a problem.
+
+The check covers module-grid placement, rail magnet on drag/zoom, undo/redo,
+wire-end retargeting, visibility of the endpoint handles above device figures,
+rejection of a drop on empty space, and fallback to free placement when a rail
+is full. It is not part of `npm test` or `npm run build`.
+
 ## Tooling in `tools/` (scripts, not build steps)
 
 - `embed-visio.mjs`, `embed-terminal-visuals.mjs` — called by the build (above).
@@ -87,6 +122,8 @@ JSON project file is the transfer format.
 - `visio_plan.py` — re-export plan for the embedded `src/visio-equipment.json`.
 - `routing-fixture.mjs` — deterministic dense-pack routing test (21 devices / 25
   connections), present in this tree.
+- `panel-interaction-smoke.mjs` — browser check wired to `npm run test:smoke`
+  (requirements and commands above).
 - Large-board load tools (`perf-gen.mjs`, `perf-measure.mjs`, `perf-cull.mjs`) and
   their generated fixtures (`tools/perf-fixtures/`) **are not in `main`**; they
   belong to the `perf/large-boards` research branch. A local untracked
