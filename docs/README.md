@@ -39,6 +39,21 @@
 | [research/3d-engines.md](research/3d-engines.md) | RU | исследование | Кандидаты 3D/IFC (не запускались) |
 | [research/branches.md](research/branches.md) | RU | исследование | Обзор исследовательских веток и их статус |
 | [integrations/etm.md](integrations/etm.md) | RU | исследование | ЭТМ iPRO read-only, без заказов |
+| [development-workflow.md](development-workflow.md) | RU | процесс | Единая структура окружений, стандарт имён, перечень на сохранение/удаление (INFRA-0001) |
+| [audits/environment-audit-2026-12-10.md](audits/environment-audit-2026-12-10.md) | RU | аудит | Аудит рабочих окружений 10.12.2026 и проверка резервных копий |
+| [audits/oss-readiness-2026-12-08.md](audits/oss-readiness-2026-12-08.md) | RU | аудит | Сохранённый OSS-аудит готовности к публикации |
+
+## Шаблоны документов
+
+| Каталог | Шаблон | Назначение |
+| --- | --- | --- |
+| `docs/reports/` | [_template.md](reports/_template.md) | отчёт разработчика с обязательными метаданными и фактическими результатами тестов |
+| `docs/reviews/` | [_template.md](reviews/_template.md) | независимое ревью без изменения исходного кода |
+| `docs/audits/` | [_template.md](audits/_template.md) | аудит состояния, находки и ограничения |
+| `docs/research/` | [_template.md](research/_template.md) | изолированное исследование/PoC до ADR |
+| `docs/adr/` | [_template.md](adr/_template.md) | архитектурное решение после PoC |
+
+Отчёт INFRA-0001: [docs/reports/INFRA-0001-development-workflow.md](reports/INFRA-0001-development-workflow.md).
 
 ## Документы на ветках (в `main` отсутствуют)
 
