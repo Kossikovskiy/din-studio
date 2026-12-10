@@ -1,7 +1,7 @@
 // Проверка взаимодействия «аппарат ↔ DIN-рейка» и «конец жилы ↔ контакт» в настоящем браузере.
 // Требует playwright-core (как tools/smoke-browser.mjs) и собранного приложения:
-//   npm run build && npx vite preview --port 4173
-//   node tools/panel-interaction-smoke.mjs
+//   npm run build && npm run preview -- --port 4173
+//   npm run test:smoke
 // Отчёт (JSON) и скриншоты пишутся в каталог из первого аргумента (по умолчанию — временный).
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -129,6 +129,15 @@ try {
   step('wire created and selected', { from: topA, to: topB, handles: created });
   if (created.length !== 2) report.problems.push('endpoint handles are missing for the selected wire');
   if (created.length !== 2) throw new Error('нет ручек концов жилы');
+  const handleOnTop = await page.evaluate(end => {
+    const handle = document.querySelector(`[data-wire-end="${end}"]`);
+    if (!handle) return null;
+    const box = handle.getBoundingClientRect();
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return { tag: top?.tagName ?? null, end: top?.closest?.('[data-wire-end]')?.getAttribute('data-wire-end') ?? null };
+  }, 'end');
+  step('endpoint handle is above device figures', { handleOnTop });
+  if (handleOnTop?.end !== 'end') report.problems.push('wire endpoint handle is covered by a device figure');
 
   const selectWire = async () => {
     const id = await page.$eval('[data-wire]', path => path.getAttribute('data-wire'));

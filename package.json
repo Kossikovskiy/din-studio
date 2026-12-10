@@ -22,7 +22,8 @@
     "build": "tsc && vite build && node tools/embed-visio.mjs && node tools/embed-terminal-visuals.mjs",
     "dev": "vite",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test tests/"
+    "test": "node --test tests/",
+    "test:smoke": "node tools/panel-interaction-smoke.mjs"
   },
   "private": true,
   "type": "module"

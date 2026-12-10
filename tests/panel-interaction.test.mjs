@@ -205,3 +205,69 @@ test('retargeted wire keeps route recomputation and survives JSON roundtrip',()=
   const reached=points[points.length-1];
   assert.ok(Math.hypot(reached.x-end.x,reached.y-end.y)<1e-6,'маршрут должен заканчиваться на новом контакте');
 });
+
+test('panel: findSlot keeps a tall device inside the panel vertically',()=>{
+  const project=panel({modulesPerRail:6,totalModules:6,rows:1});
+  const board=m.projectEnclosure(project);
+  const tall={...m.getModel('mcb1'),height:board.height-20};
+  const point=m.findSlot(tall,[],board);
+  assert.ok(point,'findSlot должен найти свободную позицию в листе');
+  assert.ok(point.y>=-1e-9&&point.y+tall.height<=board.height+1e-9,
+    `findSlot дал y=${point.y} при высоте ${tall.height} и высоте щита ${board.height}`);
+  for(const rail of railsOf(board))assert.notEqual(point.y,railCenter(rail)-tall.height/2,'высокий аппарат не должен висеть на рейке');
+});
+
+test('panel: a full rail makes panelRailSlot return no occupied position',()=>{
+  const project=panel({modulesPerRail:6,totalModules:6,rows:1});
+  const board=m.projectEnclosure(project);
+  const rail=railsOf(board)[0];
+  const model=m.getModel('mcb1');
+  const devices=Array.from({length:6},(_,i)=>device('full-'+i,'mcb1',rail.x+i*board.pitch,railCenter(rail)-model.height/2));
+  const occupied=devices[3];
+  assert.equal(m.panelRailSlot({x:occupied.x,y:occupied.y},model,board,devices),undefined,'полная рейка не должна возвращать занятый слот');
+  assert.ok(m.positionDevice({x:occupied.x,y:occupied.y},model,true,board,devices),'полная рейка не должна замораживать размещение');
+});
+
+test('explicit din:false survives figure validation and project reopen',()=>{
+  const source={...testBase[0],id:'din-off',name:'Графика без рейки',graphic:true,din:false};
+  const figures=m.validateLibrary([source]);
+  assert.equal(figures[0].din,false,'валидация фигуры не должна терять явный false');
+  const project={...m.blankProject('din-off'),customFigures:figures,devices:[device('d','din-off',0,0)]};
+  const saved=m.parseProject(JSON.stringify(project));
+  assert.equal(saved.customFigures[0].din,false,'после открытия проекта флаг должен остаться');
+  m.setCustomFigures(saved.customFigures);
+  try{
+    const model=m.getModel('din-off');
+    assert.ok(model);
+    assert.equal(model.din,false,'figureModels должны сохранять явный false');
+    assert.equal(m.railMounted(model),false);
+    assert.equal(m.deviceFits({x:0,y:0},model,[device('q','mcb1',0,0)]),true);
+    const board=m.projectEnclosure(saved);
+    const railY=board.rails[0];
+    const point=m.positionDevice({x:board.left,y:railY},model,true,board);
+    assert.ok(point);
+    assert.notEqual(point.y,railY-model.height/2,'din:false не должен прилипать к рейке');
+  }finally{m.setCustomFigures([]);}
+});
+
+test('rail mounting and slot occupancy use the same explicit rule',()=>{
+  const placed=device('q','mcb1',0,0);
+  const graphic={...m.getModel('mcb1'),graphic:true,category:'Прочее',name:'Накладка',din:undefined};
+  assert.equal(m.railMounted(graphic),false,'графика без явного din не монтируется');
+  assert.equal(m.deviceFits({x:0,y:0},graphic,[placed]),true,'такая графика не занимает слот');
+  const mounted={...graphic,din:true};
+  assert.equal(m.railMounted(mounted),true);
+  assert.equal(m.deviceFits({x:0,y:0},mounted,[placed]),false,'din:true занимает слот');
+  const off={...m.getModel('mcb1'),din:false};
+  assert.equal(m.railMounted(off),false);
+  assert.equal(m.deviceFits({x:0,y:0},off,[placed]),true,'явный false не занимает слот');
+  assert.equal(m.deviceFits({x:0,y:0},m.getModel('mcb1'),[placed]),false,'обычный аппарат занимает слот');
+});
+
+test('wire endpoint handles are painted after device figures',()=>{
+  const source=fs.readFileSync(new URL('../src/Board.tsx',import.meta.url),'utf8');
+  const handles=source.indexOf('data-wire-end="start"');
+  const figures=source.indexOf('figures.filter(({ model }) => !model.graphic).map(drawDevice)');
+  assert.ok(handles>0&&figures>0);
+  assert.ok(handles>figures,'ручки data-wire-end должны рисоваться поверх фигур устройств');
+});

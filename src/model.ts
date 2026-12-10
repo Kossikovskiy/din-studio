@@ -86,8 +86,8 @@ export const contactId=(model:Model,side:Side,pole:number)=>contactsOn(model,sid
 export type Model = {
   id: string; name: string; category: string; code: string; width: number; height: number; prefix: string;
   contacts: Contact[]; graphic?: boolean; basic?: { poles: number; cap: string; bar: string };
-  // Явный признак монтажа на DIN-рейку. Для графических фигур без него
-  // действует эвристика railMounted(): монтажная оснастка и шины не магнитятся.
+  // Явный признак монтажа на DIN-рейку: единственный источник и для прилипания,
+  // и для занятости слота (railMounted). Для графики без флага — false.
   din?: boolean;
   customId?:string; familyId?:string; attributes?:Record<string,string>; brand?:string; series?:string; variantName?:string; parameters?:string; source?:string; snapPoints?:SnapPoint[]; snapLines?:SnapLine[];
   artwork?: Point & { image: string; width: number; height: number };
@@ -180,10 +180,10 @@ export function validateFigure(v:unknown):CustomFigure {
  const snapPoints=v.snapPoints.map(c=>{if(!isRecord(c)||!safeId(c.id)||!inRange(c.x,0,width)||!inRange(c.y,0,height))throw new Error('Некорректная точка привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),x:c.x,y:c.y};});unique(snapPoints);
  const snapLines=v.snapLines.map(c=>{if(!isRecord(c)||!safeId(c.id)||(c.axis!=='x'&&c.axis!=='y')||!inRange(c.position,0,c.axis==='x'?width:height)||!inRange(c.from,0,c.axis==='x'?height:width)||!inRange(c.to,c.from,c.axis==='x'?height:width))throw new Error('Некорректная линия привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),axis:c.axis as 'x'|'y',position:c.position,from:c.from,to:c.to};});unique(snapLines);
  const variants=v.variants.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!safeText(c.code))throw new Error('Вариант требует названия и артикула.');return {id:String(c.id),name:safeText(c.name),code:safeText(c.code),parameters:safeText(c.parameters,300),...(c.svg?{svg:validateSvg(c.svg)}:{}),...(c.attributes!==undefined?{attributes:validateAttributes(c.attributes)}:{})};});unique(variants);if(new Set(variants.map(v=>v.code.toLowerCase())).size!==variants.length)throw new Error('Повтор артикула варианта.');
- return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants,...(v.graphic===true?{graphic:true}:{}),...(v.din===true?{din:true}:{}),...(v.attributes!==undefined?{attributes:validateAttributes(v.attributes)}:{})};
+ return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants,...(v.graphic===true?{graphic:true}:{}),...(typeof v.din==='boolean'?{din:v.din}:{}),...(v.attributes!==undefined?{attributes:validateAttributes(v.attributes)}:{})};
 }
 export function figureModelIds(f:CustomFigure){return [f.id,...f.variants.map(v=>`${f.id}--${v.id}`)];}
-function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.graphic?{graphic:true}:{}),...(f.din?{din:true}:{}),...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
+function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.graphic?{graphic:true}:{}),...(typeof f.din==='boolean'?{din:f.din}:{}),...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
 const sameFigure=(a:CustomFigure,b:CustomFigure)=>JSON.stringify(a)===JSON.stringify(b);
 export function stripEmbeddedDuplicates(figures:CustomFigure[]){return figures.filter(f=>{const built=embeddedFigures.get(f.id);return !built||!sameFigure(built,f);});}
 function terminalRoutingAnchors(m:Model):Model{const known:Record<string,number>={'plc-jxb-st-1.5':2,'plc-jxb-st-1.5-pen':2,'plc-jxb-st-1.5-3':3,'plc-jxb-st-1.5-4':4,'plc-jxb-st-2.5-3':3,'plc-jxb-st-2.5-4':4};const n=known[m.code.toLowerCase()];if(!n||m.contacts.length||catalogBrand(m)!=='EKF')return m;return {...m,parameters:'Условные точки подключения, не координаты отверстий; число выводов по каталогу EKF',contacts:Array.from({length:n},(_,i)=>({id:'routing-'+(i+1),name:String(i+1),side:i<Math.floor(n/2)?'top':'bottom',x:m.width/2,y:i<Math.floor(n/2)?i*7:m.height-(n-1-i)*7}))};}
@@ -330,14 +330,12 @@ export function clampFreePoint(point: Point, model: Model, maxX: number, maxY: n
     y: clamp(y, frame.y, frame.y + frame.height - model.height),
   };
 }
-/** Графическая фигура монтируется на DIN-рейку? Явный din важнее эвристики;
- *  монтажная оснастка (рамы, рейки), блоки/гребёнки/пин-шины не магнитятся. */
-const NON_RAIL_GRAPHIC = /(блок\s+шин|гребён|гребен|шинопровод|шина\s*-?\s*пин|рама)/i;
+/** Монтируется на DIN-рейку: явный din для графики, остальные фигуры — да.
+ *  Та же проверка используется в deviceFits(), поэтому прилипание и занятость
+ *  слота не могут расходиться (включая явный din:false). */
 export function railMounted(model: Model): boolean {
   if (typeof model.din === 'boolean') return model.din;
-  if (!model.graphic) return true;
-  if (model.category === 'Монтаж') return false;
-  return !NON_RAIL_GRAPHIC.test(`${model.name} ${model.code}`);
+  return !model.graphic;
 }
 /** Устройства, занимающие место на рейке/полке. Скрытый слой не освобождает
  *  место: иначе аппарат «проваливается» в занятый слот и при показе слоя
@@ -382,7 +380,9 @@ export function panelRailSlot(point: Point, model: Model, board: Enclosure, othe
       if (deviceFits(at(index), model, others)) return at(index);
     }
   }
-  return at(target);
+  // Полная рейка: занятую позицию не возвращаем, вызывающий переходит
+  // к свободной установке так же, как при перетаскивании без привязки.
+  return undefined;
 }
 export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure, others: Device[] = []): Point | undefined {
   if(board.free)return {x:clamp(Math.round(point.x*10)/10,-FREE_LIMIT,FREE_LIMIT-model.width),y:clamp(Math.round(point.y*10)/10,-FREE_LIMIT,FREE_LIMIT-model.height)};
@@ -418,10 +418,9 @@ export function edgeSnap(point:Point,model:Model,devices:Device[],board:Enclosur
  return valid.sort((a,b)=>Math.hypot(a.x-point.x,a.y-point.y)-Math.hypot(b.x-point.x,b.y-point.y))[0]??point;
 }
 export function deviceFits(position: Point, model: Model, devices: Device[], except?: string) {
-  // Слот занимают аппараты и фигуры с явным din:true. Остальная графика
-  // (рамы, шины, гребёнки) — накладка: ей можно лежать поверх аппаратов,
-  // но и аппарат не должен считаться конфликтом с ней.
-  const occupies = (item: Model) => !item.graphic || item.din === true;
+  // Занимает слот ровно то, что монтируется на рейку по railMounted().
+  // Остальная графика (рамы, шины, гребёнки) — накладка.
+  const occupies = (item: Model) => railMounted(item);
   if (!occupies(model)) return true;
   return !devices.some(device => {
     if (device.id === except) return false;
@@ -432,7 +431,7 @@ export function deviceFits(position: Point, model: Model, devices: Device[], exc
 }
 export function findSlot(model: Model, devices: Device[], board: Enclosure): Point | undefined {
   if(board.free){for(let y=0;y<10000;y+=90)for(let x=0;x<10000;x+=18)if(deviceFits({x,y},model,devices))return {x,y};return;}
-  if(board.panelParts&&railMounted(model)){for(const rail of board.panelParts.filter(p=>p.kind==='rail'))for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch){const point={x,y:rail.y+9-model.height/2};if(deviceFits(point,model,devices))return point;}/* Рейка не подошла — та же свободная установка, что и при перетаскивании. */}
+  if(board.panelParts&&railMounted(model)){for(const rail of board.panelParts.filter(p=>p.kind==='rail')){const y=rail.y+rail.height/2-model.height/2;if(y<-1e-9||y+model.height>board.height+1e-9)continue;for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch){const point={x,y};if(deviceFits(point,model,devices))return point;}}/* Рейка не подошла — та же свободная установка, что и при перетаскивании. */}
   const maxX = board.width - model.width;
   const maxY = board.height - model.height;
   if (maxX < 0 || maxY < 0) return;
