@@ -96,6 +96,6 @@
 | `fix/portable-distribution` | `094940532aa2b4d42dd2010ab7c4b6d540cb4dab` |
 | `fix/alpha-5-ifc-ux` | `550f8afa6823cc020fe1aea801749232bb916005` |
 | `docs/INFRA-0003-worktree-cleanup` | `2f7be1d8963708ce3323c83ceb9c1ed7f784d93c` |
-| `docs/DOCS-0001-alpha-5.1-handoff` | см. HEAD ветки |
+| `docs/DOCS-0001-alpha-5.1-handoff` | `274da9a745699016d13851a62cf683a759a7db84` (пакет); текущий HEAD — см. Git |
 
 Локальные ветки `fix/alpha-5-panel-interaction` и `fix/alpha-5-ifc-ux` опережают свои удалённые версии; `fix/portable-distribution` не имеет upstream. При передаче Codex следует использовать локальные HEAD. Подробности — [docs/integration/alpha-5.1.md](integration/alpha-5.1.md).
