@@ -25,42 +25,59 @@ Portable — основной формат поставки; установщи�
 | Прочее | `cache/`, `logs/startup.log`, `temp/` | создаются при каждом portable-запуске |
 
 Служебный файл режима — `portable.flag` рядом с EXE. `mode-state.json` в
-AppData больше **не создаётся**: старые закрепления только читаются для
-совместимости, поэтому папку можно перенести на другой компьютер.
+AppData больше **не создаётся**: старое закрепление читается только как
+диагностика (`reason:"pin-ignored"` / `"pinned"`) и **никогда** не включает
+Portable само по себе. Поэтому папку можно перенести на другой компьютер.
 
 ## Определение режима: явный признак, без закрепления в AppData
 
 Режим **не** выводится из одной лишь доступности записи — иначе достаточно
-появления/исчезновения прав, чтобы приложение молча сменило хранилище.
+появления/исчезновения прав, чтобы приложение молча сменило хранилище. Решение
+принимается **один раз до создания Tauri Builder** (`resolve_startup` /
+`prepare_portable_startup`), сохраняется в Tauri-managed state, и все IPC-команды
+читают тот же `DataRoot`, не пересчитывая режим повторно.
 
 Правила (`decide_mode`, чистая функция, покрыта табличным тестом):
 
-1. Portable-намерение задаётся файлами рядом с EXE: `portable.flag` (поставляется
-   в ZIP или создаётся командой `portable_enable`) **или** существующая папка
-   `DINStudioPortable` с данными DIN Studio. Флаг имеет приоритет над старым
-   закреплённым режимом `standard` в AppData, чтобы свежая распаковка не
-   оказалась в AppData из-за прошлой установки на этом компьютере.
-2. Если явного признака нет, читается только старый `mode-state.json`
-   (совместимость со сборками, которые уже создавали закрепление). **Новый
-   `mode-state.json` не пишется никогда** — portable-пакет не зависит от AppData.
+1. Portable-намерение задаётся только файлами рядом с EXE: `portable.flag`
+   (поставляется в ZIP или создаётся командой `portable_enable`) **или**
+   существующая папка `DINStudioPortable` с данными DIN Studio.
+2. Старый `mode-state.json` в AppData не является намерением: при
+   `{"mode":"portable"}` без флага и без хранилища приложение стартует в
+   Standard (`reason:"pin-ignored"`). Старый pin `standard` тоже не мешает
+   portable-пакету с флагом. **Новый pin не пишется никогда.**
 3. Свежая установка без флага и без данных → стандартный режим (`reason:"default"`),
    пустая папка `DINStudioPortable` рядом с EXE **не создаётся**.
 
-`reason` в ответе `data_info`: `flag`, `legacy-store`, `pinned`, `default`,
-`portable-unwritable`.
+`reason` в ответе `data_info`: `flag`, `legacy-store`, `pinned`, `pin-ignored`,
+`default`, `portable-unwritable`.
 
 ### Запуск из защищённого каталога (без fallback)
 
-- Проба записи выполняется только когда portable-режим действительно
-  предполагается (флаг, существующие данные или старое portable-закрепление).
-  Проба создаёт и удаляет файл `din-studio-portable-check-<pid>.tmp`, мусора не
-  остаётся.
-- Если корень недоступен для записи, `prepare_portable_startup()` показывает
-  системный диалог с actionable-сообщением и завершает процесс **до создания
-  webview**. `data_info` в этом случае сообщает `mode:"portable"`,
-  `degraded:true`, `reason:"portable-unwritable"`; данные не уходят в AppData.
-- Обратная ситуация (старое закрепление `standard`, папка приложения стала
-  writable) тоже не переключает режим без флага: `reason:"pinned"`.
+- Проба записи выполняется **один раз** при старте и только при portable-намерении.
+  Используется `NamedTempFile::new_in` со случайным именем: гонки с PID-именами
+  и мусор после сбоя исключены. Повторных `fsync`-проб при каждом IPC-вызове нет;
+  `data_info` возвращает кэшированный флаг `writable`.
+- Если корень недоступен для записи, `prepare_portable_startup()` возвращает
+  ошибку, показывает системный диалог и завершает процесс **до создания
+  webview**. Данные не уходят в AppData; тихого сбоя нет.
+- Ошибки записи во время работы (в том числе сохранение списка недавних
+  проектов) теперь возвращаются вызывающей IPC-команде, а не подавляются.
+
+### Переход между Standard и Portable (политика R3)
+
+- **Standard → Portable**: пользователь явно создаёт `portable.flag` (команда
+  `portable_enable` или распаковка portable-ZIP). Данные из AppData не
+  переносятся автоматически; при желании вызывается `portable_migrate` — это
+  копирование с SHA-256-проверкой, конфликты не перезаписываются, источник не
+  удаляется.
+- **Portable → Standard**: пользователь сам удаляет/переименовывает `portable.flag`
+  и `DINStudioPortable`. Данные остаются в старой папке и не удаляются; чтобы
+  продолжить в Standard, их нужно явно скопировать в AppData. Автоматического
+  переноса и удаления нет.
+- Смена режима не происходит сама при изменении прав, наличии старого pin или
+  перемещении папки. Два хранилища никогда не сливаются и не перезаписывают друг
+  друга без согласия пользователя.
 
 ## WebView2 и автономный запуск
 
@@ -76,6 +93,27 @@ Runtime. Portable-ZIP по умолчанию **не** содержит WebView2
 установленный Runtime или отдельно положенная папка `WebView2Runtime`.
 NSIS-установщик собирается с `webviewInstallMode: offlineInstaller`, то есть
 включает офлайн-установщик WebView2.
+
+### Старый профиль WebView2 (обновление с предыдущей desktop-версии)
+
+Предыдущие сборки использовали UDF WebView2 по умолчанию — папку
+`<exe>.WebView2` рядом с исполняемым файлом. Новый portable-режим использует
+`DINStudioPortable\webview2\EBWebView`. При запуске старая папка **только
+обнаруживается**: путь попадает в `data_info.legacy_webview2_dir`, предупреждение
+— в `data_info.warning` и `DINStudioPortable/logs/startup.log`. Старый профиль
+не удаляется, не перемещается и не копируется автоматически.
+
+Процедура восстановления (только по желанию пользователя):
+
+1. Закройте DIN Studio и убедитесь, что дочерние `msedgewebview2.exe` завершены.
+2. Сделайте резервную копию `DINStudioPortable\webview2\EBWebView`.
+3. Скопируйте содержимое `<exe>.WebView2` в
+   `DINStudioPortable\webview2\EBWebView` с заменой файлов; при конфликте
+   сохраните обе копии и решите вручную.
+4. Запустите приложение и проверьте данные (IndexedDB/LocalStorage).
+
+Копирование выполняется пользователем осознанно: приложение не знает, какая из
+версий профиля актуальнее, поэтому не делает этого за него.
 
 ## Надёжность файловых операций
 
@@ -155,44 +193,81 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\package-portable.ps1
 
 `package-portable.ps1` кладёт в
 `src-tauri/target/release/bundle/portable/` ZIP с EXE, `portable.flag` и
-`PORTABLE.txt`. Необязательный параметр `-WebView2Runtime <папка>` добавляет
-фиксированный WebView2 Runtime. Подробности и фактические размеры —
-[BUILD.md](../BUILD.md) и [отчёт INFRA-0004](reports/INFRA-0004.md).
+`PORTABLE.txt`. Версия берётся из единственного источника — `version` в
+`src-tauri/tauri.conf.json`; скрипт проверяет состав архива, содержимое флага и
+размер EXE внутри ZIP. Необязательный параметр `-WebView2Runtime <папка>`
+добавляет фиксированный WebView2 Runtime. Подробности и фактические размеры —
+[BUILD.md](../BUILD.md) и [отчёт по исправлениям ревью](reports/REV-INFRA-0004.md).
+
+## NSIS: повышение прав и переход с per-user на perMachine
+
+- Инсталлятор собран с `installMode: "perMachine"` и
+  `webviewInstallMode: "offlineInstaller"`. Для записи в `Program Files` и
+  `HKLM` он запрашивает повышение прав через UAC: пользователь должен быть
+  администратором или подтвердить elevated-запуск. Portable-ZIP таких прав не
+  требует.
+- При обновлении с прежней **per-user** установки (`installMode: "currentUser"`,
+  как в Alpha 5 до этого исправления) новый perMachine-инсталлятор устанавливает
+  приложение в другой каталог (`Program Files` вместо `%LOCALAPPDATA%\Programs`).
+  Старая копия **не удаляется автоматически**: её нужно uninstall отдельно,
+  чтобы не осталось двух ярлыков и двух версий в меню «Пуск».
+- Каталог данных привязан к identifier `ru.dinstudio.desktop.poc`, а не к месту
+  установки, поэтому `settings.json`, `recent-projects.json`, бэкапы и библиотеки
+  из `%APPDATA%\ru.dinstudio.desktop.poc` остаются доступны и после смены режима
+  установки. Инсталлятор не выполняет автоматического переноса или удаления
+  данных.
+- Если до этого использовался portable-режим, perMachine-установка не переносит
+  `DINStudioPortable` в AppData: это разные хранилища, решение остаётся за
+  пользователем (см. политику перехода выше).
 
 ## Приёмка (фактические результаты, 2026-12-10)
 
+Регрессионные проверки после исправлений REV-INFRA-0004:
+
 - `npm.cmd test`: **94/94**; `npm.cmd run build`: exit 0,
   `dist/index.html` 12 343 280 байт.
-- `cargo test --locked --manifest-path poc/desktop/src-tauri/Cargo.toml`:
-  **42 passed; 0 failed**.
-- `npx.cmd --yes @tauri-apps/cli@^2 build` из `poc/desktop`: release-EXE
-  11 608 064 байт; NSIS-установщик 302 655 533 байт (≈288.63 MiB,
-  `webviewInstallMode: offlineInstaller`). Конфиг проверен по
-  `config.schema.json` CLI 2.13.0 (`installMode: perMachine`).
-- Portable-ZIP: 4 842 464 байт, SHA-256
-  `9DBE754C...DCB41`. Распакован в каталог с кириллицей и пробелом;
-  запуск из пакета через CDP вернул `mode:"portable"`, `reason:"flag"`,
-  `degraded:false` и все четыре пути внутри `DINStudioPortable`.
-- Реальный запуск (Windows 11, WebView2 158.0.4370.61) в каталоге
-  «DIN Studio — тест кириллица»: процесс жив, папки `backups`, `cache`,
-  `libraries`, `logs`, `temp`, `webview2` созданы; в командной строке
-  `msedgewebview2.exe` найден `--user-data-dir=...\DINStudioPortable\webview2\EBWebView`.
-  IPC `settings_set`/`settings_get`/`backup_create` записали файлы
-  `settings.json` и `backups/*.json` в portable-корень. Файлы AppData
-  (`ru.dinstudio.desktop.poc`) не изменились.
-- Недоступный корень (`DINStudioPortable` занят файлом): показан диалог
-  «DIN Studio», процесс не создал webview и не записал данные в AppData;
-  хеши AppData не изменились.
-- После перемещения папки в «Перенесённая папка DIN Studio» CDP снова вернул
-  portable-режим с новым корнем; `settings.json` и исходный бэкап сохранили
-  хеш. Замена EXE поверх существующей папки («обновление») сохранила
-  настройки, бэкапы и структуру каталогов; AppData по-прежнему не тронут.
+- `cargo check --locked`: exit 0, **без предупреждений** (неиспользуемая
+  `write_mode_state` удалена).
+- `cargo test --locked`: **44 passed; 0 failed**; среди новых —
+  `old_portable_pin_does_not_enable_portable`, `unwritable_portable_root_is_an_explicit_error`,
+  `legacy_webview2_profile_is_detected_and_not_deleted`,
+  `ensure_dir_writable_does_not_clobber_a_stale_probe`.
+- `npx.cmd --yes @tauri-apps/cli@^2 build`: release-EXE
+  11 621 888 байт; NSIS 302 669 660 байт (≈288.65 MiB).
+- `package-portable.ps1`: версия взята из `tauri.conf.json`, проверка архива
+  `ARCHIVE_VERIFY=OK`; ZIP 4 854 668 байт, SHA-256
+  `1CC13E21870977E88CDA15A3C516FED77B3B53BF15267F6C6589736C045C568F`.
+- **R1/R4 Standard**: отладочный EXE собран с `TAURI_CONFIG` → изолированный
+  каталог `%LOCALAPPDATA%\Temp\opencode\REV-INFRA-0004\standard`. В нём лежал
+  старый pin `{"mode":"portable"}`; CDP вернул `mode:"standard"`,
+  `reason:"pin-ignored"`, `root` = изолированный каталог, без папки
+  `DINStudioPortable`. Настройки и бэкап записались в изолированный каталог;
+  реальный `%APPDATA%\ru.dinstudio.desktop.poc` не изменился.
+- **R1 недоступный корень**: при занятом имени `DINStudioPortable` показан
+  диалог «DIN Studio», процессов-Webview и новых файлов не создано, тихого
+  перехода в AppData нет.
+- **R2/R5 Portable**: распаковка ZIP в каталог с кириллицей и пробелом, рядом
+  создан старый `<exe>.WebView2` с маркером. CDP вернул `mode:"portable"`,
+  `reason:"flag"`, `legacy_webview2_dir` и `warning`; маркер старого профиля
+  сохранил хеш, профиль WebView2 создан в `DINStudioPortable\webview2\EBWebView`,
+  настройки и бэкап — в portable-корне, AppData не изменён.
+- **Сохранность при обновлении**: после замены EXE в перенесённой папке
+  `DINStudioPortable\settings.json` и исходный бэкап сохранили хеши; изменились
+  только ожидаемые служебные файлы WebView2 и `startup.log`.
+- Конфиг NSIS проверен по `config.schema.json` CLI 2.13.0
+  (`installMode: perMachine`, `offlineInstaller`).
+
+Подробный протокол — [отчёт REV-INFRA-0004](reports/REV-INFRA-0004.md).
 
 ## Ограничения (честно)
 
 - NSIS-установщик **собран, но не запускался**: проверены конфиг по схеме CLI и
-  успешная сборка; факт установки по умолчанию в `Program Files` не проверен
-  фактическим запуском инсталлятора.
+  успешная сборка; повышение прав через UAC и переход с per-user на perMachine
+  не проверены фактическим запуском инсталлятора (отдельное разрешение не
+  получено).
+- Восстановление старого профиля WebView2 — документированная ручная процедура;
+  автоматического копирования нет. Сама процедура на реальном пользовательском
+  профиле не выполнялась (проверена только имитация с маркерным файлом).
 - Запуск на машине без системного WebView2 не выполнялся: Portable-ZIP не
   включает Runtime. Путь с `WebView2Runtime` проверен только юнит-тестом
   `fixed_runtime_dir`; готовые файлы Runtime в пакет не добавлены.

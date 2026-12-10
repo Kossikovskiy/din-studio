@@ -126,25 +126,31 @@ npx.cmd --yes @tauri-apps/cli@^2 build
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\package-portable.ps1
 ```
 
-Observed results: `npm test` 94/94; `npm run build` produced
-`dist/index.html` 12 343 280 bytes; `cargo test --locked` 42/42; Tauri build
-produced `src-tauri/target/release/din-studio-desktop-poc.exe` (11 608 064
-bytes) and
+Observed results after the REV-INFRA-0004 fixes: `npm test` 94/94;
+`npm run build` produced `dist/index.html` 12 343 280 bytes;
+`cargo check --locked` exit 0 with no warnings; `cargo test --locked` 44/44;
+Tauri build produced `src-tauri/target/release/din-studio-desktop-poc.exe`
+(11 621 888 bytes) and
 `src-tauri/target/release/bundle/nsis/DIN Studio_0.5.0-alpha.5_x64-setup.exe`
-(302 655 533 bytes, offline WebView2 installer, `installMode: perMachine`).
-`package-portable.ps1` produced
+(302 669 660 bytes, offline WebView2 installer, `installMode: perMachine`).
+
+`package-portable.ps1` reads its version from `src-tauri/tauri.conf.json`
+(`version` field, the single source used by Tauri) and verifies the finished ZIP
+(`ARCHIVE_VERIFY=OK`: expected entries, flag contents, EXE size). It produced
 `src-tauri/target/release/bundle/portable/DIN Studio_0.5.0-alpha.5_portable_x64.zip`
-(4 842 464 bytes, SHA-256
-`9DBE754CF1E21BD11115B35E311571B10E8DC1DF21C3014E85AFE73E852DCB41`) with the
+(4 854 668 bytes, SHA-256
+`1CC13E21870977E88CDA15A3C516FED77B3B53BF15267F6C6589736C045C568F`) with the
 EXE, `portable.flag` and `PORTABLE.txt`. The ZIP was unpacked to a folder with
 Cyrillic characters and a space and launched successfully; all application data
-and the WebView2 UDF stayed under `DINStudioPortable`. Details and limits:
+and the WebView2 UDF stayed under `DINStudioPortable`. An isolated Standard-mode
+run used a debug binary built with `TAURI_CONFIG` pointing at a temporary
+directory, so the real user profile was not touched. Details and limits:
 [docs/portable-mode.md](docs/portable-mode.md),
-[docs/reports/INFRA-0004.md](docs/reports/INFRA-0004.md).
+[docs/reports/REV-INFRA-0004.md](docs/reports/REV-INFRA-0004.md).
 
 ## Verification record (to repeat after changes)
 
-After any code change: `npm test` (expect 59 passing on this tree) and
+After any code change: `npm test` (94 passing on the current Alpha 5 tree) and
 `npm run build` (expect `dist/index.html` written, exit 0). The numbers above
 are the baseline on `origin/main` at `fa96d74`; they are facts about that tree,
 not promises about future trees — re-run and record the actual output.
