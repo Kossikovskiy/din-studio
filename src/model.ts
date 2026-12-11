@@ -4,7 +4,7 @@ import terminalCatalogData from './terminal-catalog.json';
 export type Point = { x: number; y: number };
 export type Side = 'top' | 'bottom';
 export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
-export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[]; terminalPorts?:TerminalPortLayout };
+export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[]; terminalPorts?:TerminalPortLayout; mountId?:string };
 export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
 export type Guide = { id: string; axis: 'x' | 'y'; position: number };
 export type BusKind='bar'|'comb';
@@ -23,6 +23,14 @@ export type CabinetMount = 'din' | 'panel' | 'combined';
 export type CabinetConfig = { name: string; width: number; height: number; depth: number; mount: CabinetMount };
 export const cabinetMountLabels: Record<CabinetMount, string> = { din: 'DIN-рейки', panel: 'Монтажная панель', combined: 'Комбинированный' };
 export const defaultCabinet: CabinetConfig = { name: 'Новый шкаф', width: 1000, height: 1600, depth: 400, mount: 'din' };
+/** Монтажный элемент — фоновая панель или отдельная рейка. Это не фигура
+ *  каталога: элемент не занимает DIN-слот и не участвует в ведомости. */
+export type MountKind = 'panel' | 'rail';
+export type MountElement = { id: string; kind: MountKind; name: string; x: number; y: number; width: number; height: number };
+export const mountKindLabels: Record<MountKind, string> = { panel: 'Монтажная панель', rail: 'DIN-рейка' };
+/** Условная толщина дорожки рейки на чертеже, как у существующих рам (35 мм).
+ *  Не является заявленным габаритом или характеристикой изделия. */
+export const RAIL_HEIGHT = 35;
 export const defaultLayer: Layer = { id: 'base', name: 'Основной', hidden: false, locked: false, exclude: false };
 export const FREE_LIMIT = 100000;
 export type PanelPart = { kind: 'case'|'frame'|'rail'|'cover'|'door'; x: number; y: number; width: number; height: number };
@@ -69,12 +77,15 @@ export function ferruleSummary(wires:Wire[]){const counts=new Map<string,number>
 export function validateWireStyle(v:unknown):WireStyle{if(!isRecord(v))throw new Error('Некорректные настройки провода.');const s={...defaultWireStyle,...v} as WireStyle;const options:Record<string,string[]>={phaseMode:['manual','auto',...phases],kind:['power','twisted','interface'],labelMode:['none','number','text','endpoint'],ferruleMode:['auto','manual'],ferruleSystem:['KVT','IEK','custom'],ferruleColorMode:['manual','palette'],ferruleEnds:['both','start','end','none'],sectionMode:['manual','profile']};for(const [k,allowed] of Object.entries(options))if(!allowed.includes(String(s[k as keyof WireStyle])))throw new Error('Некорректный параметр провода.');for(const [k,min,max] of [['laneSpacing',1,30],['lineWidth',1,30],['rounding',0,100],['markWidth',1,30],['startOffset',0,100],['endOffset',0,100],['doubleWidth',1,30],['guideDistanceX',0,10000],['guideDistanceY',0,10000],['ferruleSection',0.01,1000]] as const)if(!inRange(s[k],min,max))throw new Error('Параметр провода вне диапазона.');for(const k of ['withIndex','doubleFerrule','guideX','guideY'] as const)if(typeof s[k]!=='boolean')throw new Error('Некорректный переключатель провода.');for(const k of ['markColor','ferruleColor'] as const)if(typeof s[k]!=='string'||!/^#[0-9a-f]{6}$/i.test(s[k]))throw new Error('Некорректный цвет.');if(typeof s.labelText!=='string'||typeof s.separator!=='string')throw new Error('Некорректная маркировка.');return {...s,labelText:s.labelText.slice(0,100),separator:s.separator.slice(0,8)};}
 export function validateWireDraft(raw:unknown):WireDraft{if(!isRecord(raw))throw new Error('Некорректный профиль провода.');const d={...defaultWireDraft,...raw} as WireDraft;if(!isRecord(d.phaseColors))throw new Error('Некорректная палитра фаз.');d.phaseColors={...defaultPhaseColors,...d.phaseColors};if(!phases.every(p=>wireColors.some(c=>c.value===d.phaseColors[p])))throw new Error('Некорректная палитра фаз.');if(!wireColors.some(c=>c.value===d.color)||!sections.includes(d.section)||!wireColors.some(c=>c.value===d.pairColor)||!['single','pair'].includes(d.pairMode)||typeof d.interfaceName!=='string'||!Array.isArray(d.conductors)||d.conductors.length<1||d.conductors.length>12||!d.conductors.every(c=>wireColors.some(x=>x.value===c))||!Array.isArray(d.profileRules)||d.profileRules.length>100||!d.profileRules.every(r=>isRecord(r)&&['B','C','D'].includes(String(r.curve))&&inRange(r.maxCurrent,0.01,10000)&&sections.includes(r.section as number)))throw new Error('Некорректный профиль провода.');if(!Array.isArray(d.ferrulePalette)||d.ferrulePalette.length>150||!d.ferrulePalette.every(r=>isRecord(r)&&['KVT','IEK','custom'].includes(String(r.system))&&sections.includes(r.section as number)&&typeof r.color==='string'&&/^#[0-9a-f]{6}$/i.test(r.color)))throw new Error('Некорректная таблица цветов наконечников.');return {...d,interfaceName:d.interfaceName.slice(0,80),style:validateWireStyle(d.style)};}
 
-export type Project = { format: 'panel-workbench'; version: 4; wireDefaults?:WireDraft; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'|'cabinet'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig; cabinet?:CabinetConfig };
+export type Project = { format: 'panel-workbench'; version: 4; wireDefaults?:WireDraft; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'|'cabinet'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig; cabinet?:CabinetConfig; mounts?:MountElement[] };
 
 export const enclosure = { width: 352, height: 236, rails: [76, 158], left: 30, pitch: 18 };
 const expandedEnclosure = { width: equipmentLibrary.page.width, height: equipmentLibrary.page.height, rails: [], left: 4, pitch: 18 };
 /** Рейки корпуса берутся из уже размещённых в проекте реек/рам: новые
  *  внутренние размеры и позиции не выдумываются. */
+export function railMountPositions(project:Project):number[]{
+  return [...new Set((project.mounts??[]).filter(m=>m.kind==='rail').map(m=>Math.round((m.y+m.height/2)*1000)/1000))].sort((a,b)=>a-b);
+}
 export function cabinetRailPositions(project:Project):number[]{
   const found:number[]=[];
   for(const d of project.devices){
@@ -83,9 +94,9 @@ export function cabinetRailPositions(project:Project):number[]{
     if(d.frame&&model.name){for(const rail of d.frame.rails)found.push(Math.round((d.y+rail.y)*1000)/1000);continue;}
     if(!model.contacts.length&&/^DIN[\s-]?рейка/i.test(model.name))found.push(Math.round((d.y+model.height/2)*1000)/1000);
   }
-  return [...new Set(found)].sort((a,b)=>a-b);
+  return [...new Set([...found,...railMountPositions(project)])].sort((a,b)=>a-b);
 }
-export function projectEnclosure(project: Project):Enclosure { if(project.layout==='free')return {width:1000,height:700,rails:[],left:0,pitch:18,free:true};if(project.layout==='cabinet'&&project.cabinet){const c=project.cabinet;return {width:c.width,height:c.height,rails:c.mount==='panel'?[]:cabinetRailPositions(project),left:30,pitch:18,cabinet:c,tolerant:true};}if(project.layout==='panel'&&project.panel){const p=generatePanel(project.panel);return {width:p.width,height:p.height,rails:p.rails,left:40,pitch:project.panel.moduleWidth,panelParts:p.parts};} return project.layout === 'expanded' ? expandedEnclosure : enclosure; }
+export function projectEnclosure(project: Project):Enclosure { const added=railMountPositions(project);if(project.layout==='free')return {width:1000,height:700,rails:added,left:0,pitch:18,free:true};if(project.layout==='cabinet'&&project.cabinet){const c=project.cabinet;return {width:c.width,height:c.height,rails:c.mount==='panel'?added:cabinetRailPositions(project),left:30,pitch:18,cabinet:c,tolerant:true};}if(project.layout==='panel'&&project.panel){const p=generatePanel(project.panel);return {width:p.width,height:p.height,rails:p.rails,left:40,pitch:project.panel.moduleWidth,panelParts:p.parts};} const base=project.layout === 'expanded' ? expandedEnclosure : enclosure;return added.length?{...base,rails:[...base.rails,...added]}:base; }
 type Enclosure = typeof enclosure & {free?:boolean;panelParts?:PanelPart[];cabinet?:CabinetConfig;tolerant?:boolean};
 export const wireColors = [
   { value: '#6651df', label: 'Фиолетовый' }, { value: '#2568cc', label: 'Синий' },
@@ -342,6 +353,108 @@ export function changeCabinet(project:Project,raw:unknown):{project:Project;outs
   const cabinet=validateCabinet(raw),title=project.title===project.cabinet.name?cabinet.name:project.title;
   const next={...project,cabinet,title};
   return {project:next,outside:cabinetOverflow(next)};
+}
+
+// --- Монтажные панели и отдельные DIN-рейки -------------------------------
+// Панель и рейка — фоновые элементы проекта, а не каталожные фигуры: они не
+// занимают DIN-слоты, не попадают в ведомость и не меняют IDs оборудования.
+export function projectMounts(project:Project):MountElement[]{return project.mounts??[];}
+const roundMm=(value:number)=>Math.round(value*10)/10;
+function assertMountBounds(project:Project,mount:MountElement){
+  if(mount.x< -FREE_LIMIT||mount.y< -FREE_LIMIT||mount.x+mount.width>FREE_LIMIT||mount.y+mount.height>FREE_LIMIT)throw new Error('Монтажный элемент выходит за границы холста.');
+  const board=projectEnclosure(project);
+  if(!board.free&&(mount.x<0||mount.y<0||mount.x+mount.width>board.width||mount.y+mount.height>board.height))throw new Error('Монтажный элемент выходит за монтажное поле.');
+}
+export function validateMount(raw:unknown):MountElement{
+  if(!isRecord(raw)||!['panel','rail'].includes(String(raw.kind)))throw new Error('Неизвестный тип монтажного элемента.');
+  const kind=String(raw.kind) as MountKind,name=typeof raw.name==='string'?raw.name.trim():'';
+  if(!name||name.length>100)throw new Error('Укажите наименование монтажного элемента (до 100 символов).');
+  if(!inRange(raw.x,-FREE_LIMIT,FREE_LIMIT)||!inRange(raw.y,-FREE_LIMIT,FREE_LIMIT)||!inRange(raw.width,10,5000))throw new Error('Проверьте координаты и размеры монтажного элемента.');
+  const height=kind==='rail'?RAIL_HEIGHT:raw.height;
+  if(!inRange(height,10,5000))throw new Error('Проверьте высоту монтажной панели.');
+  return {id:safeId(raw.id)?String(raw.id):uid(),kind,name,x:roundMm(raw.x),y:roundMm(raw.y),width:roundMm(raw.width),height:roundMm(height)};
+}
+export function parseMount(raw:unknown):MountElement{
+  if(!isRecord(raw)||!safeId(raw.id))throw new Error('Некорректный идентификатор монтажного элемента.');
+  return validateMount(raw);
+}
+export function createMount(project:Project,raw:unknown):{project:Project;mount:MountElement}{
+  const mount=validateMount(raw);
+  if(projectMounts(project).some(m=>m.id===mount.id))throw new Error('Повтор идентификатора монтажного элемента.');
+  assertMountBounds(project,mount);
+  return {project:{...project,mounts:[...projectMounts(project),mount]},mount};
+}
+export function duplicateMount(project:Project,id:string):{project:Project;mount:MountElement}|undefined{
+  const old=projectMounts(project).find(m=>m.id===id);if(!old)return;
+  return createMount(project,{...old,id:uid(),name:(old.name+' (копия)').slice(0,100),x:old.x+20,y:old.y+20});
+}
+const insideMount=(mount:MountElement,x:number,y:number,width:number,height:number)=>x>=mount.x-1&&y>=mount.y-1&&x+width<=mount.x+mount.width+1&&y+height<=mount.y+mount.height+1;
+const onRail=(mount:MountElement,x:number,y:number,width:number,height:number)=>x+width/2>=mount.x-2&&x+width/2<=mount.x+mount.width+2&&Math.abs(y+height/2-(mount.y+mount.height/2))<=Math.max(25,mount.height/2);
+/** Оборудование монтажного элемента: явная привязка по ID, а для старых
+ *  проектов — прежняя геометрическая проверка (без миграции файлов). */
+export function mountAttachments(project:Project,mount:MountElement):Device[]{
+  return project.devices.filter(d=>{
+    const model=deviceModel(d);if(!model)return false;
+    if(d.mountId===mount.id)return true;
+    if(d.mountId)return false;
+    return mount.kind==='rail'?railMounted(model)&&onRail(mount,d.x,d.y,model.width,model.height)
+      :!railMounted(model)&&insideMount(mount,d.x,d.y,model.width,model.height);
+  });
+}
+export type DeviceMountKind='rail'|'panel'|'free';
+export function deviceMountKind(project:Project,device:Device):DeviceMountKind{
+  const model=deviceModel(device);if(!model)return 'free';
+  const explicit=device.mountId?projectMounts(project).find(m=>m.id===device.mountId):undefined;
+  if(explicit)return explicit.kind;
+  for(const mount of projectMounts(project))if(mountAttachments(project,mount).some(d=>d.id===device.id))return mount.kind;
+  return railMounted(model)&&projectEnclosure(project).rails.some(y=>Math.abs(device.y+model.height/2-y)<=3)?'rail':'free';
+}
+/** Явная привязка добавляемого или перемещаемого оборудования к element-у. */
+export function bindDeviceMount(project:Project,device:Device):Device{
+  const model=deviceModel(device);if(!model)return device;
+  const mounts=projectMounts(project);
+  const rail=railMounted(model)?mounts.find(m=>m.kind==='rail'&&onRail(m,device.x,device.y,model.width,model.height)):undefined;
+  const panel=!railMounted(model)?mounts.find(m=>m.kind==='panel'&&insideMount(m,device.x,device.y,model.width,model.height)):undefined;
+  const found=rail??panel;
+  if(found?.id===device.mountId||(!found&&!device.mountId))return device;
+  const next={...device};if(found)next.mountId=found.id;else delete next.mountId;return next;
+}
+/** Оборудование, вышедшее за границы элемента после уменьшения размеров.
+ *  Оно не перемещается, не удаляется и не отключается. */
+export function mountOverflow(project:Project,mount:MountElement):Device[]{
+  return mountAttachments(project,mount).filter(d=>{const model=deviceModel(d)!;return d.x<mount.x-1e-6||d.x+model.width>mount.x+mount.width+1e-6||(mount.kind==='panel'&&(d.y<mount.y-1e-6||d.y+model.height>mount.y+mount.height+1e-6));});
+}
+export function changeMount(project:Project,id:string,raw:unknown,moveAttached=true):{project:Project;overflow:Device[]}{
+  const old=projectMounts(project).find(m=>m.id===id);
+  if(!old)throw new Error('Монтажный элемент не найден.');
+  const patch=isRecord(raw)?{...raw,id,kind:old.kind}:raw;
+  const mount=validateMount(patch);
+  if(mount.id!==id)throw new Error('Идентификатор монтажного элемента неизменён.');
+  assertMountBounds(project,mount);
+  const dx=mount.x-old.x,dy=mount.y-old.y;
+  const attached=moveAttached&&(dx||dy)?mountAttachments(project,old):[];
+  const attachedIds=new Set(attached.map(d=>d.id));
+  if(attached.some(d=>layerFlag(project,d.layerId,'locked'))||project.wires.some(w=>(attachedIds.has(w.from.device)||attachedIds.has(w.to.device))&&layerFlag(project,w.layerId,'locked')))throw new Error('На монтажном элементе есть заблокированное оборудование или провода.');
+  const board=projectEnclosure(project);
+  const devices=project.devices.map(d=>attachedIds.has(d.id)?{...d,x:d.x+dx,y:d.y+dy,...(d.mountId===id?{}:{mountId:id})}:d);
+  for(const d of devices){
+    if(!attachedIds.has(d.id))continue;
+    const model=deviceModel(d)!;
+    if(!deviceFits(d,model,devices,d.id)||d.x< -FREE_LIMIT||d.y< -FREE_LIMIT||d.x+model.width>FREE_LIMIT||d.y+model.height>FREE_LIMIT||(!board.free&&(d.x<0||d.y<0||d.x+model.width>board.width||d.y+model.height>board.height)))throw new Error('Оборудование не помещается после перемещения монтажного элемента.');
+  }
+  const wires=project.wires.map(w=>{
+    if(!attachedIds.has(w.from.device)||!attachedIds.has(w.to.device))return w;
+    return {...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({x:p.x+dx,y:p.y+dy}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({x:p.x+dx,y:p.y+dy}))}:{})};
+  });
+  const next={...project,mounts:projectMounts(project).map(m=>m.id===id?mount:m),devices,wires};
+  return {project:next,overflow:mountOverflow(next,mount)};
+}
+export function moveMount(project:Project,id:string,position:Point,moveAttached=true){const old=projectMounts(project).find(m=>m.id===id);if(!old)throw new Error('Монтажный элемент не найден.');return changeMount(project,id,{...old,x:position.x,y:position.y},moveAttached);}
+export function removeMount(project:Project,id:string):{project:Project;attached:Device[]}{
+  const mount=projectMounts(project).find(m=>m.id===id);if(!mount)throw new Error('Монтажный элемент не найден.');
+  const attached=mountAttachments(project,mount);
+  const devices=project.devices.map(d=>{if(d.mountId!==id)return d;const next={...d};delete next.mountId;return next;});
+  return {project:{...project,mounts:projectMounts(project).filter(m=>m.id!==id),devices},attached};
 }
 export function exampleProject(): Project {
   return {
@@ -663,7 +776,7 @@ function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
     : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001;
   if (outside) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
-  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
+  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(typeof value.mountId==='string'?{mountId:value.mountId.slice(0,100)}:{}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
   if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
@@ -684,6 +797,12 @@ function parseProjectData(source:unknown):Project {
   if(source.version>=3){project.customFigures=stripEmbeddedDuplicates(validateLibrary(source.customFigures));setCustomFigures(project.customFigures);}else setCustomFigures([]);
   if(source.version>=2){if(!Array.isArray(source.layers)||!Array.isArray(source.guides)||source.layers.length>500||source.guides.length>1000)throw new Error('Некорректные слои или направляющие.');const layers=source.layers.map(l=>{if(!isRecord(l)||typeof l.id!=='string'||typeof l.name!=='string'||typeof l.hidden!=='boolean'||typeof l.locked!=='boolean'||typeof l.exclude!=='boolean'||(l.parentId!==undefined&&typeof l.parentId!=='string'))throw new Error('Некорректный слой.');return {id:l.id,name:l.name.slice(0,100),hidden:l.hidden,locked:l.locked,exclude:l.exclude,...(typeof l.parentId==='string'?{parentId:l.parentId}:{})};});if(!layers.some(l=>l.id==='base')||new Set(layers.map(l=>l.id)).size!==layers.length)throw new Error('Некорректные идентификаторы слоёв.');for(const l of layers){let id=l.parentId;const seen=new Set([l.id]);while(id){if(seen.has(id))throw new Error('Цикл слоёв.');seen.add(id);const p=layers.find(item=>item.id===id);if(!p)throw new Error('Неизвестный родитель слоя.');id=p.parentId;}}project.layers=layers;project.guides=source.guides.map(g=>{if(!isRecord(g)||typeof g.id!=='string'||(g.axis!=='x'&&g.axis!=='y')||!isCoordinate(g.position)||Math.abs(g.position)>FREE_LIMIT)throw new Error('Некорректная направляющая.');return {id:g.id,axis:g.axis,position:g.position};});if(new Set(project.guides.map(g=>g.id)).size!==project.guides.length)throw new Error('Повтор направляющей.');if(source.layout==='panel'){if(!isRecord(source.panel))throw new Error('Нет параметров щита.');const c=source.panel as unknown as PanelConfig;generatePanel(c);project.panel=c;}if(source.layout==='cabinet'){if(!isRecord(source.cabinet))throw new Error('Нет параметров шкафа.');project.cabinet=validateCabinet(source.cabinet);}}
   if(source.version===4&&source.wireDefaults!==undefined)project.wireDefaults=validateWireDraft(source.wireDefaults);
+  if(source.mounts!==undefined){
+    if(!Array.isArray(source.mounts)||source.mounts.length>200)throw new Error('Некорректный список монтажных элементов.');
+    const mounts=source.mounts.map(parseMount);
+    if(new Set(mounts.map(m=>m.id)).size!==mounts.length)throw new Error('Повтор идентификатора монтажного элемента.');
+    project.mounts=mounts;
+  }
   const board = projectEnclosure(project);
   const devices = source.devices.map(value => parseDevice(value, board, project.layers));
   if(source.version>=2){for(const d of devices)if(!deviceFits(d,deviceModel(d)!,devices,d.id))throw new Error('Модули перекрываются.');}

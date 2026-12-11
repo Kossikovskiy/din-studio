@@ -89,7 +89,7 @@ h1,h2,h3,p{margin:0}
 .board-pan,.board-pan *{cursor:grab!important}
 .board-pan:active,.board-pan:active *,.board-select:active .device-target{cursor:grabbing!important}
 .board-wire{cursor:crosshair}
-.device-target:focus,.wire-target:focus{outline:none!important}.board-select .device-target,.board-select .wire-target,.port-target{cursor:pointer}
+.device-target:focus,.wire-target:focus,.mount-target:focus{outline:none!important}.board-select .device-target,.board-select .wire-target,.port-target{cursor:pointer}.board-select .mount-target{cursor:move}.mount-target:focus-visible [data-mount-surface]{stroke:#6651df;stroke-width:1.6px}
 .board-wire .wire-target{pointer-events:none}
 .device-label{font:800 4.3px Inter,"Segoe UI",sans-serif;fill:#3e3190;paint-order:stroke;stroke:#f5f5fb;stroke-width:1.1;stroke-linejoin:round}
 .rail-caption,.board-dimension,.contact-label{font-family:Consolas,"Courier New",monospace;font-size:4.2px;font-weight:700;fill:#5a6887;letter-spacing:.25px}

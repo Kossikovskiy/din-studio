@@ -1,10 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels } from './model';
-import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig } from './model';
+import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
+import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig, MountElement } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
-export type Selection = { kind: 'device' | 'wire'; id: string } | null;
+export type Selection = { kind: 'device' | 'wire' | 'mount'; id: string } | null;
 export type View = { zoom: number; x: number; y: number };
 export const initialView: View = { zoom: 1, x: 0, y: 0 };
 export const maxZoom = 10;
@@ -54,6 +54,19 @@ export const FrameDrawing = memo(function FrameDrawing({frame:f}:{frame:FrameCon
  {f.rails.map(r=>{const b=railBounds(f,r);return <g key={r.id}><rect {...b} fill="#eceef0" stroke="#737c86" strokeWidth=".8" rx=".6"/><path d={`M${b.x} ${b.y+b.height*.2}H${b.x+b.width}M${b.x} ${b.y+b.height*.8}H${b.x+b.width}`} stroke="#7b8592" strokeWidth=".6" fill="none"/><rect x={b.x+2} y={b.y+b.height*.31} width={Math.max(0,b.width-4)} height={b.height*.38} fill="#d8dde2" stroke="#8e96a0" strokeWidth=".35"/></g>;})}
  </g>;
 });
+/** Фоновая монтажная панель или отдельная рейка. Отрисовывается до оборудования. */
+export const MountDrawing = memo(function MountDrawing({mount,selected=false}:{mount:MountElement;selected?:boolean}){
+  const {x,y,width,height}=mount,rail=mount.kind==='rail';
+  return <g className="mount-drawing">
+    <rect data-mount-surface={mount.id} x={x} y={y} width={width} height={height} rx={rail?1.6:3} fill={rail?'#dee4ee':'#f0f3f9'} fillOpacity={rail?1:0.96} stroke={selected?'#6651df':rail?'#8fa0bd':'#93a2bc'} strokeWidth={selected?1.6:0.9} strokeDasharray={rail?undefined:'7 4'}/>
+    {rail?<>
+      <path d={`M${x} ${y+height*.22}H${x+width}M${x} ${y+height*.78}H${x+width}`} stroke="#aab8cf" strokeWidth=".6"/>
+      <rect x={x+2} y={y+height*.34} width={Math.max(0,width-4)} height={height*.32} fill="#d2dae7" stroke="#9aa9c0" strokeWidth=".3"/>
+      {Array.from({length:Math.min(80,Math.max(1,Math.floor((width-12)/18)))},(_,i)=><rect key={i} x={x+8+i*18} y={y+height/2-1.5} width="5" height="3" rx="1.5" fill="#aebbd0"/>)}
+    </>:<path d={`M${x+12} ${y+12}H${x+width-12}M${x+12} ${y+height-12}H${x+width-12}`} stroke="#d8dfec" strokeWidth=".8" strokeDasharray="2 2"/>}
+    <text x={x+4} y={y-4} className="rail-caption" pointerEvents="none">{mountKindLabels[mount.kind]} · {mount.name}</text>
+  </g>;
+});
 function pointAlong(points:Point[],distance:number):{point:Point;angle:number}{let remain=Math.max(0,distance);for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],len=Math.hypot(b.x-a.x,b.y-a.y);if(!len)continue;const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(remain<=len)return {point:{x:a.x+(b.x-a.x)*remain/len,y:a.y+(b.y-a.y)*remain/len},angle};remain-=len;}return {point:points.at(-1)!,angle:0};}
 const WireDecorations = memo(function WireDecorations({wire,points,project,devices}:{wire:Wire;points:Point[];project:Project;devices:Device[]}){const s=wireStyle(wire);return <g pointerEvents="none">{(['start','end'] as const).map(end=>{const g=terminalGeometry(devices,wire,end,project.wires),label=wireLabel(devices,wire,project.wires,end),height=s.markWidth,loc=wireMarkGeometry(devices,wire,end,project.wires),len=loc.length,angle=loc.angle;return <g key={end}>{g.owner&&<g transform={`translate(${g.collarX},${g.tip.y}) scale(1,${g.dir})`}><rect x={-g.width*.31} y={g.pinStart} width={g.width*.62} height={g.collarStart+1-g.pinStart} rx=".18" fill="#aab5bf" stroke="#596575" strokeWidth=".22"/><path d={`M${-g.width/2} ${g.collarStart} H${g.width/2} V${g.collarStart+g.collarLength-1} L${g.width*.35} ${g.collarStart+g.collarLength} H${-g.width*.35} L${-g.width/2} ${g.collarStart+g.collarLength-1} Z`} fill={s.ferruleColor} stroke="#46556a" strokeWidth=".3"/><path d={`M${-g.width*.32} ${g.collarStart+.6} V${g.collarStart+g.collarLength-1.2}`} stroke="#ffffff" opacity=".38" strokeWidth=".35"/><title>{g.group?'Двойной':'Одинарный'} наконечник {ferruleSize(wire)} мм²</title></g>}{label&&loc&&<g transform={`translate(${loc.point.x},${loc.point.y}) rotate(${angle})`}><rect x={-len/2} y={-height/2} width={len} height={height} rx=".25" fill={s.markColor} stroke="#56504a" strokeWidth=".22"/><text textAnchor="middle" dominantBaseline="central" fontSize={Math.min(height*.76,(len-1)/Math.max(1,label.length)*1.65)} fill="#202935">{label}</text></g>}</g>;})}</g>;});
 
@@ -63,6 +76,8 @@ type Props = {
   project: Project; devices: Device[]; selection: Selection; selectedIds:string[]; showContacts:boolean; mode: Mode; start: Endpoint | null; view: View;
   onSelect: (selection: Selection) => void; onSelectDevices:(ids:string[],additive:boolean)=>void; onContact: (endpoint: Endpoint) => void;
   onMove: (device: Device, position: Point, done: boolean, free: boolean, ids:string[]) => void;
+  onMoveMount:(mount:MountElement, position:Point, done:boolean)=>void;
+  onResizeMount:(mount:MountElement, size:{x:number;width:number}, done:boolean)=>void;
   onRouteChange:(wire:Wire)=>void; onCancelMove: () => void; onView: (view: View) => void; onAdd: (model: string, position: Point) => void;
   onMoveWireEnd:(wire:Wire,end:'start'|'end',point:Point)=>void;
 };
@@ -73,6 +88,7 @@ export const BoardArt = memo(function BoardArt({ devices, project, print = false
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
     <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
   return <>
+    {projectMounts(project).map(mount => <MountDrawing key={mount.id} mount={mount} />)}
     {!enclosure.free && (enclosure.panelParts ? <>{enclosure.panelParts.map((part,i)=><rect key={i} data-panel-part={part.kind} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.kind==='case'?4:1} fill={part.kind==='case'?'#f4f6fb':part.kind==='rail'?'#dee4ee':'none'} stroke={part.kind==='rail'?'#9aabc3':'#b3bfd2'} strokeWidth="0.8" strokeDasharray={part.kind==='door'||part.kind==='cover'?'3 2':undefined}/>)}</> : enclosure.cabinet ? <>
       <rect data-cabinet-case x="0" y="0" width={enclosure.width} height={enclosure.height} rx="5" fill={print ? '#fff' : '#f4f6fb'} stroke="#93a0ba" strokeWidth="0.65" />
       <text data-cabinet-label x="8" y="12" className="rail-caption">{enclosure.cabinet.name} · {cabinetMountLabels[enclosure.cabinet.mount]}</text>
@@ -99,13 +115,13 @@ function DeviceLabel({ device }: { device: Device }) {
   return device.label ? <text x={model.width / 2} y="-6" textAnchor="middle" className="device-label">{device.label}</text> : null;
 }
 
-export function Board({ project, devices, selection, selectedIds, showContacts, mode, start, view, onSelect, onSelectDevices, onContact, onMove, onCancelMove, onView, onAdd, onRouteChange, onMoveWireEnd }: Props) {
+export function Board({ project, devices, selection, selectedIds, showContacts, mode, start, view, onSelect, onSelectDevices, onContact, onMove, onMoveMount, onResizeMount, onCancelMove, onView, onAdd, onRouteChange, onMoveWireEnd }: Props) {
   const enclosure = projectEnclosure(project);
   const surface = useRef<HTMLDivElement>(null);
   const scrollCapture = useRef<SVGSVGElement>(null);
   const routeDrag=useRef<{wire:Wire;index:number;segment?:{points:Point[];start:Point;startCount:number;endCount:number}}|null>(null);const [routeGhost,setRouteGhost]=useState<Wire|null>(null);
   const endDrag=useRef<{wire:Wire;end:'start'|'end'}|null>(null);const [endGhost,setEndGhost]=useState<{point:Point;endpoint?:Endpoint}|null>(null);
-  const gesture = useRef<null | { device: Device; start: Point; moved: boolean; ids:string[] } | { pan: View; start: Point } | {marquee:true;start:Point;additive:boolean}>(null);
+  const gesture = useRef<null | { device: Device; start: Point; moved: boolean; ids:string[] } | { pan: View; start: Point } | {marquee:true;start:Point;additive:boolean} | { mount: MountElement; start: Point; moved: boolean } | { resize: MountElement; edge:'start'|'end'; start: Point; startX: number; startWidth: number }>(null);
   const [size, setSize] = useState<Point>({ x: 1, y: 1 });
   const [marquee,setMarquee]=useState<{a:Point;b:Point}|null>(null);
   const cursorPreview = useRef<SVGPathElement>(null);
@@ -161,6 +177,19 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     gesture.current = { device, start: local(event), moved: false,ids };
     scrollCapture.current!.setPointerCapture(event.pointerId);
   }
+  function startMountDrag(event: ReactPointerEvent<SVGGElement>, mount: MountElement) {
+    if (mode !== 'select' || event.button !== 0) return;
+    event.stopPropagation();
+    onSelect({ kind: 'mount', id: mount.id });
+    gesture.current = { mount, start: local(event), moved: false };
+    scrollCapture.current!.setPointerCapture(event.pointerId);
+  }
+  function startMountResize(event: ReactPointerEvent<SVGRectElement>, mount: MountElement, edge:'start'|'end') {
+    if (mode !== 'select' || event.button !== 0) return;
+    event.stopPropagation();
+    gesture.current = { resize: mount, edge, start: local(event), startX: mount.x, startWidth: mount.width };
+    scrollCapture.current!.setPointerCapture(event.pointerId);
+  }
   function move(event: ReactPointerEvent<SVGSVGElement>, done: boolean) {
     if(endDrag.current){const {wire,end}=endDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10};if(done){endDrag.current=null;setEndGhost(null);onMoveWireEnd(wire,end,point);}else setEndGhost({point,endpoint:findEndpointAt(connectDevices,point,END_SNAP_RADIUS)});return;}
     if(routeDrag.current){const {wire,index,segment}=routeDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10},next={...wire,sourceRoute:undefined,waypoints:segment?shiftWireSegment(segment.points,index,segment.points[index].x===segment.points[index+1].x?p.x-segment.start.x:p.y-segment.start.y,segment.startCount,segment.endCount):wire.waypoints!.map((v,i)=>i===index?point:v)};if(done){routeDrag.current=null;setRouteGhost(null);onRouteChange(next);}else setRouteGhost(next);return;}
@@ -171,6 +200,20 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     if (done) gesture.current = null;
     const dx = point.x - drag.start.x;
     const dy = point.y - drag.start.y;
+    if ('resize' in drag) {
+      if (Math.hypot(dx, dy) < 1 && !done) return;
+      const delta = dx / scale, min = 10;
+      const size = drag.edge === 'start'
+        ? { x: drag.startX + Math.min(drag.startWidth - min, delta), width: Math.max(min, drag.startWidth - delta) }
+        : { x: drag.startX, width: Math.max(min, drag.startWidth + delta) };
+      onResizeMount(drag.resize, size, done);
+      return;
+    }
+    if ('mount' in drag) {
+      if (Math.hypot(dx, dy) >= 3) drag.moved = true;
+      if (drag.moved) onMoveMount(drag.mount, { x: drag.mount.x + dx / scale, y: drag.mount.y + dy / scale }, done);
+      return;
+    }
     if ('marquee' in drag){if(done){setMarquee(null);if(Math.hypot(dx,dy)<3){if(!drag.additive)onSelect(null);}else onSelectDevices(devicesInRectangle(project,world(drag.start),world(point)),drag.additive);}else setMarquee({a:drag.start,b:point});return;}
     if ('pan' in drag) { onView({ ...drag.pan, x: drag.pan.x + dx, y: drag.pan.y + dy }); return; }
     if (Math.hypot(dx, dy) >= 3) drag.moved = true;
@@ -226,6 +269,12 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         {!enclosure.free&&<text x="0" y="-13" className="board-dimension" data-board-size>{enclosure.width.toLocaleString('ru')} × {enclosure.height.toLocaleString('ru')}{enclosure.cabinet?` × ${enclosure.cabinet.depth.toLocaleString('ru')}`:''} мм</text>}
         {project.guides.map(g=><line key={g.id} x1={g.axis==='x'?g.position:-100000} x2={g.axis==='x'?g.position:100000} y1={g.axis==='y'?g.position:-100000} y2={g.axis==='y'?g.position:100000} stroke="#089a9c" strokeWidth={1/scale} strokeDasharray={`${5/scale} ${4/scale}`} pointerEvents="none"/>)}
         <BoardArt devices={devices} project={project} />
+        {projectMounts(project).map(mount => {
+          const selected = selection?.kind === 'mount' && selection.id === mount.id;
+          return <g key={mount.id} data-mount={mount.id} data-mount-kind={mount.kind} className="mount-target" role="button" aria-label={`${mountKindLabels[mount.kind]} ${mount.name}`} tabIndex={mode === 'select' ? 0 : -1} onPointerDown={event => startMountDrag(event, mount)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'mount', id: mount.id }); }}>
+            <MountDrawing mount={mount} selected={selected} />
+          </g>;
+        })}
         {figures.filter(({ model }) => model.graphic).map(drawDevice)}
         {wires.map(({wire,points,selected})=><g key={wire.id}>
           <WireStroke wire={wire} points={points} selected={selected}/>
@@ -246,6 +295,10 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
           <circle key="wire-end-start" data-wire-end="start" cx={points[0].x} cy={points[0].y} r={5/scale} fill="#1fbf75" stroke="#fff" strokeWidth={2/scale} style={{cursor:'crosshair'}} role="button" aria-label="Перенести начало жилы на другой контакт" onPointerDown={e=>{e.stopPropagation();endDrag.current={wire,end:'start'};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>,
           <circle key="wire-end-end" data-wire-end="end" cx={last.x} cy={last.y} r={5/scale} fill="#1fbf75" stroke="#fff" strokeWidth={2/scale} style={{cursor:'crosshair'}} role="button" aria-label="Перенести конец жилы на другой контакт" onPointerDown={e=>{e.stopPropagation();endDrag.current={wire,end:'end'};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>,
         ];})}
+         {selection?.kind==='mount'&&mode==='select'&&projectMounts(project).filter(m=>m.id===selection.id&&m.kind==='rail').map(m=><g key={m.id}>
+           <rect data-mount-handle="start" x={m.x-4/scale} y={m.y-6/scale} width={8/scale} height={m.height+12/scale} rx={2/scale} fill="#fff" stroke="#6651df" strokeWidth={1.5/scale} style={{cursor:'ew-resize'}} role="button" aria-label="Изменить начало DIN-рейки" onPointerDown={e=>startMountResize(e,m,'start')}/>
+           <rect data-mount-handle="end" x={m.x+m.width-4/scale} y={m.y-6/scale} width={8/scale} height={m.height+12/scale} rx={2/scale} fill="#fff" stroke="#6651df" strokeWidth={1.5/scale} style={{cursor:'ew-resize'}} role="button" aria-label="Изменить конец DIN-рейки" onPointerDown={e=>startMountResize(e,m,'end')}/>
+         </g>)}
       </g>
       {marquee&&<rect x={Math.min(marquee.a.x,marquee.b.x)} y={Math.min(marquee.a.y,marquee.b.y)} width={Math.abs(marquee.a.x-marquee.b.x)} height={Math.abs(marquee.a.y-marquee.b.y)} fill="#6651df22" stroke="#6651df" strokeDasharray="4 3" pointerEvents="none"/>}
     </svg>

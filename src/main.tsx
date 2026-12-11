@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, ArrowRight, Box, Building2, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute, snapGroupDelta, occupancyDevices, defaultCabinet, cabinetMountLabels, validateCabinet, newCabinetProject, changeCabinet, cabinetOverflow } from './model';
-import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan, CabinetConfig, CabinetMount } from './model';
+import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute, snapGroupDelta, occupancyDevices, defaultCabinet, cabinetMountLabels, validateCabinet, newCabinetProject, changeCabinet, cabinetOverflow, projectMounts, createMount, duplicateMount, removeMount, changeMount, moveMount, mountOverflow, mountAttachments, bindDeviceMount, mountKindLabels, RAIL_HEIGHT } from './model';
+import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan, CabinetConfig, CabinetMount, MountElement, MountKind } from './model';
 import './styles.css';
 import { WireSettings } from './WireSettings';
 import { FrameEditor } from './FrameEditor';
@@ -132,6 +132,9 @@ function App({initial}:{initial:Project|null}) {
   const [panelConfig,setPanelConfig]=useState<PanelConfig>({...defaultPanel});
   const [cabinetDialog,setCabinetDialog]=useState(false);
   const [cabinetDraft,setCabinetDraft]=useState<CabinetConfig>({...defaultCabinet});
+  const [mountDialog,setMountDialog]=useState<MountKind|null>(null);
+  const [mountDraft,setMountDraft]=useState<MountElement>({id:'',kind:'rail',name:'',x:30,y:100,width:600,height:RAIL_HEIGHT});
+  const [mountGhost,setMountGhost]=useState<Project|null>(null);
   const [guideAxis,setGuideAxis]=useState<'x'|'y'>('x');
   const [guidePosition,setGuidePosition]=useState(0);
   const layerId=project.layers.some(l=>l.id===activeLayer)?activeLayer:'base';
@@ -149,7 +152,8 @@ function App({initial}:{initial:Project|null}) {
   const dirty = useRef(false);
   const selectedDevice = selection?.kind === 'device' ? project.devices.find(device => device.id === selection.id) : undefined;
   const selectedWire = selection?.kind === 'wire' ? project.wires.find(wire => wire.id === selection.id) : undefined;
-  const displayProject=groupGhost??project;
+  const selectedMount = selection?.kind === 'mount' ? projectMounts(project).find(mount => mount.id === selection.id) : undefined;
+  const displayProject=groupGhost??mountGhost??project;
   const devices = useMemo(()=>groupGhost?groupGhost.devices:ghost ? project.devices.map(device => device.id === ghost.id ? ghost : device) : project.devices,[groupGhost,ghost,project.devices]);
   const length = useMemo(()=>project.wires.reduce((sum, wire) => sum + routeLength(wireRoute(devices, wire, project)), 0),[devices,project]);
   const enclosure = projectEnclosure(project);
@@ -173,7 +177,7 @@ function App({initial}:{initial:Project|null}) {
     setProject(next);
   }
   function changeTool(next: Mode) { setMode(next); clearDrawing(); setError(''); if (next === 'wire') setSelection(null); }
-  function resetTemporary() { setTerminalAssembly(null); setSelection(null); setGhost(null);setGroupGhost(null); changeTool('select'); }
+  function resetTemporary() { setTerminalAssembly(null); setSelection(null); setGhost(null);setGroupGhost(null);setMountGhost(null);setMountDialog(null); changeTool('select'); }
   function undo() {
     const prior = past.at(-1);
     if (!prior) return;
@@ -196,7 +200,8 @@ function App({initial}:{initial:Project|null}) {
     const point=basePoint&&requested&&snap&&edge&&!enclosure.panelParts?edgeSnap(basePoint,model,project.devices,enclosure):basePoint;
     if (!point || !deviceFits(point, model, project.devices)) { setError(requested ? 'Здесь уже стоит модуль. Выбери свободное место.' : 'На монтажном поле нет свободного места для этого модуля.'); return; }
     const device = { ...point, id: uid(), model: modelId, layerId, label: model.graphic ? '' : nextLabel(project, model.prefix), notes: '' };
-    const created=isFrameDevice(device)?{...device,frame:frameFromDevice(device)}:withNewTerminalPorts(device);
+    const base=isFrameDevice(device)?{...device,frame:frameFromDevice(device)}:withNewTerminalPorts(device);
+    const created=bindDeviceMount(project,base);
     commit({ ...project, devices: [...project.devices, created] });
     changeTool('select'); setSelection({ kind: 'device', id: device.id });
   }
@@ -225,7 +230,38 @@ function App({initial}:{initial:Project|null}) {
     if (device.x !== next.x || device.y !== next.y) updateDevice(next);
     setError('');
   }
-  function updateDevice(device: Device) { commit({ ...project, devices: project.devices.map(current => current.id === device.id ? device : current) }); }
+  function updateDevice(device: Device) { const bound=bindDeviceMount(project,device);commit({ ...project, devices: project.devices.map(current => current.id === bound.id ? bound : current) }); }
+  function moveMountBy(mount:MountElement,position:Point,done:boolean){
+    const next={x:Math.round(position.x*10)/10,y:Math.round(position.y*10)/10};
+    if(!done){setMountGhost({...project,mounts:projectMounts(project).map(m=>m.id===mount.id?{...m,...next}:m)});return;}
+    setMountGhost(null);
+    try{const result=moveMount(project,mount.id,next);commit(result.project);setError('');if(result.overflow.length)setNotice('За границами монтажного элемента: '+result.overflow.length+'. Оборудование не удалено.');}
+    catch(reason){setError(reason instanceof Error?reason.message:'Не удалось переместить монтажный элемент');}
+  }
+  function resizeMountBy(mount:MountElement,size:{x:number;width:number},done:boolean){
+    const next={name:mount.name,x:Math.round(size.x*10)/10,y:mount.y,width:Math.round(size.width*10)/10};
+    if(!done){setMountGhost({...project,mounts:projectMounts(project).map(m=>m.id===mount.id?{...m,...next}:m)});return;}
+    setMountGhost(null);
+    try{const result=changeMount(project,mount.id,next,false);commit(result.project);setError('');setNotice(result.overflow.length?'Оборудование за границами рейки: '+result.overflow.length+'. Оно не перемещалось и не удалялось.':'Длина рейки изменена.');}
+    catch(reason){setError(reason instanceof Error?reason.message:'Не удалось изменить длину рейки');}
+  }
+  function applyMount(patch:Partial<MountElement>){
+    if(!selectedMount)return;
+    try{const result=changeMount(project,selectedMount.id,{...selectedMount,...patch});commit(result.project);setError('');if(result.overflow.length)setNotice('За границами монтажного элемента: '+result.overflow.length+'. Оборудование не удалено.');}
+    catch(reason){setError(reason instanceof Error?reason.message:'Не удалось изменить монтажный элемент');}
+  }
+  function openMountDialog(kind:MountKind){
+    const count=projectMounts(project).filter(m=>m.kind===kind).length+1;
+    const width=Math.max(10,Math.min(enclosure.free?600:enclosure.width-60,600));
+    const height=kind==='rail'?RAIL_HEIGHT:Math.max(10,Math.min(enclosure.free?1000:enclosure.height-60,1000));
+    setMountDraft({id:'',kind,name:(kind==='rail'?'DIN-рейка ':'Монтажная панель ')+count,x:30,y:Math.min(30+(count-1)*120,Math.max(30,enclosure.height-height-30)),width,height});
+    setMountDialog(kind);setError('');
+  }
+  function applyMountDialog(){
+    if(!mountDialog)return;
+    try{const result=createMount(project,mountDraft);commit(result.project);setSelection({kind:'mount',id:result.mount.id});setMountDialog(null);setError('');setNotice(mountDialog==='rail'?'DIN-рейка добавлена.':'Монтажная панель добавлена.');}
+    catch(reason){setError(reason instanceof Error?reason.message:'Не удалось добавить монтажный элемент');}
+  }
   function updateWire(wire: Wire) {
     const previous = project.wires.find(w => w.id === wire.id);
     if (previous) {
@@ -272,11 +308,23 @@ function App({initial}:{initial:Project|null}) {
   }
   function patchSelectedWire(d:WireDraft){if(!selectedWire||layerFlag(project,selectedWire.layerId,'locked'))return;updateWire({...selectedWire,color:resolvePhaseColor(project.devices,selectedWire.from,selectedWire.to,d,project.wires.filter(w=>w.id!==selectedWire.id)),section:d.section,style:{...d.style,ferruleColor:resolveFerruleColor(d,d.section)}});}
 
-  function duplicateSelected(){const next=duplicateSelection(project,selectedIds);if(!next){setError('Нет свободного места справа или выбран заблокированный слой.');return;}commit(next.project);selectDevices(next.ids,false);setNotice('Группа скопирована вместе с внутренними соединениями.');}
+  function duplicateSelected(){
+    if(selection?.kind==='mount'){
+      const next=duplicateMount(project,selection.id);
+      if(!next){setError('Монтажный элемент не найден.');return;}
+      commit(next.project);setSelection({kind:'mount',id:next.mount.id});setNotice('Монтажный элемент скопирован. Оборудование не дублировалось.');return;
+    }
+    const next=duplicateSelection(project,selectedIds);if(!next){setError('Нет свободного места справа или выбран заблокированный слой.');return;}commit(next.project);selectDevices(next.ids,false);setNotice('Группа скопирована вместе с внутренними соединениями.');}
   function removeSelection() {
     if(selectedIds.length===1&&selectedDevice?.assembly&&terminalParts(project,selectedDevice.assembly).length>1){setTerminalAssembly(selectedDevice.assembly);setRightOpen(true);setNotice('Удалите клемму в конструкторе сборки.');return;}
     if(selectedIds.length>1){const ids=new Set(selectedIds);if(project.devices.some(d=>ids.has(d.id)&&layerFlag(project,d.layerId,'locked'))||project.wires.some(w=>(ids.has(w.from.device)||ids.has(w.to.device))&&layerFlag(project,w.layerId,'locked'))){setError('Группа или связанные провода на заблокированном слое.');return;}commit({...project,devices:project.devices.filter(d=>!ids.has(d.id)),wires:project.wires.filter(w=>!ids.has(w.from.device)&&!ids.has(w.to.device))});resetTemporary();return;}
     if (!selection) return;
+    if(selection.kind==='mount'){
+      const mount=selectedMount;if(!mount)return;
+      const attached=mountAttachments(project,mount);
+      if(attached.length&&!window.confirm(`На элементе «${mount.name}» размещено ${attached.length} объектов. Удалить монтажный элемент? Оборудование останется на месте.`))return;
+      commit(removeMount(project,mount.id).project);resetTemporary();setNotice('Монтажный элемент удалён. Оборудование не удалено.');return;
+    }
     if(layerFlag(project,selectedDevice?.layerId??selectedWire?.layerId,'locked')||(selectedDevice&&project.wires.some(w=>(w.from.device===selectedDevice.id||w.to.device===selectedDevice.id)&&layerFlag(project,w.layerId,'locked')))){setError('Слой заблокирован.');return;}
     if (selection.kind === 'wire') commit({ ...project, wires: project.wires.filter(wire => wire.id !== selection.id) });
     else commit({ ...project, devices: project.devices.filter(device => device.id !== selection.id), wires: project.wires.filter(wire => wire.from.device !== selection.id && wire.to.device !== selection.id) });
@@ -374,7 +422,7 @@ function App({initial}:{initial:Project|null}) {
       const target = event.target as HTMLElement;
       if (target.closest('input,textarea,select,[contenteditable=true]')) return;
       if (event.ctrlKey || event.metaKey) {
-        if(event.code==='KeyD'&&page==='editor'&&!help&&mode==='select'&&selectedIds.length){event.preventDefault();duplicateSelected();}
+        if(event.code==='KeyD'&&page==='editor'&&!help&&mode==='select'&&(selectedIds.length||selection?.kind==='mount')){event.preventDefault();duplicateSelected();}
         if(event.code==='KeyA'&&page==='editor'&&!help&&mode==='select'){event.preventDefault();selectDevices(project.devices.filter(d=>visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')).map(d=>d.id),false);}
         if (event.code === 'KeyZ') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
         if (event.code === 'KeyY') { event.preventDefault(); redo(); }
@@ -488,10 +536,10 @@ function App({initial}:{initial:Project|null}) {
         <section className="drawing-area" aria-label="Редактор схемы">
           <div className="canvas-toolbar"><button className={'tool pane-toggle '+(leftOpen?'active':'')} title="Показать или скрыть каталог" aria-label="Показать или скрыть каталог" aria-pressed={leftOpen} onClick={()=>setLeftOpen(!leftOpen)}><Layers2 size={15}/></button><div className="toolbar-group">
             {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
-          </div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
+          </div><span className="toolbar-divider"/><div className="toolbar-group"><button className="tool" title="Добавить монтажную панель внутри корпуса" aria-label="Добавить монтажную панель" onClick={() => openMountDialog('panel')}>Панель</button><button className="tool" title="Добавить отдельную DIN-рейку" aria-label="Добавить DIN-рейку" onClick={() => openMountDialog('rail')}>DIN-рейка</button></div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
           {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button></div>
           <div className="canvas-wrap" ref={canvasArea}>
-            <Board project={displayProject} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onCancelMove={() => {setGhost(null);setGroupGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} onMoveWireEnd={moveWireEnd} />
+            <Board project={displayProject} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onMoveMount={moveMountBy} onResizeMount={resizeMountBy} onCancelMove={() => {setGhost(null);setGroupGhost(null);setMountGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} onMoveWireEnd={moveWireEnd} />
             <div className="zoom"><IconButton title="Уменьшить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom / 1.2, 0.55, maxZoom) })}><Minus size={16}/></IconButton><span>{Math.round(view.zoom * 100)}%</span><IconButton title="Увеличить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom * 1.2, 0.55, maxZoom) })}><Plus size={16}/></IconButton><i/><IconButton title="Показать весь щит" onClick={fitBoard}><Crosshair size={16}/></IconButton></div>
           </div>
           <div className="statusbar"><span>{status}</span><span>{project.devices.length} мод. <b>·</b> {project.wires.length} пров. <b>·</b> {millimeters(length)} мм</span></div>
@@ -499,7 +547,7 @@ function App({initial}:{initial:Project|null}) {
 
         {rightOpen&&<div className="pane-grip right-grip" role="separator" aria-label="Ширина свойств" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'right')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
         {rightOpen&&<aside className="inspector">
-          <div className="pane-heading"><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedIds.length>1?'Группа':selectedDevice ? 'Модуль' : selectedWire ? 'Соединение' : 'Проект'}</p></div><IconButton title="Свернуть свойства" onClick={()=>setRightOpen(false)}><X size={15}/></IconButton></div>
+          <div className="pane-heading"><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedIds.length>1?'Группа':selectedDevice ? 'Модуль' : selectedMount ? 'Монтажный элемент' : selectedWire ? 'Соединение' : 'Проект'}</p></div><IconButton title="Свернуть свойства" onClick={()=>setRightOpen(false)}><X size={15}/></IconButton></div>
           {terminalAssembly?<TerminalEditor key={terminalAssembly} project={project} assembly={terminalAssembly} onClose={()=>setTerminalAssembly(null)} onApply={(parts,label,extras)=>{try{const next=changeTerminalAssembly(project,terminalAssembly,parts,label,terminalParts(project,terminalAssembly)[0]?.layerId??layerId,extras);commit(next.project);setTerminalAssembly(null);selectDevices(next.ids,false);setNotice("Клеммная сборка обновлена");setError("")}catch(e){setError(e instanceof Error?e.message:String(e))}}}/>:selectedIds.length>1?<div className="inspector-content"><div className="object-title"><h3>Выбрано: {selectedIds.length}</h3><p>Перетащите любую выбранную фигуру для перемещения группы.</p></div><label className="field">Перенести группу на слой<select aria-label="Слой группы" value="" onChange={e=>{const layer=e.target.value;if(!layer)return;const ids=new Set(selectedIds);if(layerFlag(project,layer,'locked')||layerFlag(project,layer,'hidden')||project.devices.some(d=>ids.has(d.id)&&layerFlag(project,d.layerId,'locked'))){setError('Слой недоступен.');return;}commit({...project,devices:project.devices.map(d=>ids.has(d.id)?{...d,layerId:layer}:d)});}}><option value="">Выберите слой</option>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>{project.devices.find(d=>selectedIds.includes(d.id))?.assembly&&<button className="button secondary" onClick={()=>setTerminalAssembly(project.devices.find(d=>selectedIds.includes(d.id))!.assembly!)}>Редактировать сборку</button>}<button className="button secondary" onClick={duplicateSelected}>Дублировать группу</button><button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить группу</button><button className="button secondary" onClick={()=>setSelection(null)}>Снять выделение</button></div>:selectedDevice && model ? <div className="inspector-content" key={selectedDevice.id}>{selectedDevice.assembly&&<><button className="button secondary" onClick={()=>setTerminalAssembly(selectedDevice.assembly!)}>Редактировать сборку</button><button className="button secondary" onClick={()=>selectDevices(terminalParts(project,selectedDevice.assembly!).map(d=>d.id),false)}>Выбрать всю сборку</button></>}
             <div className="object-title"><h3>{model.name}</h3><span>{model.code}</span>{!isCatalogModel(selectedDevice.model)&&<small>Архивная фигура из старого файла; в новом каталоге недоступна.</small>}{model.brand&&<small>{model.brand} {model.series}</small>}{model.parameters&&<p>{model.parameters}</p>}</div>{model.attributes&&<dl className="metrics">{Object.entries(model.attributes).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>}{variants.length>0&&<label className="field">Вариант оборудования<select aria-label="Вариант оборудования" value={model.id} disabled={layerFlag(project,selectedDevice.layerId,'locked')} onChange={e=>{const next=changeEquipmentVariant(project,selectedDevice.id,e.target.value);if(next){commit(next);setNotice('Вариант изменён, соединения сохранены.');}else setError('Невозможно заменить вариант без изменения контактов или заблокированных соединений.');}}><option value={model.id}>{model.code||model.name}</option>{variants.map(v=><option key={v.id} value={v.id}>{v.code} · {v.variantName||v.name}</option>)}</select></label>}{model.customId&&<button className="button secondary" onClick={()=>setFigureDraft(project.customFigures.find(f=>f.id===model.customId)!)}>Редактировать фигуру</button>}
             {isTerminalPortDevice(selectedDevice)&&<TerminalContactEditor key={selectedDevice.id+JSON.stringify(selectedDevice.terminalPorts??null)} device={selectedDevice} locked={layerFlag(project,selectedDevice.layerId,'locked')} connected={new Set(project.wires.flatMap(w=>[w.from,w.to].filter(e=>e.device===selectedDevice.id).map(e=>e.contactId??model.contacts.filter(c=>c.side===e.side)[e.pole]?.id??'')))} onApply={draft=>{try{commit(changeTerminalPorts(project,selectedDevice.id,draft));setError('');setNotice('Точки подключения обновлены, ID проводов сохранены.')}catch(e){setError(e instanceof Error?e.message:String(e))}}}/>}
@@ -507,6 +555,19 @@ function App({initial}:{initial:Project|null}) {
             <label className="field">Описание<textarea key={selectedDevice.notes} aria-label="Описание" defaultValue={selectedDevice.notes} maxLength={250} placeholder="Например, освещение" onBlur={event => { if (event.target.value !== selectedDevice.notes) updateDevice({ ...selectedDevice, notes: event.target.value }); }}/></label>
             <dl className="metrics"><div><dt>Размер</dt><dd>{millimeters(model.width)} × {millimeters(model.height)} мм</dd></div><div><dt>X</dt><dd>{millimeters((ghost ?? selectedDevice).x)} мм</dd></div><div><dt>Y</dt><dd>{millimeters((ghost ?? selectedDevice).y)} мм</dd></div><div><dt>Контакты</dt><dd>{model.contacts.length}</dd></div></dl>
             {project.devices.find(d=>selectedIds.includes(d.id))?.assembly&&<button className="button secondary" onClick={()=>setTerminalAssembly(project.devices.find(d=>selectedIds.includes(d.id))!.assembly!)}>Редактировать сборку</button>}<button className="button secondary" onClick={duplicateSelected}>Дублировать модуль</button><button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить модуль</button>
+          </div> : selectedMount ? <div className="inspector-content" key={selectedMount.id}>
+            <div className="object-title"><h3>{selectedMount.name}</h3><span>{mountKindLabels[selectedMount.kind]}</span></div>
+            <dl className="metrics"><div><dt>Тип элемента</dt><dd>{mountKindLabels[selectedMount.kind]}</dd></div><div><dt>{selectedMount.kind==='rail'?'Длина':'Размер'}</dt><dd>{millimeters(selectedMount.width)} мм{selectedMount.kind==='panel'?` × ${millimeters(selectedMount.height)} мм`:''}</dd></div><div><dt>X</dt><dd>{millimeters(selectedMount.x)} мм</dd></div><div><dt>Y</dt><dd>{millimeters(selectedMount.y)} мм</dd></div><div><dt>Оборудование</dt><dd>{mountAttachments(project,selectedMount).length}</dd></div></dl>
+            <div className="panel-config">
+              <label className="field">Наименование<input key={'mn-'+selectedMount.name} aria-label="Наименование монтажного элемента" defaultValue={selectedMount.name} maxLength={100} onBlur={e=>{if(e.target.value.trim()!==selectedMount.name)applyMount({name:e.target.value.trim()});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>
+              <label className="field">{selectedMount.kind==='rail'?'Длина, мм':'Ширина, мм'}<input key={'mw-'+selectedMount.width} aria-label={selectedMount.kind==='rail'?'Длина рейки, мм':'Ширина панели, мм'} type="number" min="10" max="5000" defaultValue={selectedMount.width} onBlur={e=>{if(Number(e.target.value)!==selectedMount.width)applyMount({width:Number(e.target.value)});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>
+              {selectedMount.kind==='panel'&&<label className="field">Высота, мм<input key={'mh-'+selectedMount.height} aria-label="Высота панели, мм" type="number" min="10" max="5000" defaultValue={selectedMount.height} onBlur={e=>{if(Number(e.target.value)!==selectedMount.height)applyMount({height:Number(e.target.value)});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>}
+              <label className="field">X, мм<input key={'mx-'+selectedMount.x} aria-label="X монтажного элемента, мм" type="number" defaultValue={selectedMount.x} onBlur={e=>{if(Number(e.target.value)!==selectedMount.x)applyMount({x:Number(e.target.value)});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>
+              <label className="field">Y, мм<input key={'my-'+selectedMount.y} aria-label="Y монтажного элемента, мм" type="number" defaultValue={selectedMount.y} onBlur={e=>{if(Number(e.target.value)!==selectedMount.y)applyMount({y:Number(e.target.value)});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>
+            </div>
+            {mountOverflow(project,selectedMount).length>0&&<div className="callout warning" role="status"><span>За границами элемента: {mountOverflow(project,selectedMount).length}. Оборудование не перемещалось и не удалялось.</span></div>}
+            <p className="muted">Перетащите элемент мышью или измените координаты. Рейку можно тянуть за ручки на концах; установленное оборудование переносится вместе с ней.</p>
+            <button className="button secondary" onClick={duplicateSelected}>Дублировать элемент</button><button className="danger-button" onClick={removeSelection}><Trash2 size={16}/> Удалить элемент</button>
           </div> : selectedWire || mode === 'wire' ? <div className="inspector-content">
             <div className="object-title"><h3>{selectedWire ? `Провод ${wireIndex(project.wires,selectedWire)}` : 'Новый провод'}</h3><span>{selectedWire ? `${wireKindName(selectedWire)} · ${millimeters(routeLength(wireRoute(devices, selectedWire, project)))} мм по трассе` : status}</span></div>
             {selectedWire && <dl className="metrics"><div><dt>Откуда</dt><dd>{endpointName(devices, selectedWire.from)}</dd></div><div><dt>Куда</dt><dd>{endpointName(devices, selectedWire.to)}</dd></div></dl>}
@@ -552,7 +613,14 @@ function App({initial}:{initial:Project|null}) {
         <label className="field">Глубина, мм<input aria-label="Глубина шкафа, мм" type="number" min="10" max="2000" value={cabinetDraft.depth} onChange={e=>setCabinetDraft({...cabinetDraft,depth:Number(e.target.value)})}/></label>
         <label className="field">Тип монтажа<select aria-label="Тип монтажа" value={cabinetDraft.mount} onChange={e=>setCabinetDraft({...cabinetDraft,mount:e.target.value as CabinetMount})}>{(Object.keys(cabinetMountLabels) as CabinetMount[]).map(key=><option key={key} value={key}>{cabinetMountLabels[key]}</option>)}</select></label>
       </div><button className="button primary" onClick={createCabinet}>Создать шкаф</button></section></div>}
-      {help && <div className="overlay" onClick={() => setHelp(false)}><section role="dialog" aria-modal="true" aria-label="Справка" className="help-dialog" onClick={event => event.stopPropagation()}><div className="dialog-title"><h2>Как работать со схемой</h2><IconButton title="Закрыть справку" onClick={() => setHelp(false)}><X size={19}/></IconButton></div><ul><li>Клик по карточке добавляет модуль на свободное место. Можно перетащить карточку сразу на нужную рейку.</li><li>В режиме <kbd>V</kbd> перетаскивай модули. <kbd>Alt</kbd> временно отключает привязку.</li><li>В режиме <kbd>W</kbd> кликни по началу и концу провода.</li><li>Колесо меняет масштаб, средняя кнопка или <kbd>H</kbd> смещает поле.</li><li><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменяет правку, <kbd>Ctrl</kbd> + <kbd>S</kbd> сохраняет проект (Windows) или скачивает JSON (браузер).</li></ul></section></div>}
+      {mountDialog&&<div className="overlay"><section role="dialog" aria-label={mountDialog==='rail'?'Добавление DIN-рейки':'Добавление монтажной панели'} className="help-dialog"><div className="dialog-title"><h2>{mountDialog==='rail'?'Добавить DIN-рейку':'Добавить монтажную панель'}</h2><IconButton title="Отменить добавление" onClick={()=>setMountDialog(null)}><X size={19}/></IconButton></div><p>Размеры и координаты задаются в миллиметрах. Панель — фоновый монтажный элемент, она не занимает DIN-слоты.</p><div className="panel-config">
+        <label className="field">Наименование<input aria-label="Наименование монтажного элемента" value={mountDraft.name} maxLength={100} onChange={e=>setMountDraft({...mountDraft,name:e.target.value})}/></label>
+        <label className="field">{mountDialog==='rail'?'Длина, мм':'Ширина, мм'}<input aria-label={mountDialog==='rail'?'Длина рейки, мм':'Ширина панели, мм'} type="number" min="10" max="5000" value={mountDraft.width} onChange={e=>setMountDraft({...mountDraft,width:Number(e.target.value)})}/></label>
+        {mountDialog==='panel'&&<label className="field">Высота, мм<input aria-label="Высота панели, мм" type="number" min="10" max="5000" value={mountDraft.height} onChange={e=>setMountDraft({...mountDraft,height:Number(e.target.value)})}/></label>}
+        <label className="field">X, мм<input aria-label="X монтажного элемента, мм" type="number" value={mountDraft.x} onChange={e=>setMountDraft({...mountDraft,x:Number(e.target.value)})}/></label>
+        <label className="field">Y, мм<input aria-label="Y монтажного элемента, мм" type="number" value={mountDraft.y} onChange={e=>setMountDraft({...mountDraft,y:Number(e.target.value)})}/></label>
+      </div><div className="import-actions"><button className="button secondary" onClick={()=>setMountDialog(null)}>Отмена</button><button className="button primary" onClick={applyMountDialog}>{mountDialog==='rail'?'Создать рейку':'Создать панель'}</button></div></section></div>}
+      {help && <div className="overlay" onClick={() => setHelp(false)}><section role="dialog" aria-modal="true" aria-label="Справка" className="help-dialog" onClick={event => event.stopPropagation()}><div className="dialog-title"><h2>Как работать со схемой</h2><IconButton title="Закрыть справку" onClick={() => setHelp(false)}><X size={19}/></IconButton></div><ul><li>Клик по карточке добавляет модуль на свободное место. Можно перетащить карточку сразу на нужную рейку.</li><li>Кнопки «Панель» и «DIN-рейка» на панели инструментов добавляют фоновые монтажные элементы с размерами в мм. Рейку можно перемещать вместе с оборудованием и тянуть за ручки на концах.</li><li>В режиме <kbd>V</kbd> перетаскивай модули. <kbd>Alt</kbd> временно отключает привязку.</li><li>В режиме <kbd>W</kbd> кликни по началу и концу провода.</li><li>Колесо меняет масштаб, средняя кнопка или <kbd>H</kbd> смещает поле.</li><li><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменяет правку, <kbd>Ctrl</kbd> + <kbd>S</kbd> сохраняет проект (Windows) или скачивает JSON (браузер).</li></ul></section></div>}
     </div>
     <div className="print-layout"><h1>{project.title}</h1><svg viewBox={printBox} aria-label="Лист компоновки">{printArt}</svg><p>{project.devices.length} мод. · {project.wires.length} пров. · Монтажное поле {enclosure.width} × {enclosure.height} мм</p></div>
   </>;
