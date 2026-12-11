@@ -114,7 +114,7 @@ h1,h2,h3,p{margin:0}
 .field input,.field textarea,.field select{background:#fcfcfe;border:1px solid #dfe4ef;border-radius:7px;padding:7px 8px;width:100%;font-size:13px;color:#26304a;font-weight:500;min-height:34px}
 .field textarea{resize:vertical;min-height:58px}
 .callout{display:flex;gap:8px;padding:10px 8px;background:#f2effe;color:#50428f;border:1px solid #ebe5fd;border-radius:9px;font-size:11.5px;line-height:1.45}
-.callout svg{flex:none}
+.callout svg{flex:none}.callout.warning{background:#fff5f2;border-color:#f2cdc2;color:#8d402d}
 .danger-button{display:flex;align-items:center;gap:7px;border:1px solid #f1dce1;background:#fff8fa;color:#a33952;border-radius:8px;padding:7px 9px;font-size:12px;font-weight:650}
 .danger-button:hover{background:#fcebf0}
 .worksheet{width:min(1080px,100%);margin:0 auto;padding:10px 22px 40px;display:grid;gap:15px}

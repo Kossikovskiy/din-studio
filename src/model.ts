@@ -17,6 +17,12 @@ export type FrameConfig={width:number;height:number;standWidth:number;standInset
 export const defaultFrame:FrameConfig={width:660,height:1660,standWidth:30,standInset:8,standTop:8,standBottom:8,railLeft:30,railRight:16,rails:[80,230,380,530,680,880,1030,1210,1600].map((y,i)=>({id:'rail-'+(i+1),y,height:35}))};
 export type PanelConfig = { modulesPerRail: number; totalModules: number; rows: number; moduleWidth: number; rowSpacing: number; frameGap: number };
 export const defaultPanel: PanelConfig = { modulesPerRail: 12, totalModules: 72, rows: 3, moduleWidth: 18, rowSpacing: 125, frameGap: 50 };
+/** Внешние габариты шкафа в миллиметрах. Внутренние размеры и характеристики
+ *  производителя не выводятся из этих полей. */
+export type CabinetMount = 'din' | 'panel' | 'combined';
+export type CabinetConfig = { name: string; width: number; height: number; depth: number; mount: CabinetMount };
+export const cabinetMountLabels: Record<CabinetMount, string> = { din: 'DIN-рейки', panel: 'Монтажная панель', combined: 'Комбинированный' };
+export const defaultCabinet: CabinetConfig = { name: 'Новый шкаф', width: 1000, height: 1600, depth: 400, mount: 'din' };
 export const defaultLayer: Layer = { id: 'base', name: 'Основной', hidden: false, locked: false, exclude: false };
 export const FREE_LIMIT = 100000;
 export type PanelPart = { kind: 'case'|'frame'|'rail'|'cover'|'door'; x: number; y: number; width: number; height: number };
@@ -63,12 +69,24 @@ export function ferruleSummary(wires:Wire[]){const counts=new Map<string,number>
 export function validateWireStyle(v:unknown):WireStyle{if(!isRecord(v))throw new Error('Некорректные настройки провода.');const s={...defaultWireStyle,...v} as WireStyle;const options:Record<string,string[]>={phaseMode:['manual','auto',...phases],kind:['power','twisted','interface'],labelMode:['none','number','text','endpoint'],ferruleMode:['auto','manual'],ferruleSystem:['KVT','IEK','custom'],ferruleColorMode:['manual','palette'],ferruleEnds:['both','start','end','none'],sectionMode:['manual','profile']};for(const [k,allowed] of Object.entries(options))if(!allowed.includes(String(s[k as keyof WireStyle])))throw new Error('Некорректный параметр провода.');for(const [k,min,max] of [['laneSpacing',1,30],['lineWidth',1,30],['rounding',0,100],['markWidth',1,30],['startOffset',0,100],['endOffset',0,100],['doubleWidth',1,30],['guideDistanceX',0,10000],['guideDistanceY',0,10000],['ferruleSection',0.01,1000]] as const)if(!inRange(s[k],min,max))throw new Error('Параметр провода вне диапазона.');for(const k of ['withIndex','doubleFerrule','guideX','guideY'] as const)if(typeof s[k]!=='boolean')throw new Error('Некорректный переключатель провода.');for(const k of ['markColor','ferruleColor'] as const)if(typeof s[k]!=='string'||!/^#[0-9a-f]{6}$/i.test(s[k]))throw new Error('Некорректный цвет.');if(typeof s.labelText!=='string'||typeof s.separator!=='string')throw new Error('Некорректная маркировка.');return {...s,labelText:s.labelText.slice(0,100),separator:s.separator.slice(0,8)};}
 export function validateWireDraft(raw:unknown):WireDraft{if(!isRecord(raw))throw new Error('Некорректный профиль провода.');const d={...defaultWireDraft,...raw} as WireDraft;if(!isRecord(d.phaseColors))throw new Error('Некорректная палитра фаз.');d.phaseColors={...defaultPhaseColors,...d.phaseColors};if(!phases.every(p=>wireColors.some(c=>c.value===d.phaseColors[p])))throw new Error('Некорректная палитра фаз.');if(!wireColors.some(c=>c.value===d.color)||!sections.includes(d.section)||!wireColors.some(c=>c.value===d.pairColor)||!['single','pair'].includes(d.pairMode)||typeof d.interfaceName!=='string'||!Array.isArray(d.conductors)||d.conductors.length<1||d.conductors.length>12||!d.conductors.every(c=>wireColors.some(x=>x.value===c))||!Array.isArray(d.profileRules)||d.profileRules.length>100||!d.profileRules.every(r=>isRecord(r)&&['B','C','D'].includes(String(r.curve))&&inRange(r.maxCurrent,0.01,10000)&&sections.includes(r.section as number)))throw new Error('Некорректный профиль провода.');if(!Array.isArray(d.ferrulePalette)||d.ferrulePalette.length>150||!d.ferrulePalette.every(r=>isRecord(r)&&['KVT','IEK','custom'].includes(String(r.system))&&sections.includes(r.section as number)&&typeof r.color==='string'&&/^#[0-9a-f]{6}$/i.test(r.color)))throw new Error('Некорректная таблица цветов наконечников.');return {...d,interfaceName:d.interfaceName.slice(0,80),style:validateWireStyle(d.style)};}
 
-export type Project = { format: 'panel-workbench'; version: 4; wireDefaults?:WireDraft; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig };
+export type Project = { format: 'panel-workbench'; version: 4; wireDefaults?:WireDraft; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'|'cabinet'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig; cabinet?:CabinetConfig };
 
 export const enclosure = { width: 352, height: 236, rails: [76, 158], left: 30, pitch: 18 };
 const expandedEnclosure = { width: equipmentLibrary.page.width, height: equipmentLibrary.page.height, rails: [], left: 4, pitch: 18 };
-export function projectEnclosure(project: Project):Enclosure { if(project.layout==='free')return {width:1000,height:700,rails:[],left:0,pitch:18,free:true};if(project.layout==='panel'&&project.panel){const p=generatePanel(project.panel);return {width:p.width,height:p.height,rails:p.rails,left:40,pitch:project.panel.moduleWidth,panelParts:p.parts};} return project.layout === 'expanded' ? expandedEnclosure : enclosure; }
-type Enclosure = typeof enclosure & {free?:boolean;panelParts?:PanelPart[]};
+/** Рейки корпуса берутся из уже размещённых в проекте реек/рам: новые
+ *  внутренние размеры и позиции не выдумываются. */
+export function cabinetRailPositions(project:Project):number[]{
+  const found:number[]=[];
+  for(const d of project.devices){
+    const model=deviceModel(d);
+    if(!model)continue;
+    if(d.frame&&model.name){for(const rail of d.frame.rails)found.push(Math.round((d.y+rail.y)*1000)/1000);continue;}
+    if(!model.contacts.length&&/^DIN[\s-]?рейка/i.test(model.name))found.push(Math.round((d.y+model.height/2)*1000)/1000);
+  }
+  return [...new Set(found)].sort((a,b)=>a-b);
+}
+export function projectEnclosure(project: Project):Enclosure { if(project.layout==='free')return {width:1000,height:700,rails:[],left:0,pitch:18,free:true};if(project.layout==='cabinet'&&project.cabinet){const c=project.cabinet;return {width:c.width,height:c.height,rails:c.mount==='panel'?[]:cabinetRailPositions(project),left:30,pitch:18,cabinet:c,tolerant:true};}if(project.layout==='panel'&&project.panel){const p=generatePanel(project.panel);return {width:p.width,height:p.height,rails:p.rails,left:40,pitch:project.panel.moduleWidth,panelParts:p.parts};} return project.layout === 'expanded' ? expandedEnclosure : enclosure; }
+type Enclosure = typeof enclosure & {free?:boolean;panelParts?:PanelPart[];cabinet?:CabinetConfig;tolerant?:boolean};
 export const wireColors = [
   { value: '#6651df', label: 'Фиолетовый' }, { value: '#2568cc', label: 'Синий' },
   { value: '#c15324', label: 'Коричневый' }, { value: '#287644', label: 'Зелёный' },
@@ -301,6 +319,29 @@ export function clamp(value: number, min: number, max: number) { return Math.min
 export function uid() { return globalThis.crypto?.randomUUID?.()??`id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
 export function blankProject(title = 'Новый щит', layout?: Project['layout']): Project {
   return { format: 'panel-workbench', version: 4, title, customFigures:[], devices: [], wires: [], layers:[{...defaultLayer}],guides:[], ...(layout && { layout }) };
+}
+export function validateCabinet(raw:unknown):CabinetConfig{
+  if(!isRecord(raw))throw new Error('Некорректные параметры шкафа.');
+  const name=typeof raw.name==='string'?raw.name.trim():'';
+  if(!name||name.length>100)throw new Error('Укажите наименование шкафа (до 100 символов).');
+  if(!inRange(raw.width,100,5000)||!inRange(raw.height,100,5000)||!inRange(raw.depth,10,2000))throw new Error('Размеры шкафа должны быть в пределах: ширина и высота 100–5000 мм, глубина 10–2000 мм.');
+  if(!['din','panel','combined'].includes(String(raw.mount)))throw new Error('Неизвестный тип монтажа.');
+  return {name,width:Math.round(raw.width*10)/10,height:Math.round(raw.height*10)/10,depth:Math.round(raw.depth*10)/10,mount:raw.mount as CabinetMount};
+}
+export function newCabinetProject(raw:unknown,base?:Project):Project{
+  const cabinet=validateCabinet(raw);
+  return {...blankProject(cabinet.name,'cabinet'),customFigures:base?.customFigures??[],...(base?.wireDefaults?{wireDefaults:base.wireDefaults}:{}),cabinet};
+}
+/** Оборудование, вышедшее за внешние габариты после уменьшения корпуса. */
+export function cabinetOverflow(project:Project,cabinet:CabinetConfig=project.cabinet??defaultCabinet):Device[]{
+  return project.devices.filter(d=>{const model=deviceModel(d);return !!model&&(d.x< -1e-6||d.y< -1e-6||d.x+model.width>cabinet.width+1e-6||d.y+model.height>cabinet.height+1e-6);});
+}
+/** Меняет только параметры корпуса: фигуры, провода и их ID остаются прежними. */
+export function changeCabinet(project:Project,raw:unknown):{project:Project;outside:Device[]}{
+  if(project.layout!=='cabinet'||!project.cabinet)throw new Error('В проекте нет шкафа с размерами.');
+  const cabinet=validateCabinet(raw),title=project.title===project.cabinet.name?cabinet.name:project.title;
+  const next={...project,cabinet,title};
+  return {project:next,outside:cabinetOverflow(next)};
 }
 export function exampleProject(): Project {
   return {
@@ -616,7 +657,11 @@ const isCoordinate = (value: unknown): value is number => typeof value === 'numb
 function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.model !== 'string' || typeof value.label !== 'string' || typeof value.notes !== 'string' || !isCoordinate(value.x) || !isCoordinate(value.y)) throw new Error('В файле есть некорректный модуль.');
   const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
-  if (!model || (board.free ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001)) throw new Error('Модуль неизвестен или находится за пределами щита.');
+  if(!model)throw new Error('Модуль неизвестен или находится за пределами щита.');
+  const outside=board.free||board.tolerant
+    ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT
+    : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001;
+  if (outside) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
   return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
 }
@@ -634,10 +679,10 @@ export function parseProject(text: string): Project {
 function parseProjectData(source:unknown):Project {
   if (!isRecord(source) || source.format !== 'panel-workbench' || (source.version !== 1 && source.version !== 2 && source.version !== 3 && source.version !== 4) || typeof source.title !== 'string' || !Array.isArray(source.devices) || !Array.isArray(source.wires)) throw new Error('Этот файл не является проектом «Щитовой» поддерживаемой версии.');
   if (source.devices.length > 2000 || source.wires.length > 10000) throw new Error('В файле слишком много элементов для этой версии.');
-  if (source.layout !== undefined && source.layout !== 'glaydino' && source.layout !== 'expanded' && source.layout !== 'free' && source.layout !== 'panel') throw new Error('Неизвестный размер монтажного поля.');
+  if (source.layout !== undefined && source.layout !== 'glaydino' && source.layout !== 'expanded' && source.layout !== 'free' && source.layout !== 'panel' && source.layout !== 'cabinet') throw new Error('Неизвестный размер монтажного поля.');
   const project = blankProject(source.title.trim().toLowerCase()==='глядино'?'Монтажное поле':source.title.slice(0,100),source.layout==='glaydino'?'expanded':source.layout);
   if(source.version>=3){project.customFigures=stripEmbeddedDuplicates(validateLibrary(source.customFigures));setCustomFigures(project.customFigures);}else setCustomFigures([]);
-  if(source.version>=2){if(!Array.isArray(source.layers)||!Array.isArray(source.guides)||source.layers.length>500||source.guides.length>1000)throw new Error('Некорректные слои или направляющие.');const layers=source.layers.map(l=>{if(!isRecord(l)||typeof l.id!=='string'||typeof l.name!=='string'||typeof l.hidden!=='boolean'||typeof l.locked!=='boolean'||typeof l.exclude!=='boolean'||(l.parentId!==undefined&&typeof l.parentId!=='string'))throw new Error('Некорректный слой.');return {id:l.id,name:l.name.slice(0,100),hidden:l.hidden,locked:l.locked,exclude:l.exclude,...(typeof l.parentId==='string'?{parentId:l.parentId}:{})};});if(!layers.some(l=>l.id==='base')||new Set(layers.map(l=>l.id)).size!==layers.length)throw new Error('Некорректные идентификаторы слоёв.');for(const l of layers){let id=l.parentId;const seen=new Set([l.id]);while(id){if(seen.has(id))throw new Error('Цикл слоёв.');seen.add(id);const p=layers.find(item=>item.id===id);if(!p)throw new Error('Неизвестный родитель слоя.');id=p.parentId;}}project.layers=layers;project.guides=source.guides.map(g=>{if(!isRecord(g)||typeof g.id!=='string'||(g.axis!=='x'&&g.axis!=='y')||!isCoordinate(g.position)||Math.abs(g.position)>FREE_LIMIT)throw new Error('Некорректная направляющая.');return {id:g.id,axis:g.axis,position:g.position};});if(new Set(project.guides.map(g=>g.id)).size!==project.guides.length)throw new Error('Повтор направляющей.');if(source.layout==='panel'){if(!isRecord(source.panel))throw new Error('Нет параметров щита.');const c=source.panel as unknown as PanelConfig;generatePanel(c);project.panel=c;}}
+  if(source.version>=2){if(!Array.isArray(source.layers)||!Array.isArray(source.guides)||source.layers.length>500||source.guides.length>1000)throw new Error('Некорректные слои или направляющие.');const layers=source.layers.map(l=>{if(!isRecord(l)||typeof l.id!=='string'||typeof l.name!=='string'||typeof l.hidden!=='boolean'||typeof l.locked!=='boolean'||typeof l.exclude!=='boolean'||(l.parentId!==undefined&&typeof l.parentId!=='string'))throw new Error('Некорректный слой.');return {id:l.id,name:l.name.slice(0,100),hidden:l.hidden,locked:l.locked,exclude:l.exclude,...(typeof l.parentId==='string'?{parentId:l.parentId}:{})};});if(!layers.some(l=>l.id==='base')||new Set(layers.map(l=>l.id)).size!==layers.length)throw new Error('Некорректные идентификаторы слоёв.');for(const l of layers){let id=l.parentId;const seen=new Set([l.id]);while(id){if(seen.has(id))throw new Error('Цикл слоёв.');seen.add(id);const p=layers.find(item=>item.id===id);if(!p)throw new Error('Неизвестный родитель слоя.');id=p.parentId;}}project.layers=layers;project.guides=source.guides.map(g=>{if(!isRecord(g)||typeof g.id!=='string'||(g.axis!=='x'&&g.axis!=='y')||!isCoordinate(g.position)||Math.abs(g.position)>FREE_LIMIT)throw new Error('Некорректная направляющая.');return {id:g.id,axis:g.axis,position:g.position};});if(new Set(project.guides.map(g=>g.id)).size!==project.guides.length)throw new Error('Повтор направляющей.');if(source.layout==='panel'){if(!isRecord(source.panel))throw new Error('Нет параметров щита.');const c=source.panel as unknown as PanelConfig;generatePanel(c);project.panel=c;}if(source.layout==='cabinet'){if(!isRecord(source.cabinet))throw new Error('Нет параметров шкафа.');project.cabinet=validateCabinet(source.cabinet);}}
   if(source.version===4&&source.wireDefaults!==undefined)project.wireDefaults=validateWireDraft(source.wireDefaults);
   const board = projectEnclosure(project);
   const devices = source.devices.map(value => parseDevice(value, board, project.layers));
