@@ -55,8 +55,23 @@ export const FrameDrawing = memo(function FrameDrawing({frame:f}:{frame:FrameCon
  </g>;
 });
 /** Фоновая монтажная панель или отдельная рейка. Отрисовывается до оборудования. */
+// Keep background panels behind all editable rails and ducts, including in print.
+function drawingMounts(project:Project){
+  return [...projectMounts(project)].sort((a,b)=>Number(b.kind==='panel')-Number(a.kind==='panel'));
+}
 export const MountDrawing = memo(function MountDrawing({mount,selected=false}:{mount:MountElement;selected?:boolean}){
   const {x,y,width,height}=mount,rail=mount.kind==='rail';
+  if(mount.kind==='duct'){
+    const vertical=height>width, length=Math.max(width,height), breadth=Math.min(width,height);
+    return <g className="mount-drawing">
+      <g transform={vertical?`translate(${x+width} ${y}) rotate(90)`:`translate(${x} ${y})`}>
+        <rect data-mount-surface={mount.id} width={length} height={breadth} rx={1} fill="#dce9ec" stroke={selected?'#6651df':'#62868e'} strokeWidth={selected?1.6:0.8}/>
+        <path d={`M2 2H${length-2} M2 ${breadth-2}H${length-2}`} stroke="#819fa6" strokeDasharray="2 3" strokeWidth="2.5" pointerEvents="none"/>
+        <path d={`M1 4H${length-1} M1 ${breadth-4}H${length-1}`} stroke="#9cb7bf" strokeWidth=".5" pointerEvents="none"/>
+      </g>
+      <text x={x+2} y={y-4} className="rail-caption" pointerEvents="none">{mount.name}</text>
+    </g>;
+  }
   return <g className="mount-drawing">
     <rect data-mount-surface={mount.id} x={x} y={y} width={width} height={height} rx={rail?1.6:3} fill={rail?'#dee4ee':'#f0f3f9'} fillOpacity={rail?1:0.96} stroke={selected?'#6651df':rail?'#8fa0bd':'#93a2bc'} strokeWidth={selected?1.6:0.9} strokeDasharray={rail?undefined:'7 4'}/>
     {rail?<>
@@ -88,7 +103,7 @@ export const BoardArt = memo(function BoardArt({ devices, project, print = false
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
     <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
   return <>
-    {projectMounts(project).map(mount => <MountDrawing key={mount.id} mount={mount} />)}
+    {drawingMounts(project).map(mount => <MountDrawing key={mount.id} mount={mount} />)}
     {!enclosure.free && (enclosure.panelParts ? <>{enclosure.panelParts.map((part,i)=><rect key={i} data-panel-part={part.kind} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.kind==='case'?4:1} fill={part.kind==='case'?'#f4f6fb':part.kind==='rail'?'#dee4ee':'none'} stroke={part.kind==='rail'?'#9aabc3':'#b3bfd2'} strokeWidth="0.8" strokeDasharray={part.kind==='door'||part.kind==='cover'?'3 2':undefined}/>)}</> : enclosure.cabinet ? <>
       <rect data-cabinet-case x="0" y="0" width={enclosure.width} height={enclosure.height} rx="5" fill={print ? '#fff' : '#f4f6fb'} stroke="#93a0ba" strokeWidth="0.65" />
       <text data-cabinet-label x="8" y="12" className="rail-caption">{enclosure.cabinet.name} · {cabinetMountLabels[enclosure.cabinet.mount]}</text>
@@ -328,7 +343,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         {!enclosure.free&&<text x="0" y="-13" className="board-dimension" data-board-size>{enclosure.width.toLocaleString('ru')} × {enclosure.height.toLocaleString('ru')}{enclosure.cabinet?` × ${enclosure.cabinet.depth.toLocaleString('ru')}`:''} мм</text>}
         {project.guides.map(g=><line key={g.id} x1={g.axis==='x'?g.position:-100000} x2={g.axis==='x'?g.position:100000} y1={g.axis==='y'?g.position:-100000} y2={g.axis==='y'?g.position:100000} stroke="#089a9c" strokeWidth={1/scale} strokeDasharray={`${5/scale} ${4/scale}`} pointerEvents="none"/>)}
         <BoardArt devices={devices} project={project} />
-        {projectMounts(project).map(mount => {
+        {drawingMounts(project).map(mount => {
           const selected = selection?.kind === 'mount' && selection.id === mount.id;
           return <g key={mount.id} data-mount={mount.id} data-mount-kind={mount.kind} className="mount-target" role="button" aria-label={`${mountKindLabels[mount.kind]} ${mount.name}`} tabIndex={mode === 'select' ? 0 : -1} onPointerDown={event => startMountDrag(event, mount)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'mount', id: mount.id }); }}>
             <MountDrawing mount={mount} selected={selected} />

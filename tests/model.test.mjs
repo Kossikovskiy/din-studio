@@ -183,3 +183,25 @@ test('shiftWireSegment tolerance behaves the same under x/y reflection',()=>{
   assert.deepEqual(m.shiftWireSegment(points,1,18,1,1,3),[{x:40,y:0},{x:40,y:60}]);
   assert.deepEqual(m.shiftWireSegment(points,1,18,1,1,1),[{x:38,y:0},{x:38,y:30},{x:40,y:30},{x:40,y:60}]);
 });
+
+test('DIN-0011C: refuse equipment bound to a duct in JSON',()=>{
+  const {project,mount}=m.createMount(fixture(),{kind:'duct',name:'Канал',x:0,y:0,width:200,height:40});
+  const saved=round(project);
+  assert.deepEqual(saved.mounts,[mount]);
+  saved.devices[0].mountId=mount.id;
+  assert.throws(()=>round(saved),/кабельному каналу/);
+});
+test('DIN-0011C: overlapping duct moves independently from devices and manual wires',()=>{
+  const p=fixture();
+  p.wires=[{...wire('duct-wire',1,e('a','bottom'),e('b')),waypoints:[{x:20,y:85}]}];
+  const raw={kind:'duct',name:'Канал',x:0,y:0,width:200,height:200};
+  assert.throws(()=>m.createMount(p,{...raw,height:0}));
+  const {project,mount}=m.createMount(p,raw);
+  assert.deepEqual(m.mountAttachments(project,mount),[]);
+  const changed=m.changeMount(project,mount.id,{...mount,x:25,width:40}).project;
+  assert.deepEqual(changed.devices,p.devices);
+  assert.deepEqual(changed.wires,p.wires);
+  const copy=m.duplicateMount(changed,mount.id);
+  assert.notEqual(copy.mount.id,mount.id);
+  assert.deepEqual(m.removeMount(copy.project,copy.mount.id).project.mounts,changed.mounts);
+});

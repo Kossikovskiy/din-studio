@@ -23,11 +23,14 @@ export type CabinetMount = 'din' | 'panel' | 'combined';
 export type CabinetConfig = { name: string; width: number; height: number; depth: number; mount: CabinetMount };
 export const cabinetMountLabels: Record<CabinetMount, string> = { din: 'DIN-рейки', panel: 'Монтажная панель', combined: 'Комбинированный' };
 export const defaultCabinet: CabinetConfig = { name: 'Новый шкаф', width: 1000, height: 1600, depth: 400, mount: 'din' };
-/** Монтажный элемент — фоновая панель или отдельная рейка. Это не фигура
- *  каталога: элемент не занимает DIN-слот и не участвует в ведомости. */
-export type MountKind = 'panel' | 'rail';
+/** Монтажный элемент — фоновая панель, отдельная рейка или кабельный канал.
+ *  Это не фигура каталога: элемент не занимает DIN-слот и не участвует в ведомости.
+ *  У канала width и height — габарит на плане; направление определяется длинной
+ *  стороной и не хранится в отдельном поле. Оборудование к каналу не привязывается
+ *  и вместе с ним не перемещается. */
+export type MountKind = 'panel' | 'rail' | 'duct';
 export type MountElement = { id: string; kind: MountKind; name: string; x: number; y: number; width: number; height: number };
-export const mountKindLabels: Record<MountKind, string> = { panel: 'Монтажная панель', rail: 'DIN-рейка' };
+export const mountKindLabels: Record<MountKind, string> = { panel: 'Монтажная панель', rail: 'DIN-рейка', duct: 'Кабельный канал' };
 /** Условная толщина дорожки рейки на чертеже, как у существующих рам (35 мм).
  *  Не является заявленным габаритом или характеристикой изделия. */
 export const RAIL_HEIGHT = 35;
@@ -366,12 +369,12 @@ function assertMountBounds(project:Project,mount:MountElement){
   if(!board.free&&(mount.x<0||mount.y<0||mount.x+mount.width>board.width||mount.y+mount.height>board.height))throw new Error('Монтажный элемент выходит за монтажное поле.');
 }
 export function validateMount(raw:unknown):MountElement{
-  if(!isRecord(raw)||!['panel','rail'].includes(String(raw.kind)))throw new Error('Неизвестный тип монтажного элемента.');
+  if(!isRecord(raw)||!['panel','rail','duct'].includes(String(raw.kind)))throw new Error('Неизвестный тип монтажного элемента.');
   const kind=String(raw.kind) as MountKind,name=typeof raw.name==='string'?raw.name.trim():'';
   if(!name||name.length>100)throw new Error('Укажите наименование монтажного элемента (до 100 символов).');
   if(!inRange(raw.x,-FREE_LIMIT,FREE_LIMIT)||!inRange(raw.y,-FREE_LIMIT,FREE_LIMIT)||!inRange(raw.width,10,5000))throw new Error('Проверьте координаты и размеры монтажного элемента.');
   const height=kind==='rail'?RAIL_HEIGHT:raw.height;
-  if(!inRange(height,10,5000))throw new Error('Проверьте высоту монтажной панели.');
+  if(!inRange(height,10,5000))throw new Error('Проверьте высоту монтажного элемента.');
   return {id:safeId(raw.id)?String(raw.id):uid(),kind,name,x:roundMm(raw.x),y:roundMm(raw.y),width:roundMm(raw.width),height:roundMm(height)};
 }
 export function parseMount(raw:unknown):MountElement{
@@ -393,6 +396,7 @@ const onRail=(mount:MountElement,x:number,y:number,width:number,height:number)=>
 /** Оборудование монтажного элемента: явная привязка по ID, а для старых
  *  проектов — прежняя геометрическая проверка (без миграции файлов). */
 export function mountAttachments(project:Project,mount:MountElement):Device[]{
+  if(mount.kind==='duct')return [];
   return project.devices.filter(d=>{
     const model=deviceModel(d);if(!model)return false;
     if(d.mountId===mount.id)return true;
@@ -405,8 +409,8 @@ export type DeviceMountKind='rail'|'panel'|'free';
 export function deviceMountKind(project:Project,device:Device):DeviceMountKind{
   const model=deviceModel(device);if(!model)return 'free';
   const explicit=device.mountId?projectMounts(project).find(m=>m.id===device.mountId):undefined;
-  if(explicit)return explicit.kind;
-  for(const mount of projectMounts(project))if(mountAttachments(project,mount).some(d=>d.id===device.id))return mount.kind;
+  if(explicit&&explicit.kind!=='duct')return explicit.kind;
+  for(const mount of projectMounts(project))if(mount.kind!=='duct'&&mountAttachments(project,mount).some(d=>d.id===device.id))return mount.kind;
   return railMounted(model)&&projectEnclosure(project).rails.some(y=>Math.abs(device.y+model.height/2-y)<=3)?'rail':'free';
 }
 /** Явная привязка добавляемого или перемещаемого оборудования к element-у. */
@@ -801,7 +805,7 @@ export function pathData(points: Point[],radius=4) {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const isCoordinate = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
+function parseDevice(value: unknown, board: Enclosure, layers:Layer[], mounts:MountElement[]=[]): Device {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.model !== 'string' || typeof value.label !== 'string' || typeof value.notes !== 'string' || !isCoordinate(value.x) || !isCoordinate(value.y)) throw new Error('В файле есть некорректный модуль.');
   const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
   if(!model)throw new Error('Модуль неизвестен или находится за пределами щита.');
@@ -810,6 +814,7 @@ function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
     : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001;
   if (outside) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
+  if(typeof value.mountId==='string'&&mounts.some(m=>m.id===value.mountId&&m.kind==='duct'))throw new Error('Оборудование не может быть привязано к кабельному каналу.');
   return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(typeof value.mountId==='string'?{mountId:value.mountId.slice(0,100)}:{}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
@@ -838,7 +843,7 @@ function parseProjectData(source:unknown):Project {
     project.mounts=mounts;
   }
   const board = projectEnclosure(project);
-  const devices = source.devices.map(value => parseDevice(value, board, project.layers));
+  const devices = source.devices.map(value => parseDevice(value, board, project.layers, project.mounts ?? []));
   if(source.version>=2){for(const d of devices)if(!deviceFits(d,deviceModel(d)!,devices,d.id))throw new Error('Модули перекрываются.');}
   const byId = new Map(devices.map(device => [device.id, device]));
   if (byId.size !== devices.length) throw new Error('В файле повторяются идентификаторы модулей.');
