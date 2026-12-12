@@ -2,7 +2,7 @@ import { PositionEditor } from './PositionEditor';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { contextTarget } from './contextTarget';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, ReactNode, CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import type { ChangeEvent, ReactNode, CSSProperties, DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, ArrowDownToLine, ArrowRight, Box, Building2, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
@@ -28,6 +28,26 @@ import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
 const storageKey = 'panel-workbench-v4';
 const defaultsKey='din-studio-wire-defaults';
 function loadWireDefaults(project:Project):WireDraft{if(project.wireDefaults)return project.wireDefaults;try{const v=localStorage.getItem(defaultsKey);if(v)return validateWireDraft(JSON.parse(v));}catch{}return structuredClone(defaultWireDraft);}
+type PaneName='catalog'|'inspector';
+type PaneLayout={swapped:boolean;leftOpen:boolean;rightOpen:boolean;leftWidth:number;rightWidth:number};
+const paneLayoutKey='din-studio-pane-layout';
+const paneDragType='application/x-din-pane';
+const defaultPaneLayout:PaneLayout={swapped:false,leftOpen:true,rightOpen:true,leftWidth:250,rightWidth:250};
+function loadPaneLayout():PaneLayout{
+  try{
+    const raw=localStorage.getItem(paneLayoutKey);
+    if(!raw)return defaultPaneLayout;
+    const value=JSON.parse(raw) as Partial<PaneLayout>;
+    const width=(v:unknown,fallback:number)=>typeof v==='number'&&Number.isFinite(v)?clamp(Math.round(v),180,470):fallback;
+    return {
+      swapped:value.swapped===true,
+      leftOpen:typeof value.leftOpen==='boolean'?value.leftOpen:true,
+      rightOpen:typeof value.rightOpen==='boolean'?value.rightOpen:true,
+      leftWidth:width(value.leftWidth,250),
+      rightWidth:width(value.rightWidth,250),
+    };
+  }catch{return defaultPaneLayout;}
+}
 const millimeters = (number: number) => new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }).format(number);
 const tools: { mode: Mode; label: string; key: string; icon: typeof Hand }[] = [
   { mode: 'select', label: 'Выбор', key: 'V', icon: MousePointer2 }, { mode: 'wire', label: 'Провод', key: 'W', icon: Cable }, { mode: 'pan', label: 'Перемещение', key: 'H', icon: Hand },
@@ -122,10 +142,20 @@ function App({initial}:{initial:Project|null}) {
   const [library, setLibrary] = useState('Все');
   const [category,setCategory]=useState('Все категории');
   const [brand,setBrand]=useState('Все производители');const [catalogOrder,setCatalogOrder]=useState<'brand'|'type'>('brand');const [catalogLimit,setCatalogLimit]=useState(100);const [expandedGroups,setExpandedGroups]=useState<Record<string,boolean>>({});
-  const [leftOpen,setLeftOpen]=useState(true),[rightOpen,setRightOpen]=useState(true);const [leftWidth,setLeftWidth]=useState(250),[rightWidth,setRightWidth]=useState(250);
+  const [panes,setPanes]=useState<PaneLayout>(loadPaneLayout);
+  const {leftOpen,rightOpen,leftWidth,rightWidth,swapped}=panes;
+  function setLeftOpen(value:boolean){setPanes(p=>({...p,leftOpen:value}));}
+  function setRightOpen(value:boolean){setPanes(p=>({...p,rightOpen:value}));}
+  function setPaneWidth(side:'left'|'right',width:number){setPanes(p=>side==='left'?{...p,leftWidth:width}:{...p,rightWidth:width});}
+  function swapPanes(){setPanes(p=>({...p,swapped:!p.swapped}));}
   const canvasArea=useRef<HTMLDivElement>(null);const paneDrag=useRef<{side:'left'|'right';x:number;width:number}|null>(null);
   function beginPaneResize(e:ReactPointerEvent<HTMLDivElement>,side:'left'|'right'){paneDrag.current={side,x:e.clientX,width:side==='left'?leftWidth:rightWidth};e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}
-  function resizePane(e:ReactPointerEvent<HTMLDivElement>){const p=paneDrag.current;if(!p)return;const width=clamp(p.width+(e.clientX-p.x)*(p.side==='left'?1:-1),180,Math.max(190,Math.min(470,window.innerWidth*.34)));(p.side==='left'?setLeftWidth:setRightWidth)(Math.round(width));}
+  function resizePane(e:ReactPointerEvent<HTMLDivElement>){const p=paneDrag.current;if(!p)return;const direction=(p.side==='left')!==swapped?1:-1;const width=clamp(p.width+(e.clientX-p.x)*direction,180,Math.max(190,Math.min(470,window.innerWidth*.34)));setPaneWidth(p.side,Math.round(width));}
+  function startPaneDrag(e:ReactDragEvent<HTMLDivElement>,panel:PaneName){if(!e.dataTransfer)return;e.dataTransfer.setData(paneDragType,panel);e.dataTransfer.setData('text/plain',panel);e.dataTransfer.effectAllowed='move';}
+  function paneDragOver(e:ReactDragEvent<HTMLElement>){if(e.dataTransfer?.types&&Array.from(e.dataTransfer.types).includes(paneDragType))e.preventDefault();}
+  function paneDrop(e:ReactDragEvent<HTMLElement>,target:PaneName){const source=e.dataTransfer?.getData(paneDragType);if((source==='catalog'||source==='inspector')&&source!==target){e.preventDefault();e.stopPropagation();swapPanes();}}
+  function paneDropOnCanvas(e:ReactDragEvent<HTMLElement>){const source=e.dataTransfer?.getData(paneDragType);if(source!=='catalog'&&source!=='inspector')return;const rect=e.currentTarget.getBoundingClientRect();const side=e.clientX<rect.left+rect.width/2?'left':'right';const current=source==='catalog'?(swapped?'right':'left'):(swapped?'left':'right');if(side!==current){e.preventDefault();e.stopPropagation();swapPanes();}}
+  useEffect(()=>{try{localStorage.setItem(paneLayoutKey,JSON.stringify(panes));}catch{}},[panes]);
   const [page, setPage] = useState<'editor' | 'list'>('editor');
   const [workspace, setWorkspace] = useState<'panel' | 'ifc'>('panel');
   // Remounting the IFC workspace on a project change discards the old viewer
@@ -654,9 +684,9 @@ function App({initial}:{initial:Project|null}) {
         <div className="project-actions"><span className="local-status"><span className={autosave ? 'status-dot' : 'status-dot caution'} />{nativeFile?nativeFile:autosave?'Локальная копия':'Сохраните проект в файл'}</span><button className="button secondary" onClick={() => window.print()} title="Открыть печать или сохранить в PDF"><Printer size={16} /> <span>Печать</span></button></div>
       </section>
 
-      {page === 'editor' ? <main className="workspace compact-workspace" style={{'--left-pane':leftOpen?leftWidth+'px':'0px','--right-pane':rightOpen?rightWidth+'px':'0px','--left-grip':leftOpen?'5px':'0px','--right-grip':rightOpen?'5px':'0px'} as CSSProperties}>
-        {leftOpen&&<aside className="library">
-          <button className="button secondary" onClick={()=>{setTerminalAssembly(uid());setRightOpen(true)}}>+ Клеммная сборка</button>{terminalVisualCount()>0&&<small className="catalog-cad-count">CAD-визуалов клемм: {terminalVisualCount()}</small>}<div className="pane-heading"><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Каталог</h2></div><IconButton title="Свернуть каталог" onClick={()=>setLeftOpen(false)}><X size={15}/></IconButton></div>
+      {page === 'editor' ? <main className={'workspace compact-workspace'+(swapped?' swapped':'')} style={{'--left-pane':(swapped?rightOpen:leftOpen)?(swapped?rightWidth:leftWidth)+'px':'0px','--right-pane':(swapped?leftOpen:rightOpen)?(swapped?leftWidth:rightWidth)+'px':'0px','--left-grip':(swapped?rightOpen:leftOpen)?'5px':'0px','--right-grip':(swapped?leftOpen:rightOpen)?'5px':'0px'} as CSSProperties}>
+        {leftOpen&&<aside className="library" onDragOver={paneDragOver} onDrop={e=>paneDrop(e,'catalog')}>
+          <button className="button secondary" onClick={()=>{setTerminalAssembly(uid());setRightOpen(true)}}>+ Клеммная сборка</button>{terminalVisualCount()>0&&<small className="catalog-cad-count">CAD-визуалов клемм: {terminalVisualCount()}</small>}<div className="pane-heading" draggable title="Перетащите на противоположную сторону, чтобы поменять панели местами" onDragStart={e=>startPaneDrag(e,'catalog')}><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Каталог</h2></div><IconButton title="Свернуть каталог" onClick={()=>setLeftOpen(false)}><X size={15}/></IconButton></div>
           <label className="search"><Search size={16}/><input aria-label="Поиск оборудования" placeholder="Поиск оборудования" value={search} onChange={event => setSearch(event.target.value)} />{search && <IconButton title="Очистить поиск" onClick={() => setSearch('')}><X size={14}/></IconButton>}</label>
           <div className="category-tabs" aria-label="Наборы фигур">{['Оборудование','Мои','Все'].map(item => <button key={item} className={item === library ? 'active' : ''} aria-pressed={item === library} onClick={() => {setLibrary(item);setCategory('Все категории');setBrand('Все производители');}}>{item}</button>)}</div>
           <div className="catalog-controls"><label className="catalog-filter"><span>Группировка</span><select aria-label="Группировка каталога" value={catalogOrder} onChange={e=>setCatalogOrder(e.target.value as 'brand'|'type')}><option value="brand">Производитель → тип</option><option value="type">Тип → производитель</option></select></label>
@@ -673,11 +703,11 @@ function App({initial}:{initial:Project|null}) {
           <details className="v02-layers" open><summary>Слои проекта</summary>{project.layers.map(l=><div key={l.id} className="layer-row" style={{paddingLeft:l.parentId?16:0}}><button className={layerId===l.id?'selected-layer':''} onClick={()=>setActiveLayer(l.id)} title="Активный слой">{l.name}</button><button title="Видимость" aria-label={`Видимость ${l.name}`} onClick={()=>updateLayer(l.id,{hidden:!l.hidden})}>{l.hidden?'◌':'●'}</button><button title="Блокировка" aria-label={`Блокировка ${l.name}`} onClick={()=>updateLayer(l.id,{locked:!l.locked})}>{l.locked?'🔒':'🔓'}</button><button title="Учёт в ведомости" aria-label={`Учёт ${l.name}`} onClick={()=>updateLayer(l.id,{exclude:!l.exclude})}>{l.exclude?'−':'✓'}</button></div>)}<div className="layer-controls"><button onClick={()=>{const name=window.prompt('Название слоя');if(name?.trim()){const id=uid();commit({...project,layers:[...project.layers,{...defaultLayer,id,name:name.trim()}]});setActiveLayer(id);}}}>+ Слой</button><button onClick={()=>{const name=window.prompt('Название подслоя');if(name?.trim()){const id=uid();commit({...project,layers:[...project.layers,{...defaultLayer,id,name:name.trim(),parentId:layerId}]});setActiveLayer(id);}}}>+ Подслой</button></div></details><button className="help-link" onClick={() => setHelp(true)}><CircleHelp size={17}/> Справка и клавиши <ArrowRight size={14}/></button>
         </aside>}
         {leftOpen&&<div className="pane-grip left-grip" role="separator" aria-label="Ширина каталога" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'left')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
-        <section className="drawing-area" aria-label="Редактор схемы">
+        <section className="drawing-area" aria-label="Редактор схемы" onDragOver={paneDragOver} onDrop={paneDropOnCanvas}>
           <div className="canvas-toolbar"><button className={'tool pane-toggle '+(leftOpen?'active':'')} title="Показать или скрыть каталог" aria-label="Показать или скрыть каталог" aria-pressed={leftOpen} onClick={()=>setLeftOpen(!leftOpen)}><Layers2 size={15}/></button><div className="toolbar-group">
             {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
           </div><span className="toolbar-divider"/><div className="toolbar-group"><button className="tool" title="Добавить монтажную панель внутри корпуса" aria-label="Добавить монтажную панель" onClick={() => openMountDialog('panel')}>Панель</button><button className="tool" title="Добавить отдельную DIN-рейку" aria-label="Добавить DIN-рейку" onClick={() => openMountDialog('rail')}>DIN-рейка</button><button className="tool" title="Добавить кабельный канал" aria-label="Добавить кабельный канал" onClick={()=>openMountDialog('duct')}>Канал</button></div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
-          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button></div>
+          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button><button className="tool swap-panes" title="Поменять панели местами" aria-label="Поменять панели местами" aria-pressed={swapped} onClick={swapPanes}><span aria-hidden="true">⇄</span></button></div>
           <div className="canvas-wrap" onContextMenu={openContext} ref={canvasArea} onPointerMove={e=>{pointer.current={x:e.clientX,y:e.clientY};}} onPointerLeave={()=>{pointer.current=null;}}>
             {menu&&<ContextMenu x={menu.x} y={menu.y} items={contextItems(menu)} onClose={()=>setMenu(null)}/>}
             <Board project={displayProject} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onMoveMount={moveMountBy} onResizeMount={resizeMountBy} onCancelMove={() => {setGhost(null);setGroupGhost(null);setMountGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} onMoveWireEnd={moveWireEnd} />
@@ -687,8 +717,8 @@ function App({initial}:{initial:Project|null}) {
         </section>
 
         {rightOpen&&<div className="pane-grip right-grip" role="separator" aria-label="Ширина свойств" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'right')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
-        {rightOpen&&<aside className="inspector">
-          <div className="pane-heading"><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedIds.length>1?'Группа':selectedDevice ? 'Модуль' : selectedMount ? 'Монтажный элемент' : selectedWire ? 'Соединение' : 'Проект'}</p></div><IconButton title="Свернуть свойства" onClick={()=>setRightOpen(false)}><X size={15}/></IconButton></div>
+        {rightOpen&&<aside className="inspector" onDragOver={paneDragOver} onDrop={e=>paneDrop(e,'inspector')}>
+          <div className="pane-heading" draggable title="Перетащите на противоположную сторону, чтобы поменять панели местами" onDragStart={e=>startPaneDrag(e,'inspector')}><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedIds.length>1?'Группа':selectedDevice ? 'Модуль' : selectedMount ? 'Монтажный элемент' : selectedWire ? 'Соединение' : 'Проект'}</p></div><IconButton title="Свернуть свойства" onClick={()=>setRightOpen(false)}><X size={15}/></IconButton></div>
           {!terminalAssembly&&mode==='select'&&(selectedIds.length>0||clipboard)&&<div className="clipboard-actions">
             {selectedIds.length>0&&<><button title="Копировать (Ctrl+C)" onClick={()=>editSelection('copy')}>Копировать</button><button title="Вырезать (Ctrl+X)" onClick={()=>editSelection('cut')}>Вырезать</button></>}
             {clipboard&&<button title="Вставить (Ctrl+V)" onClick={()=>editSelection('paste')}>Вставить</button>}

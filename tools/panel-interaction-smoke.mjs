@@ -108,7 +108,7 @@ try {
   step('undo / redo of the move', { undone, redone, undoOk, redoOk });
   if (!undoOk || !redoOk) report.problems.push('undo/redo of the device move failed');
 
-  await page.getByRole('button', { name: '\u041f\u0440\u043e\u0432\u043e\u0434' }).click();
+  await page.getByRole('button', { name: '\u041f\u0440\u043e\u0432\u043e\u0434', exact: true }).click();
   await page.waitForTimeout(250);
   const dots = await contacts();
   const boxes = [];
