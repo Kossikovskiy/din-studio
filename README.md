@@ -1,98 +1,100 @@
 # DIN Studio
 
-**Локальная CAD-система для проектирования электрики частных домов и небольших зданий.**
+**English** | [Русский](README.ru.md)
 
-От монтажной компоновки распределительного щита до электроточек, пространственной прокладки кабелей, электрических схем и комплекта проектной документации — в одном приложении.
+**Offline CAD for electrical design in private homes and small buildings.**
 
-Проект развивается при участии профильного специалиста и команды AI-агентов. Приоритеты: точность данных, удобство повседневной работы, автономность, воспроизводимые проверки и сохранность проектов.
+From switchboard layouts to electrical points, spatial cable routing, electrical schematics and complete project documentation — in a single application.
 
-[Актуальная дорожная карта](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/02%20%E2%80%94%20%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F%20%D0%BA%D0%B0%D1%80%D1%82%D0%B0/%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F-%D0%BA%D0%B0%D1%80%D1%82%D0%B0.md) · [База знаний](https://github.com/Kossikovskiy/din-studio-knowledge) · [Архитектура](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/01%20%E2%80%94%20%D0%90%D1%80%D1%85%D0%B8%D1%82%D0%B5%D0%BA%D1%82%D1%83%D1%80%D0%B0/%D0%9E%D0%B1%D0%B7%D0%BE%D1%80.md) · [Требования к документации](docs/output-documentation.md)
+The project is developed by a domain specialist with a team of AI agents. Priorities include accurate data, everyday usability, offline operation, reproducible verification and project data integrity.
 
-## Состояние проекта · 13 декабря 2026 года
+[Current roadmap](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/02%20%E2%80%94%20%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F%20%D0%BA%D0%B0%D1%80%D1%82%D0%B0/%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F-%D0%BA%D0%B0%D1%80%D1%82%D0%B0.md) · [Knowledge base](https://github.com/Kossikovskiy/din-studio-knowledge) · [Architecture](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/01%20%E2%80%94%20%D0%90%D1%80%D1%85%D0%B8%D1%82%D0%B5%D0%BA%D1%82%D1%83%D1%80%D0%B0/%D0%9E%D0%B1%D0%B7%D0%BE%D1%80.md) · [Documentation requirements](docs/output-documentation.md)
 
-> **Активная разработка, alpha.** Основной рабочий модуль — Щитовая. Alpha 6 принята владельцем для практической эксплуатации; официальный публичный релиз не объявлен. Alpha 7 — кандидат на дальнейшую стабилизацию, не принятая версия. Остальные этапы — планы, а не реализованный функционал.
+## Project status · December 13, 2026
 
-| Ветка | Назначение |
+> **Active development, alpha.** The switchboard editor is the main working module. Alpha 6 has been accepted by the project owner for practical use; no official public release has been announced. Alpha 7 is a candidate for further stabilization, not an accepted version. Subsequent stages are plans, not implemented functionality.
+
+| Branch | Purpose |
 | --- | --- |
-| [main](https://github.com/Kossikovskiy/din-studio/tree/main) | Историческая базовая реализация редактора v0.4.17; не актуальная интеграционная сборка |
-| [integration/alpha-6](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-6) | Принятая рабочая сборка Alpha 6; Windows 0.6.0-alpha.6 |
-| [integration/alpha-7](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-7) | Инфраструктурный кандидат Alpha 7 на основе Alpha 6; финальная приёмка впереди |
-| Исследовательские и резервные ветки | Изолированные эксперименты и восстановление; не часть принятой версии автоматически |
+| [main](https://github.com/Kossikovskiy/din-studio/tree/main) | Historical v0.4.17 editor baseline; not the current integration build |
+| [integration/alpha-6](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-6) | Accepted Alpha 6 working build; Windows 0.6.0-alpha.6 |
+| [integration/alpha-7](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-7) | Alpha 7 infrastructure candidate based on Alpha 6; final acceptance pending |
+| Research and backup branches | Isolated experiments and recovery; not automatically part of the accepted version |
 
-Для практической работы ориентируйтесь на принятую Alpha 6, а не на номер npm-пакета или содержимое main. Перед разработкой сверяйте актуальную базу задачи и SHA в базе знаний.
+For practical use, refer to the accepted Alpha 6 rather than the npm package version or the contents of main. Before development, verify the task's current baseline and commit SHA in the knowledge base.
 
-## Возможности принятой Alpha 6
+## Features of the accepted Alpha 6
 
-### Щитовая
+### Switchboard editor
 
-- Параметрические шкафы, рамы, DIN-рейки, монтажные панели и кабельные каналы.
-- Каталог оборудования, собственные фигуры, варианты изделий и контактная разметка.
-- Клеммные сборки, шины, гребёнки, кросс-модули и подбор аксессуаров.
-- Внутренние провода щита: ручные точки, ортогональные маршруты, редактирование сегментов, обозначения и подсчёт длины.
-- Группы, выделение, выравнивание, равные интервалы, копирование и вставка, слои, блокировка, Undo/Redo.
-- Настраиваемые боковые панели, инспектор свойств, контекстные меню и точное позиционирование в миллиметрах.
-- Спецификация и представление для печати.
+- Parametric enclosures, frames, DIN rails, mounting plates and cable ducts.
+- Equipment catalog, custom shapes, product variants and contact position editing.
+- Terminal block assemblies, busbars, comb busbars, distribution blocks and accessory selection.
+- Internal switchboard wiring: manual waypoints, orthogonal routes, segment editing, labels and length calculation.
+- Grouping, selection, alignment, equal spacing, copy and paste, layers, locking and undo/redo.
+- Configurable side panels, property inspector, context menus and precise positioning in millimeters.
+- Bill of materials and print view.
 
-### Файлы и рабочая среда
+### Files and working environment
 
-- Автономный HTML и Windows Portable на основе Tauri 2 / WebView2.
-- Открытие и сохранение проектов, чтение прежних JSON v1–v4, локальное восстановление и переносимый режим данных.
-- Интегрированный начальный IFC/3D-модуль и контейнер DINPROJ для совместного хранения данных щита, электрического пространства и IFC. Это ранняя интеграция, не готовый Project Core и не окончательный стандарт формата.
-- Работа без обязательного сервера, облачного аккаунта или подключения к интернету.
+- Standalone HTML and Windows Portable based on Tauri 2 / WebView2.
+- Project opening and saving, support for legacy JSON v1–v4, local recovery and portable data mode.
+- Integrated initial IFC/3D module and DINPROJ container for storing switchboard data, electrical workspace data and IFC together. This is an early integration, not a finished Project Core or a finalized file format standard.
+- No mandatory server, cloud account or internet connection.
 
-### Каталог и ограничения
+### Catalog and limitations
 
-По аудиту базовой библиотеки Alpha 6: 412 моделей (410 видимых в панели после фильтрации двух дублей) и 926 уникальных записей клеммных изделий. Аудит принят с поправками; расхождения графических размеров и пробелы в источниках остаются предметом исправлений.
+The Alpha 6 base library audit identified 412 models (410 visible in the panel after filtering two duplicates) and 926 unique terminal product records. The audit was accepted with corrections; discrepancies in graphical dimensions and gaps in source documentation still need attention.
 
-Внешняя библиотека Visio (1372 фигуры) и CAD-визуалы хранятся отдельно от Git. Не распространять стороннюю графику без проверки прав. Геометрия, контактная разметка и ведомости не удостоверяют электрическую совместимость изделий.
+The external Visio library (1,372 shapes) and CAD visuals are stored outside Git. Do not distribute third-party graphics without verifying usage rights. Geometry, contact positions and bills of materials do not certify electrical compatibility.
 
-Известные ограничения: открытый дефект групповой привязки оборудования к DIN-рейкам, незавершённая приёмка умных направляющих и интерфейса Alpha 7, отсутствие полноценной пространственной трассировки здания и электрической валидации. Кабельные каналы Щитовой не являются графом автоматической прокладки здания.
+Known limitations include an open group-to-DIN-rail binding defect, pending acceptance of smart guides and the Alpha 7 interface, and the absence of complete building-scale spatial routing and electrical validation. Switchboard cable ducts are not an automatic building routing graph.
 
-[Отчёт Alpha 6](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-6/docs/integration/alpha-6.md) · [Состав и проверки кандидата Alpha 7](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-7/docs/integration/alpha-7.md) · [AUD-0001: заключение](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-7/docs/audits/AUD-0001-ACCEPTANCE.md)
+[Alpha 6 report](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-6/docs/integration/alpha-6.md) · [Alpha 7 candidate scope and verification](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-7/docs/integration/alpha-7.md) · [AUD-0001: acceptance report](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-7/docs/audits/AUD-0001-ACCEPTANCE.md)
 
-## Целевая структура приложения
+## Target application structure
 
-Рабочие пространства используют единую модель проекта, а не отдельные несвязанные файлы.
+Workspaces will use a shared project model rather than separate, disconnected files.
 
-| Модуль | Целевое назначение |
+| Module | Intended purpose |
 | --- | --- |
-| Проект / Project Core | Здания, этажи, помещения, несколько щитов, идентификаторы, связи и сохранение |
-| Архитектура | Импорт готовой IFC-модели, 2D и 3D представления |
-| Электроточки | Розетки, выключатели, освещение, автоматика, многопостовые сборки и размерные привязки |
-| Трассы | Ручная и полуавтоматическая прокладка отдельных кабелей по общим разрешённым магистралям |
-| Щиты | Монтажная компоновка и внутренние соединения |
-| Схемы | Однолинейные, многолинейные схемы и расключение жил в коробках/подрозетниках |
-| Спецификация | Оборудование, изделия, кабели и соединительные материалы |
-| Документы | Согласованные планы, развёртки, схемы, журналы и комплект листов |
+| Project / Project Core | Buildings, storeys, spaces, multiple switchboards, identifiers, relationships and persistence |
+| Architecture | Import of existing IFC models, 2D and 3D views |
+| Electrical points | Sockets, switches, lighting, automation, multi-gang assemblies and dimensional constraints |
+| Routing | Manual and semi-automatic routing of individual cables along shared permitted paths |
+| Switchboards | Mounting layouts and internal connections |
+| Schematics | Single-line and multi-line diagrams, conductor connections in junction and device boxes |
+| Bill of materials | Equipment, installation products, cables and connection accessories |
+| Documents | Consistent plans, wall elevations, diagrams, schedules and drawing sheets |
 
-Предусмотрены отдельная Щитовая, самостоятельный редактор электрических схем без IFC и комплексное проектирование здания. Единый каталог изделий используется всеми модулями. DINPROJ — выбранное направление переносимого формата проекта; точная спецификация и совместимость версий общей библиотеки ещё требуют ADR. Обновления библиотеки не должны молча изменять старые проекты.
+Standalone switchboard design, independent schematic editing without IFC, and comprehensive building design are planned. All modules will use one shared product catalog. DINPROJ is the selected direction for a portable project format; its precise specification and compatibility between shared catalog versions still require architecture decision records (ADRs). Catalog updates must not silently alter existing projects.
 
-## Дорожная карта
+## Roadmap
 
-Объём Alpha 7–11 предварительно согласован владельцем 13.12.2026. Сроки и конкретные технические решения не утверждены.
+The scope of Alpha 7–11 was provisionally agreed by the project owner on December 13, 2026. Dates and specific technical decisions have not been finalized.
 
-| Этап | Результат | Статус |
+| Stage | Outcome | Status |
 | --- | --- | --- |
-| Alpha 6 | Рабочая Щитовая | Принята |
-| Alpha 7 | Стабилизация, интерфейс, умные направляющие, исправление привязок, независимый аудит и приёмка | Кандидат; объём согласован предварительно |
-| Alpha 8 | Project Core, несколько зданий и щитов, DINPROJ, общая библиотека, Windows Portable + HTML, минимальный прототип электроточек | Предварительно согласовано |
-| Alpha 9 | Электроточки на IFC, 2D/3D, многопостовые рамки, группы и связь со щитом, планы, развёртки, спецификация | Предварительно согласовано |
-| Alpha 10 | Ручная и полуавтоматическая 2D/3D трассировка, общий граф магистралей, звезда/шлейф/коробки, запасы, метраж, журнал и планы | Предварительно согласовано |
-| Alpha 11 | Электрические схемы, автоматическое построение и ручное редактирование, жилы/контакты, расключение, маркировка и логические проверки | Предварительно согласовано |
-| Alpha 12 | Формирование комплекта проектной документации | Предстоит согласовать |
-| Beta 1 | Сквозная практическая проверка проекта дома | Предлагаемый этап |
-| Beta 2 | Инженерные расчёты и автоматизация | Расчёты отнесены к этому этапу; состав ещё обсуждается |
-| Release 1.0 | Стабильный продукт | Перспектива |
+| Alpha 6 | Working switchboard editor | Accepted |
+| Alpha 7 | Stabilization, UI, smart guides, binding fixes, independent audit and acceptance | Candidate; scope provisionally agreed |
+| Alpha 8 | Project Core, multiple buildings and switchboards, DINPROJ, shared catalog, Windows Portable + HTML, minimal electrical-point prototype | Provisionally agreed |
+| Alpha 9 | IFC-based electrical points, 2D/3D, multi-gang assemblies, circuits linked to switchboards, plans, elevations and BOM | Provisionally agreed |
+| Alpha 10 | Manual and semi-automatic 2D/3D routing, shared route graph, star/daisy-chain/junction-box layouts, allowances, cable lengths, schedules and plans | Provisionally agreed |
+| Alpha 11 | Electrical schematics, automatic generation and manual editing, conductors/contacts, connection diagrams, labeling and logical checks | Provisionally agreed |
+| Alpha 12 | Complete electrical project documentation | To be agreed |
+| Beta 1 | End-to-end practical validation on a residential project | Proposed stage |
+| Beta 2 | Engineering calculations and automation | Calculations deferred to this stage; scope under discussion |
+| Release 1.0 | Stable product | Future objective |
 
-Стратегия развития: завершить стабилизацию Alpha 7, перейти к общему ядру и электроточкам. Щитовую использовать в реальном проекте и улучшать по выявленным потребностям, не блокируя развитие остальных модулей.
+Development strategy: complete Alpha 7 stabilization, then move to the shared core and electrical points. Continue using the switchboard editor on a real project and improve it as needed without blocking development of other modules.
 
-В Alpha 9 используется только импорт IFC, без ручного архитектурного моделирования. Полностью автоматическая трассировка и инженерные расчёты не входят в ближайший объём. Схемы и геометрические маршруты имеют разные модели: пересечение линий или общий путь не означают электрического соединения.
+Alpha 9 will use IFC imports only, without manual architectural modeling. Fully automatic routing and engineering calculations are outside the immediate scope. Electrical diagrams and geometric routes have distinct models: crossing lines or a shared path do not imply an electrical connection.
 
-Подробные критерии, зависимости и решения: [дорожная карта базы знаний](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/02%20%E2%80%94%20%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F%20%D0%BA%D0%B0%D1%80%D1%82%D0%B0/%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F-%D0%BA%D0%B0%D1%80%D1%82%D0%B0.md). Локальный [ROADMAP.md](ROADMAP.md) в main — исторический план, не источник актуальных статусов.
+Detailed criteria, dependencies and decisions: [knowledge base roadmap](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/02%20%E2%80%94%20%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F%20%D0%BA%D0%B0%D1%80%D1%82%D0%B0/%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F-%D0%BA%D0%B0%D1%80%D1%82%D0%B0.md). The local [ROADMAP.md](ROADMAP.md) in main is a historical plan, not the current source of project status.
 
-## Сборка и запуск
+## Build and run
 
-Целевое окружение: Node.js 24 и npm. Для сборки принятой Alpha 6 из исходников:
+Target environment: Node.js 24 and npm. To build the accepted Alpha 6 from source:
 
 ```powershell
 git clone https://github.com/Kossikovskiy/din-studio.git
@@ -102,43 +104,43 @@ npm ci
 npm run build
 ```
 
-Откройте `dist/index.html` в браузере. Для разработки — `npm run dev`.
+Open `dist/index.html` in a browser. For development, run `npm run dev`.
 
-В проверенном кандидате Alpha 7 штатный `npm test` с аргументом `tests/` имеет известную несовместимость с используемым Node 24. В отчёте INFRA-0006 тесты выполнены явным списком 12 файлов. В PowerShell из корня соответствующей ветки:
+In the verified Alpha 7 candidate, the standard `npm test` command with the `tests/` argument has a known incompatibility with the Node 24 environment used. INFRA-0006 ran the tests by explicitly listing 12 files. In PowerShell, from the root of the corresponding branch:
 
 ```powershell
 $tests = Get-ChildItem tests -Filter '*.test.mjs' -File | ForEach-Object { $_.FullName }
 node --test $tests
 ```
 
-Последний отчёт по кандидату: 184/184 тестов редактора, 44/44 Rust-тестов, 30/30 шагов IFC smoke; HTML побайтно совпал с принятой Alpha 6, Portable проверен запуском. NSIS не пересобирался. Эти результаты относятся к проверенному срезу, а не ко всем последующим изменениям.
+The latest candidate report records 184/184 editor tests, 44/44 Rust tests and 30/30 IFC smoke-test steps. The HTML was byte-identical to the accepted Alpha 6 build, and the Portable package was launch-tested. NSIS was not rebuilt. These results apply to the verified snapshot, not every subsequent change.
 
-Для Windows Portable требуется WebView2 Runtime. Нативный хост находится в `poc/desktop`; используйте инструкцию соответствующей интеграционной ветки и её lock-файлы. Внешние библиотеки при наличии прав задаются переменными `DIN_STUDIO_LIBRARY`, `DIN_STUDIO_VISIO_RAW`, `DIN_STUDIO_TERMINAL_VISUALS`; без полного пакета сборка использует базовый каталог.
+Windows Portable requires WebView2 Runtime. The native host is in `poc/desktop`; use the relevant integration branch's instructions and lockfiles. Subject to usage rights, external libraries can be configured through `DIN_STUDIO_LIBRARY`, `DIN_STUDIO_VISIO_RAW` and `DIN_STUDIO_TERMINAL_VISUALS`. Without the full package, the build uses the base catalog.
 
-## Технологии и принципы
+## Technologies and principles
 
-- React, TypeScript, Vite; текущий редактор использует SVG.
-- Three.js и Web-IFC — начальное архитектурное пространство в интеграционной ветке.
-- Tauri 2, Rust и WebView2 — существующая нативная оболочка; окончательный архитектурный выбор уточняется в ADR.
-- JSON v4 и ZIP-контейнер DINPROJ; расширение общего ядра без полного переписывания работающей Щитовой.
-- PixiJS — отдельное исследование, не рендерер принятой сборки.
-- Офлайн-ориентированная архитектура, общий каталог, проверяемые миграции, резервные копии, стабильные идентификаторы и отсутствие обязательного сервера.
+- React, TypeScript and Vite; the current editor uses SVG.
+- Three.js and Web-IFC for the initial architecture workspace in the integration branch.
+- Tauri 2, Rust and WebView2 for the existing native shell; the final architecture choice will be refined through an ADR.
+- JSON v4 and the ZIP-based DINPROJ container; extend the shared core without rewriting the working switchboard editor from scratch.
+- PixiJS remains a separate research effort, not the renderer of the accepted build.
+- Offline-oriented architecture, shared catalog, verifiable migrations, backups, stable identifiers and no mandatory server.
 
-## Разработка и документация
+## Development and documentation
 
-Задачи выполняются в изолированных ветках/worktree, проходят тестирование, независимое ревью и ручную приёмку. Исследовательские результаты не становятся частью рабочей версии без отдельной проверки. Для архитектурно значимых изменений сначала требуется ADR.
+Tasks are carried out in isolated branches/worktrees, with testing, independent review and manual acceptance. Research results do not become part of the working version without separate verification. Significant architectural changes require an ADR first.
 
-| Ресурс | Назначение |
+| Resource | Purpose |
 | --- | --- |
-| [din-studio](https://github.com/Kossikovskiy/din-studio) | Исходники, тесты, интеграционные ветки |
-| [din-studio-knowledge](https://github.com/Kossikovskiy/din-studio-knowledge) | Основная база знаний, дорожная карта, задачи, решения, журнал |
-| [Архитектура и сборка Alpha 7](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-7/docs) | Технические документы и отчёты проверенного кандидата |
-| [История редактора v0.1–v0.4.17](https://github.com/Kossikovskiy/din-studio/blob/fa96d74a660f3ba3f9c03f7ca7d6fe278eb9ac6b/README.md) | Полный прежний README; сохранён в истории Git |
+| [din-studio](https://github.com/Kossikovskiy/din-studio) | Source code, tests and integration branches |
+| [din-studio-knowledge](https://github.com/Kossikovskiy/din-studio-knowledge) | Main knowledge base, roadmap, tasks, decisions and development log |
+| [Alpha 7 architecture and build](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-7/docs) | Technical documentation and verified candidate reports |
+| [Editor history v0.1–v0.4.17](https://github.com/Kossikovskiy/din-studio/blob/fa96d74a660f3ba3f9c03f7ca7d6fe278eb9ac6b/README.md) | Complete former README, preserved in Git history |
 
-## Безопасность и лицензирование
+## Security and licensing
 
-Не помещать в Git токены, пароли, закрытые библиотеки и частные проекты. Импортированные файлы являются недоверенными данными и требуют валидации. Право использования сторонних фигур, CAD и IFC-ресурсов проверяется отдельно.
+Do not commit tokens, passwords, private libraries or private projects to Git. Imported files are untrusted data and require validation. Usage rights for third-party shapes, CAD and IFC resources must be verified separately.
 
-Лицензия собственного кода пока не утверждена; Apache 2.0 рассматривается как кандидат. Не считать текущий репозиторий опубликованным open-source релизом.
+The source code license has not yet been approved; Apache 2.0 is a candidate. Do not treat the current repository as a published open-source release.
 
-DIN Studio пока не выполняет полноценную инженерную проверку электрической безопасности. Геометрия, трассы, спецификации и будущие логические проверки не заменяют проверку проектировщиком; расчёты и нормативная валидация выделены в дальнейшие этапы.
+DIN Studio does not yet perform comprehensive engineering verification of electrical safety. Geometry, routes, bills of materials and future logical checks do not replace review by a qualified designer. Engineering calculations and standards-based validation are reserved for later stages.
