@@ -54,6 +54,24 @@ test('empty free project has no equipment, wires, or rails',()=>{const p=m.blank
 test('mark is directly after ferrule and stays on reserved straight lead',()=>{const p=fixture(),w=wire('mark',1,e('a','bottom'),e('b'));p.wires=[w];for(const end of ['start','end']){const g=m.terminalGeometry(p.devices,w,end,p.wires),m1=m.wireMarkGeometry(p.devices,w,end,p.wires);assert.ok(g.markStart>=g.collarStart+g.collarLength);assert.ok(g.lead>=g.markStart+g.markLength);assert.equal(m1.point.x,g.x);assert.equal(m1.angle,90);assert.ok(m1.length>0);}});
 test('bundle lanes separate with adjustable spacing and auto phase inherits only declared connection',()=>{const p=fixture(),w=wire('a',1,e('a','bottom'),e('b'),{bundle:{name:'A',axis:'x',position:45}}),v=wire('b',2,e('a','bottom'),e('c'),{bundle:{name:'A',axis:'x',position:45}});w.style={...w.style,phaseMode:'L2',laneSpacing:6};v.style={...v.style,laneSpacing:6};p.wires=[w,v];assert.equal(m.wireLane(v,p.wires)-m.wireLane(w,p.wires),6);const d=structuredClone(m.defaultWireDraft);d.style.phaseMode='auto';assert.equal(m.resolvePhaseColor(p.devices,v.from,v.to,d,[w]),d.phaseColors.L2);d.style.phaseMode='PE';assert.equal(m.resolvePhaseColor(p.devices,v.from,v.to,d),d.phaseColors.PE);});
 test('moving segment produces orthogonal manual route and preserves endpoints',()=>{const p=fixture(),w=wire('segment',1,e('a','bottom'),e('b'));p.wires=[w];const route=m.wireRoute(p.devices,w,p),a=m.terminalGeometry(p.devices,w,'start',p.wires).points.length,b=m.terminalGeometry(p.devices,w,'end',p.wires).points.length,i=a-1;const shifted=m.shiftWireSegment(route,i,8,a,b);assert.ok(shifted.length);const result=m.wireRoute(p.devices,{...w,waypoints:shifted},p);assert.deepEqual(result[0],route[0]);assert.deepEqual(result.at(-1),route.at(-1));assert.ok(result.slice(1).every((v,i)=>v.x===result[i].x||v.y===result[i].y));});
+test('repeated vertical segment shifts keep route points and endpoints stable',()=>{
+  const p=fixture(),w=wire('shift',1,e('a','bottom'),e('b'));p.wires=[w];
+  const route=m.wireRoute(p.devices,w,p),ends=[route[0],route.at(-1)];
+  const start=m.terminalGeometry(p.devices,w,'start',p.wires).points.length,end=m.terminalGeometry(p.devices,w,'end',p.wires).points.length;
+  const vertical=r=>r.findIndex((v,i)=>i>=start-1&&i+1<=r.length-end&&v.x===r[i+1].x&&v.y!==r[i+1].y);
+  assert.ok(vertical(route)>=0);
+  let current=route,waypoints=[];
+  for(const delta of [8,-8,8,-8,8,-8]){
+    waypoints=m.shiftWireSegment(current,vertical(current),delta,start,end);
+    assert.ok(waypoints.length);
+    current=m.wireRoute(p.devices,{...w,waypoints},p);
+    assert.equal(current.length,route.length);
+    assert.deepEqual([current[0],current.at(-1)],ends);
+    assert.ok(current.slice(1).every((v,i)=>v.x===current[i].x||v.y===current[i].y));
+  }
+  assert.deepEqual(current,route);
+  const q=round({...p,wires:[{...w,waypoints}]});assert.deepEqual(q.wires[0].waypoints,waypoints);assert.deepEqual(m.wireRoute(q.devices,q.wires[0],q),current);assert.deepEqual(round(q),q);
+});
 
 const manifest=(figures,version=2)=>({name:'package.json',text:JSON.stringify({format:'panel-workbench-figures',version,figures})});
 test('batch import resolves external SVG and per-variant artwork, preserves contacts and reports brands',()=>{const f={...figure,svg:undefined,svgFile:'base.svg',variants:[{...figure.variants[0],svgFile:'variant.svg'}]};const files=[manifest([f]),{name:'base.svg',text:svg},{name:'variant.svg',text:svg}];const plan=m.prepareFigureImport(files);assert.equal(plan.added,1);assert.equal(plan.variants,1);assert.equal(plan.brands.Maker,2);assert.equal(plan.figures[0].svg,svg);assert.equal(plan.figures[0].variants[0].svg,svg);assert.deepEqual(plan.figures[0].contacts,figure.contacts);assert.equal(m.prepareFigureImport(files,plan.figures).unchanged,1);});
@@ -150,4 +168,18 @@ test('CAD port hints are opt-in per existing instance and default only on new te
  const reset=m.changeTerminalPorts(q,'a',undefined);assert.equal(reset.devices[0].terminalPorts,undefined);assert.equal(reset.wires[0].from.side,'bottom');assert.equal(reset.wires[0].from.contactId,'p2');
  const newGroup=m.changeTerminalAssembly(m.blankProject('row','free'),'assembly-1',[{id:'c',model:model.id}], 'XT1','base').project;assert.equal(newGroup.devices[0].terminalPorts.source,'cad');
  m.registerTerminalVisuals(pack([]));assert.deepEqual(round(q),q);assert.equal(m.contactPoint(q.devices,q.wires[0].from).y,27.41);
+});
+test('shiftWireSegment tolerance merges shifted span into a nearby bend',()=>{
+  const points=[{x:0,y:0},{x:0,y:20},{x:30,y:20},{x:30,y:40},{x:60,y:40},{x:60,y:60}];
+  assert.deepEqual(m.shiftWireSegment(points,1,18,1,1,3),[{x:0,y:40},{x:60,y:40}]);
+});
+test('shiftWireSegment keeps four inner bends when tolerance is too small',()=>{
+  const points=[{x:0,y:0},{x:0,y:20},{x:30,y:20},{x:30,y:40},{x:60,y:40},{x:60,y:60}];
+  assert.deepEqual(m.shiftWireSegment(points,1,18,1,1,1),[{x:0,y:38},{x:30,y:38},{x:30,y:40},{x:60,y:40}]);
+});
+test('shiftWireSegment tolerance behaves the same under x/y reflection',()=>{
+  const swap=p=>({x:p.y,y:p.x});
+  const points=[{x:0,y:0},{x:0,y:20},{x:30,y:20},{x:30,y:40},{x:60,y:40},{x:60,y:60}].map(swap);
+  assert.deepEqual(m.shiftWireSegment(points,1,18,1,1,3),[{x:40,y:0},{x:40,y:60}]);
+  assert.deepEqual(m.shiftWireSegment(points,1,18,1,1,1),[{x:38,y:0},{x:38,y:30},{x:40,y:30},{x:40,y:60}]);
 });

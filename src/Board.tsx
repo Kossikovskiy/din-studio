@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
+import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, snapWireAxis, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig, MountElement } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
@@ -190,9 +190,68 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     gesture.current = { resize: mount, edge, start: local(event), startX: mount.x, startWidth: mount.width };
     scrollCapture.current!.setPointerCapture(event.pointerId);
   }
+  function dragWire(event:ReactPointerEvent<SVGPathElement>,wire:Wire,points:Point[]){
+    if(mode!=='select'||event.button!==0)return;
+    event.stopPropagation();
+    onSelect({kind:'wire',id:wire.id});
+    if(wire.sourceRoute?.length||layerFlag(project,wire.layerId,'locked'))return;
+    const start=world(local(event));
+    const startCount=terminalGeometry(devices,wire,'start',project.wires).points.length;
+    const endCount=terminalGeometry(devices,wire,'end',project.wires).points.length;
+    let index=-1,best=Infinity;
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i],b=points[i+1];
+      const x=clamp(start.x,Math.min(a.x,b.x),Math.max(a.x,b.x));
+      const y=clamp(start.y,Math.min(a.y,b.y),Math.max(a.y,b.y));
+      const distance=Math.hypot(start.x-x,start.y-y);
+      if(distance<best){best=distance;index=i;}
+    }
+    if(best*scale>6||index<startCount-1||index+1>points.length-endCount)return;
+    if(Math.hypot(points[index].x-points[index+1].x,points[index].y-points[index+1].y)<8)return;
+    if(points[index].x!==points[index+1].x&&points[index].y!==points[index+1].y)return;
+    routeDrag.current={wire,index,segment:{points,start,startCount,endCount}};
+    scrollCapture.current!.setPointerCapture(event.pointerId);
+  }
   function move(event: ReactPointerEvent<SVGSVGElement>, done: boolean) {
     if(endDrag.current){const {wire,end}=endDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10};if(done){endDrag.current=null;setEndGhost(null);onMoveWireEnd(wire,end,point);}else setEndGhost({point,endpoint:findEndpointAt(connectDevices,point,END_SNAP_RADIUS)});return;}
-    if(routeDrag.current){const {wire,index,segment}=routeDrag.current,p=world(local(event)),point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10},next={...wire,sourceRoute:undefined,waypoints:segment?shiftWireSegment(segment.points,index,segment.points[index].x===segment.points[index+1].x?p.x-segment.start.x:p.y-segment.start.y,segment.startCount,segment.endCount):wire.waypoints!.map((v,i)=>i===index?point:v)};if(done){routeDrag.current=null;setRouteGhost(null);onRouteChange(next);}else setRouteGhost(next);return;}
+    if(routeDrag.current){
+      const {wire,index,segment}=routeDrag.current,p=world(local(event));
+      const tolerance=event.altKey?0:6/scale;
+      let waypoints:Point[];
+      if(segment){
+        const {points,start,startCount,endCount}=segment;
+        const delta=points[index].x===points[index+1].x?p.x-start.x:p.y-start.y;
+        if(Math.abs(delta)*scale<5){
+          if(done)routeDrag.current=null;
+          setRouteGhost(null);
+          return;
+        }
+        const axis=points[index].x===points[index+1].x?'x':'y';
+        const origin=points[index][axis];
+        const targets=[points[Math.max(startCount-1,index-1)][axis],points[Math.min(points.length-endCount,index+2)][axis]];
+        if(snapWireAxis(origin+delta,targets,tolerance)===origin){
+          if(done)routeDrag.current=null;
+          setRouteGhost(null);
+          return;
+        }
+        waypoints=shiftWireSegment(points,index,delta,startCount,endCount,tolerance);
+      }else{
+        const point={x:Math.round(clamp(p.x,-100000,100000)*10)/10,y:Math.round(clamp(p.y,-100000,100000)*10)/10};
+        const anchors=wire.waypoints!;
+        const prev=anchors[index-1]??terminalGeometry(devices,wire,'start',project.wires).points.at(-1)!;
+        const next=anchors[index+1]??terminalGeometry(devices,wire,'end',project.wires).points.at(-1)!;
+        point.x=snapWireAxis(point.x,[prev.x,next.x],tolerance);
+        point.y=snapWireAxis(point.y,[prev.y,next.y],tolerance);
+        waypoints=anchors.map((v,i)=>i===index?point:v);
+        if(done&&anchors.length>1&&((point.x===prev.x&&point.y===prev.y)||(point.x===next.x&&point.y===next.y))){
+          waypoints.splice(index,1);
+        }
+      }
+      const next={...wire,sourceRoute:undefined,waypoints};
+      if(done){routeDrag.current=null;setRouteGhost(null);onRouteChange(next);}
+      else setRouteGhost(next);
+      return;
+    }
     const point = local(event);
     if (mode === 'wire' && startPoint && cursorPreview.current){const p=world(point);cursorPreview.current.setAttribute('d',"M"+startPoint.x+' '+startPoint.y+' V'+p.y+' H'+p.x);}
     const drag = gesture.current;
@@ -278,11 +337,11 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         {figures.filter(({ model }) => model.graphic).map(drawDevice)}
         {wires.map(({wire,points,selected})=><g key={wire.id}>
           <WireStroke wire={wire} points={points} selected={selected}/>
-          <path data-wire={wire.id} d={pathData(points,wireStyle(wire).rounding/3.78)} fill="none" stroke="transparent" strokeWidth={Math.max(9,wireStyle(wire).lineWidth/3.78+5)} className="wire-target" tabIndex={mode==='select'?0:-1} role="button" aria-label={`Выбрать провод ${wireIndex(project.wires,wire)}`} onPointerDown={event=>{if(mode==='select'&&event.button===0){event.stopPropagation();onSelect({kind:'wire',id:wire.id});}}} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect({kind:'wire',id:wire.id});}}}/>
+          <path data-wire={wire.id} d={pathData(points,wireStyle(wire).rounding/3.78)} fill="none" stroke="transparent" strokeWidth={Math.max(9,wireStyle(wire).lineWidth/3.78+5)} className="wire-target" style={{cursor:wire.sourceRoute?.length||layerFlag(project,wire.layerId,'locked')?'pointer':'move'}} tabIndex={mode==='select'?0:-1} role="button" aria-label={`Выбрать провод ${wireIndex(project.wires,wire)}`} onPointerDown={event=>dragWire(event,wire,points)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect({kind:'wire',id:wire.id});}}}/>
           <WireDecorations wire={wire} points={points} project={project} devices={devices}/>
         </g>)}
-        {selection?.kind==='wire'&&mode==='select'&&project.wires.filter(w=>w.id===selection.id&&!layerFlag(project,w.layerId,'locked')).flatMap(w=>(routeGhost?.id===w.id?routeGhost.waypoints:w.waypoints)?.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={5/scale} fill="#fff" stroke="#6651df" strokeWidth={2/scale} style={{cursor:'move'}} role="button" aria-label={`Переместить точку маршрута ${i+1}`} onPointerDown={e=>{e.stopPropagation();routeDrag.current={wire:w,index:i};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>)??[])}
-        {mode==='select'&&wires.filter(v=>v.selected&&!layerFlag(project,v.wire.layerId,'locked')).flatMap(({wire,points})=>{const a=terminalGeometry(devices,wire,'start',project.wires).points.length,b=terminalGeometry(devices,wire,'end',project.wires).points.length;return points.slice(0,-1).map((p,i)=>{const q=points[i+1];if(i<a-1||i+1>points.length-b||Math.hypot(q.x-p.x,q.y-p.y)<8)return null;return <rect key={'segment'+i} x={(p.x+q.x)/2-3/scale} y={(p.y+q.y)/2-3/scale} width={6/scale} height={6/scale} fill="#fff" stroke="#6651df" strokeWidth={1.5/scale} role="button" aria-label={'Переместить участок '+(i+1)} style={{cursor:p.x===q.x?'ew-resize':'ns-resize'}} onPointerDown={e=>{e.stopPropagation();routeDrag.current={wire,index:i,segment:{points,start:world(local(e)),startCount:a,endCount:b}};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>;});})}
+        {selection?.kind==='wire'&&mode==='select'&&project.wires.filter(w=>w.id===selection.id&&!w.sourceRoute?.length&&!layerFlag(project,w.layerId,'locked')).flatMap(w=>(routeGhost?.id===w.id?routeGhost.waypoints:w.waypoints)?.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={5/scale} fill="#fff" stroke="#6651df" strokeWidth={2/scale} style={{cursor:'move'}} role="button" aria-label={`Переместить точку маршрута ${i+1}`} onPointerDown={e=>{e.stopPropagation();routeDrag.current={wire:w,index:i};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>)??[])}
+        {mode==='select'&&wires.filter(v=>v.selected&&!v.wire.sourceRoute?.length&&!layerFlag(project,v.wire.layerId,'locked')).flatMap(({wire,points})=>{const a=terminalGeometry(devices,wire,'start',project.wires).points.length,b=terminalGeometry(devices,wire,'end',project.wires).points.length;return points.slice(0,-1).map((p,i)=>{const q=points[i+1];if((p.x!==q.x&&p.y!==q.y)||i<a-1||i+1>points.length-b||Math.hypot(q.x-p.x,q.y-p.y)<8)return null;return <rect key={'segment'+i} x={(p.x+q.x)/2-3/scale} y={(p.y+q.y)/2-3/scale} width={6/scale} height={6/scale} fill="#fff" stroke="#6651df" strokeWidth={1.5/scale} role="button" aria-label={'Переместить участок '+(i+1)} style={{cursor:p.x===q.x?'ew-resize':'ns-resize'}} onPointerDown={e=>{e.stopPropagation();routeDrag.current={wire,index:i,segment:{points,start:world(local(e)),startCount:a,endCount:b}};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>;});})}
         {endGhost&&<g pointerEvents="none">
           <circle cx={endGhost.point.x} cy={endGhost.point.y} r={3.5/scale} fill={endGhost.endpoint?'#1fbf75':'#e2544c'} stroke="#fff" strokeWidth={1.5/scale}/>
           {endGhost.endpoint&&(()=>{const target=contactPoint(connectDevices,endGhost.endpoint!);return <g><circle cx={target.x} cy={target.y} r={7/scale} fill="none" stroke="#1fbf75" strokeWidth={2/scale}/><text x={target.x} y={target.y-10/scale} fontSize={8/scale} textAnchor="middle" fill="#1fbf75">{endpointName(connectDevices,endGhost.endpoint!)}</text></g>;})()}

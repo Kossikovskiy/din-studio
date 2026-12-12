@@ -675,7 +675,41 @@ export function terminalGeometry(devices:Device[],wire:Wire,end:'start'|'end',wi
 }
 export function wireMarkGeometry(devices:Device[],wire:Wire,end:'start'|'end',wires:Wire[]=[]){const g=terminalGeometry(devices,wire,end,wires);return {point:{x:g.x,y:g.tip.y+g.dir*(g.markStart+g.markLength/2)},angle:90,length:g.markLength};}
 export function wireLane(wire:Wire,wires:Wire[],oneSided=false):number{const siblings=wires.filter(w=>!w.waypoints?.length&&(wire.bundle?w.bundle?.name===wire.bundle.name&&w.bundle?.axis===wire.bundle.axis:!w.bundle&&!w.avoidObstacles&&((w.from.device===wire.from.device&&w.to.device===wire.to.device&&w.from.side===wire.from.side&&w.to.side===wire.to.side)||(w.from.device===wire.to.device&&w.to.device===wire.from.device&&w.from.side===wire.to.side&&w.to.side===wire.from.side)))).sort((a,b)=>(a.index??0)-(b.index??0)||a.id.localeCompare(b.id));const i=siblings.findIndex(w=>w.id===wire.id);return i<0?0:(oneSided?i:i-(siblings.length-1)/2)*Math.max(wireStyle(wire).laneSpacing,...siblings.map(w=>wireStyle(w).laneSpacing));}
-export function shiftWireSegment(points:Point[],index:number,delta:number,startCount:number,endCount:number):Point[]{const a=points[index],b=points[index+1];if(!a||!b||index<startCount-1||index+1>points.length-endCount)return [];const axis=a.x===b.x?'x':'y';const inner=points.slice(startCount-1,points.length-endCount+1);const local=index-startCount+1;const moved=[...inner.slice(0,local),inner[local],{...a,[axis]:clamp(a[axis]+delta,-FREE_LIMIT,FREE_LIMIT)},{...b,[axis]:clamp(b[axis]+delta,-FREE_LIMIT,FREE_LIMIT)},inner[local+1],...inner.slice(local+2)];return compactPoints(moved).slice(1,-1);}
+export function snapWireAxis(value:number,targets:number[],tolerance:number){
+ let best=value,distance=Infinity;
+ for(const target of targets){
+   const gap=Math.abs(value-target);
+   if(gap<=tolerance&&gap<distance){best=target;distance=gap;}
+ }
+ return best;
+}
+export function shiftWireSegment(points:Point[],index:number,delta:number,startCount:number,endCount:number,tolerance=0):Point[]{
+ const a=points[index],b=points[index+1];
+ if(!a||!b||index<startCount-1||index+1>points.length-endCount)return [];
+ if(a.x!==b.x&&a.y!==b.y)return points.slice(startCount,points.length-endCount);
+ const axis=a.x===b.x?'x':'y';
+ // Snap only to adjacent bends or fixed exits, never to unrelated wires.
+ const before=points[Math.max(startCount-1,index-1)];
+ const after=points[Math.min(points.length-endCount,index+2)];
+ const value=snapWireAxis(clamp(a[axis]+delta,-FREE_LIMIT,FREE_LIMIT),[before[axis],after[axis]],tolerance);
+ // Keep the two terminal exits fixed. Replace both bends of the moving span.
+ const first=startCount-1,last=points.length-endCount;
+ const path=[...points.slice(first,Math.max(first+1,index)),
+   {...a,[axis]:value},{...b,[axis]:value},
+   ...points.slice(Math.min(index+2,last),last+1)];
+ const clean:Point[]=[];
+ for(const p of path){
+   while(clean.length>=2){
+     const u=clean[clean.length-2],v=clean[clean.length-1];
+     if(!(u.x===v.x&&v.x===p.x||u.y===v.y&&v.y===p.y))break;
+     clean.pop();
+   }
+   const prev=clean.at(-1);
+   if(!prev||prev.x!==p.x||prev.y!==p.y)clean.push(p);
+ }
+ // An empty waypoint list would re-enable automatic routing on a straight run.
+ return clean.length<=2 ? [clean[0]] : clean.slice(1,-1);
+}
 function orthogonal(a:Point,b:Point):Point[]{return [a,{x:b.x,y:a.y},b];}
 function compactPoints(p:Point[]){return p.filter((v,i,a)=>!i||v.x!==a[i-1].x||v.y!==a[i-1].y);}
 type RouteRect={x:number;y:number;width:number;height:number};
