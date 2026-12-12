@@ -149,8 +149,21 @@ function App({initial}:{initial:Project|null}) {
   function setPaneWidth(side:'left'|'right',width:number){setPanes(p=>side==='left'?{...p,leftWidth:width}:{...p,rightWidth:width});}
   function swapPanes(){setPanes(p=>({...p,swapped:!p.swapped}));}
   const canvasArea=useRef<HTMLDivElement>(null);const paneDrag=useRef<{side:'left'|'right';x:number;width:number}|null>(null);
-  function beginPaneResize(e:ReactPointerEvent<HTMLDivElement>,side:'left'|'right'){paneDrag.current={side,x:e.clientX,width:side==='left'?leftWidth:rightWidth};e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}
-  function resizePane(e:ReactPointerEvent<HTMLDivElement>){const p=paneDrag.current;if(!p)return;const direction=(p.side==='left')!==swapped?1:-1;const width=clamp(p.width+(e.clientX-p.x)*direction,180,Math.max(190,Math.min(470,window.innerWidth*.34)));setPaneWidth(p.side,Math.round(width));}
+  function beginPaneResize(e:ReactPointerEvent<HTMLDivElement>,side:'left'|'right'){
+    // Стартуем от реально показанной панели: сохранённая ширина может быть
+    // ограничена CSS после уменьшения окна, и иначе первый dx уходит впустую.
+    const pane=e.currentTarget.parentElement?.querySelector<HTMLElement>(side==='left'?'.library':'.inspector');
+    const shown=pane?Math.round(pane.getBoundingClientRect().width):side==='left'?leftWidth:rightWidth;
+    paneDrag.current={side,x:e.clientX,width:shown};
+    e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();
+  }
+  function resizePane(e:ReactPointerEvent<HTMLDivElement>){
+    const p=paneDrag.current;if(!p)return;
+    const direction=(p.side==='left')!==swapped?1:-1;
+    // Тот же предел, что и в CSS min(...,26vw): сохранённое число совпадает с показанным.
+    const max=Math.max(180,Math.min(470,Math.round(window.innerWidth*.26)));
+    setPaneWidth(p.side,Math.round(clamp(p.width+(e.clientX-p.x)*direction,180,max)));
+  }
   function startPaneDrag(e:ReactDragEvent<HTMLDivElement>,panel:PaneName){if(!e.dataTransfer)return;e.dataTransfer.setData(paneDragType,panel);e.dataTransfer.setData('text/plain',panel);e.dataTransfer.effectAllowed='move';}
   function paneDragOver(e:ReactDragEvent<HTMLElement>){if(e.dataTransfer?.types&&Array.from(e.dataTransfer.types).includes(paneDragType))e.preventDefault();}
   function paneDrop(e:ReactDragEvent<HTMLElement>,target:PaneName){const source=e.dataTransfer?.getData(paneDragType);if((source==='catalog'||source==='inspector')&&source!==target){e.preventDefault();e.stopPropagation();swapPanes();}}
@@ -168,6 +181,9 @@ function App({initial}:{initial:Project|null}) {
   const [error, setError] = useState('');
   const [help, setHelp] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
+  const [fileMenu, setFileMenu] = useState(false);
+  const newMenuRef=useRef<HTMLButtonElement>(null);
+  const fileMoreRef=useRef<HTMLButtonElement>(null);
   const [activeLayer, setActiveLayer] = useState('base');
   const [panelDialog,setPanelDialog]=useState(false);
   const [panelConfig,setPanelConfig]=useState<PanelConfig>({...defaultPanel});
@@ -576,11 +592,17 @@ function App({initial}:{initial:Project|null}) {
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       if(menu)return;
+      if(event.key==='Escape'&&(fileMenu||newMenu)){
+        // Escape в меню закрывает только меню и возвращает фокус кнопке.
+        event.preventDefault();
+        const opener=fileMenu?fileMoreRef.current:newMenuRef.current;
+        setFileMenu(false);setNewMenu(false);opener?.focus();return;
+      }
       if(busyRef.current){event.preventDefault();return;}
       if(event.ctrlKey||event.metaKey){if(event.code==='KeyO'){event.preventDefault();chooseOpen();return;}if(event.code==='KeyS'){event.preventDefault();saveFile(event.shiftKey);return;}}
       if(home)return;
       if(importPlan&&event.key==='Escape'){setImportPlan(null);return;}if(figureDraft||importPlan||importBusy)return;
-      if (event.key === 'Escape') { clearDrawing(); setSelection(null); setError(''); setHelp(false); setNewMenu(false); return; }
+      if (event.key === 'Escape') { clearDrawing(); setSelection(null); setError(''); setHelp(false); setNewMenu(false); setFileMenu(false); return; }
       const target = event.target as HTMLElement;
       if (target.closest('input,textarea,select,[contenteditable=true]')) return;
       if (event.ctrlKey || event.metaKey) {
@@ -664,12 +686,15 @@ function App({initial}:{initial:Project|null}) {
           </>}
         </nav>
         <div className="file-actions">
-          <div className="new-wrap"><button className="button secondary" title="Новый проект или пример" aria-expanded={newMenu} onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={17}/>Создать</button>
+          <div className="new-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setNewMenu(false);}}><button ref={newMenuRef} className="button secondary" title="Новый проект или пример" aria-expanded={newMenu} onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={17}/>Создать</button>
             {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Новый проект</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('cabinet')}>Шкаф с размерами</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
-          <button className="button secondary" onClick={() => chooseOpen()}><FolderOpen size={17} /> <span>Открыть</span></button>
-          <button className="button secondary" onClick={() => chooseOpenDinproj()} disabled={fileBusy}>Открыть DINPROJ</button>
-          <button className="button primary" onClick={()=>saveFile()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary" onClick={()=>saveFile(true)} disabled={fileBusy}>Сохранить как</button>}
-          <button className="button secondary" onClick={()=>saveDinproj(false)} disabled={fileBusy}>Сохранить DINPROJ</button>
+          <button className="button secondary" aria-label="Открыть проект" onClick={() => chooseOpen()}><FolderOpen size={17} /> <span>Открыть</span></button>
+          <button className="button secondary file-rare" onClick={() => chooseOpenDinproj()} disabled={fileBusy}>Открыть DINPROJ</button>
+          <button className="button primary" aria-label={nativeFiles?"Сохранить":"Скачать проект"} onClick={()=>saveFile()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary file-rare" onClick={()=>saveFile(true)} disabled={fileBusy}>Сохранить как</button>}
+          <button className="button secondary file-rare" onClick={()=>saveDinproj(false)} disabled={fileBusy}>Сохранить DINPROJ</button>
+          <div className="file-more-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setFileMenu(false);}}><button ref={fileMoreRef} className="button secondary" title="Другие действия с файлом" aria-label="Другие действия с файлом" aria-expanded={fileMenu} onClick={()=>setFileMenu(!fileMenu)}>Ещё</button>
+            {fileMenu && <div className="menu"><button onClick={()=>{setFileMenu(false);chooseOpenDinproj();}} disabled={fileBusy}>Открыть DINPROJ</button>{nativeFiles&&<button onClick={()=>{setFileMenu(false);saveFile(true);}} disabled={fileBusy}>Сохранить как</button>}<button onClick={()=>{setFileMenu(false);saveDinproj(false);}} disabled={fileBusy}>Сохранить DINPROJ</button></div>}
+          </div>
         </div>
         <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
         <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта DINPROJ" onChange={event => void openDinprojFile(event)} />
@@ -684,15 +709,16 @@ function App({initial}:{initial:Project|null}) {
         <div className="project-actions"><span className="local-status"><span className={autosave ? 'status-dot' : 'status-dot caution'} />{nativeFile?nativeFile:autosave?'Локальная копия':'Сохраните проект в файл'}</span><button className="button secondary" onClick={() => window.print()} title="Открыть печать или сохранить в PDF"><Printer size={16} /> <span>Печать</span></button></div>
       </section>
 
-      {page === 'editor' ? <main className={'workspace compact-workspace'+(swapped?' swapped':'')} style={{'--left-pane':(swapped?rightOpen:leftOpen)?(swapped?rightWidth:leftWidth)+'px':'0px','--right-pane':(swapped?leftOpen:rightOpen)?(swapped?leftWidth:rightWidth)+'px':'0px','--left-grip':(swapped?rightOpen:leftOpen)?'5px':'0px','--right-grip':(swapped?leftOpen:rightOpen)?'5px':'0px'} as CSSProperties}>
+      {page === 'editor' ? <main className={'workspace compact-workspace'+(swapped?' swapped':'')} style={{'--left-pane':(swapped?rightOpen:leftOpen)?`min(${swapped?rightWidth:leftWidth}px,26vw)`:'0px','--right-pane':(swapped?leftOpen:rightOpen)?`min(${swapped?leftWidth:rightWidth}px,26vw)`:'0px','--left-grip':(swapped?rightOpen:leftOpen)?'5px':'0px','--right-grip':(swapped?leftOpen:rightOpen)?'5px':'0px'} as CSSProperties}>
         {leftOpen&&<aside className="library" onDragOver={paneDragOver} onDrop={e=>paneDrop(e,'catalog')}>
-          <button className="button secondary" onClick={()=>{setTerminalAssembly(uid());setRightOpen(true)}}>+ Клеммная сборка</button>{terminalVisualCount()>0&&<small className="catalog-cad-count">CAD-визуалов клемм: {terminalVisualCount()}</small>}<div className="pane-heading" draggable title="Перетащите на противоположную сторону, чтобы поменять панели местами" onDragStart={e=>startPaneDrag(e,'catalog')}><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Каталог</h2></div><IconButton title="Свернуть каталог" onClick={()=>setLeftOpen(false)}><X size={15}/></IconButton></div>
+          <div className="pane-heading" draggable title="Перетащите на противоположную сторону, чтобы поменять панели местами" onDragStart={e=>startPaneDrag(e,'catalog')}><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Каталог</h2></div><IconButton title="Свернуть каталог" onClick={()=>setLeftOpen(false)}><X size={15}/></IconButton></div>
           <label className="search"><Search size={16}/><input aria-label="Поиск оборудования" placeholder="Поиск оборудования" value={search} onChange={event => setSearch(event.target.value)} />{search && <IconButton title="Очистить поиск" onClick={() => setSearch('')}><X size={14}/></IconButton>}</label>
           <div className="category-tabs" aria-label="Наборы фигур">{['Оборудование','Мои','Все'].map(item => <button key={item} className={item === library ? 'active' : ''} aria-pressed={item === library} onClick={() => {setLibrary(item);setCategory('Все категории');setBrand('Все производители');}}>{item}</button>)}</div>
           <div className="catalog-controls"><label className="catalog-filter"><span>Группировка</span><select aria-label="Группировка каталога" value={catalogOrder} onChange={e=>setCatalogOrder(e.target.value as 'brand'|'type')}><option value="brand">Производитель → тип</option><option value="type">Тип → производитель</option></select></label>
           <label className="catalog-filter"><span>Производитель</span><select aria-label="Фильтр производителя" value={brand} onChange={e=>setBrand(e.target.value)}>{brands.map(b=><option key={b}>{b}</option>)}</select></label>
           <label className="catalog-filter"><span>Тип</span><select aria-label="Фильтр категории" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label></div>
-          <div className="figure-actions"><button className="button primary" onClick={()=>setFigureDraft(newFigure())}>+ Своя фигура</button><button className="button secondary" title="Пакетный импорт JSON и SVG" disabled={importBusy} onClick={()=>libraryInput.current?.click()}>{importBusy?'Читаю…':'Импорт'}</button><button className="button secondary" title="Экспорт библиотеки" onClick={()=>download('Щитовая — библиотека.json',exportFigureLibrary(project.customFigures),'application/json;charset=utf-8')}>Экспорт</button><input ref={libraryInput} type="file" className="visually-hidden" accept=".json,.svg,application/json,image/svg+xml" multiple aria-label="Файл библиотеки" onChange={e=>void importLibrary(e)}/></div>
+          <div className="figure-actions"><button className="button secondary" onClick={()=>{setTerminalAssembly(uid());setRightOpen(true)}}>+ Клеммная сборка</button><button className="button primary" onClick={()=>setFigureDraft(newFigure())}>+ Своя фигура</button><button className="button secondary" title="Пакетный импорт JSON и SVG" disabled={importBusy} onClick={()=>libraryInput.current?.click()}>{importBusy?'Читаю…':'Импорт'}</button><button className="button secondary" title="Экспорт библиотеки" onClick={()=>download('Щитовая — библиотека.json',exportFigureLibrary(project.customFigures),'application/json;charset=utf-8')}>Экспорт</button><input ref={libraryInput} type="file" className="visually-hidden" accept=".json,.svg,application/json,image/svg+xml" multiple aria-label="Файл библиотеки" onChange={e=>void importLibrary(e)}/></div>
+          {terminalVisualCount()>0&&<small className="catalog-cad-count">CAD-визуалов клемм: {terminalVisualCount()}</small>}
           <div className="catalog">
             {groups.map(group=>{const expanded=expandedGroups[group.name]??(groups.length===1||found.length<=100);return <section className="catalog-group" key={group.name}><button className="catalog-group-toggle" aria-expanded={expanded} onClick={()=>setExpandedGroups(v=>({...v,[group.name]:!expanded}))}>{expanded?"▾":"▸"} {group.name}<span>{group.count}</span></button>{expanded&&group.subgroups.map(sub=><details open className="catalog-subgroup" key={sub.name}><summary>{sub.name}<span>{sub.items.length}</span></summary>{sub.items.slice(0,catalogLimit).map(item => <div key={item.id} className="catalog-wrap"><button className="catalog-item" draggable onDragStart={event => { event.dataTransfer.setData('application/x-panel-device', item.id); event.dataTransfer.effectAllowed = 'copy'; }} onClick={() => addDevice(item.id)} aria-label={`Добавить ${item.name}`}>
               <span className="catalog-art"><svg aria-hidden="true" viewBox={item.artwork ? `${item.artwork.x} ${item.artwork.y} ${item.artwork.width} ${item.artwork.height}` : `0 0 ${item.width} ${item.height}`}><DeviceDrawing model={item}/></svg></span>
@@ -704,10 +730,10 @@ function App({initial}:{initial:Project|null}) {
         </aside>}
         {leftOpen&&<div className="pane-grip left-grip" role="separator" aria-label="Ширина каталога" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'left')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
         <section className="drawing-area" aria-label="Редактор схемы" onDragOver={paneDragOver} onDrop={paneDropOnCanvas}>
-          <div className="canvas-toolbar"><button className={'tool pane-toggle '+(leftOpen?'active':'')} title="Показать или скрыть каталог" aria-label="Показать или скрыть каталог" aria-pressed={leftOpen} onClick={()=>setLeftOpen(!leftOpen)}><Layers2 size={15}/></button><div className="toolbar-group">
-            {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
+          <div className="canvas-toolbar" role="toolbar" aria-label="Инструменты редактора"><div className="toolbar-pins"><button className={'tool pane-toggle '+(leftOpen?'active':'')} title="Показать или скрыть каталог" aria-label="Показать или скрыть каталог" aria-pressed={leftOpen} onClick={()=>setLeftOpen(!leftOpen)}><Layers2 size={15}/></button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button><button className="tool swap-panes" title="Поменять панели местами" aria-label="Поменять панели местами" aria-pressed={swapped} onClick={swapPanes}><span aria-hidden="true">⇄</span></button></div><div className="toolbar-group">
+            {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-label={label} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
           </div><span className="toolbar-divider"/><div className="toolbar-group"><button className="tool" title="Добавить монтажную панель внутри корпуса" aria-label="Добавить монтажную панель" onClick={() => openMountDialog('panel')}>Панель</button><button className="tool" title="Добавить отдельную DIN-рейку" aria-label="Добавить DIN-рейку" onClick={() => openMountDialog('rail')}>DIN-рейка</button><button className="tool" title="Добавить кабельный канал" aria-label="Добавить кабельный канал" onClick={()=>openMountDialog('duct')}>Канал</button></div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
-          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button><button className="tool swap-panes" title="Поменять панели местами" aria-label="Поменять панели местами" aria-pressed={swapped} onClick={swapPanes}><span aria-hidden="true">⇄</span></button></div>
+          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-label="Привязка" aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-label="Контакты" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button></div>
           <div className="canvas-wrap" onContextMenu={openContext} ref={canvasArea} onPointerMove={e=>{pointer.current={x:e.clientX,y:e.clientY};}} onPointerLeave={()=>{pointer.current=null;}}>
             {menu&&<ContextMenu x={menu.x} y={menu.y} items={contextItems(menu)} onClose={()=>setMenu(null)}/>}
             <Board project={displayProject} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onMoveMount={moveMountBy} onResizeMount={resizeMountBy} onCancelMove={() => {setGhost(null);setGroupGhost(null);setMountGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} onMoveWireEnd={moveWireEnd} />
