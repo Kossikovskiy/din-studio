@@ -331,3 +331,60 @@ test('DIN-0013: reconnect either end twice without a step at the old terminal',(
     assert.deepEqual(w,before);
   }
 });
+
+test('DIN-0014: arrangeSelection top выравнивает верхние кромки',()=>{
+  const project=m.blankProject('T','free');
+  project.devices=[device('a','mcb1',0,10),device('b','mcb2',40,50),device('c','mcb1',100,30)];
+  const result=m.arrangeSelection(project,['a','b','c'],'top');
+  assert.ok(result&&Array.isArray(result.devices),'arrangeSelection должен вернуть Project');
+  const byId=id=>result.devices.find(d=>d.id===id);
+  for(const id of ['a','b','c']) assert.equal(byId(id).y,10,`${id}: верхняя кромка`);
+  assert.deepEqual(['a','b','c'].map(id=>byId(id).x),[0,40,100],'top не должен менять x');
+});
+
+test('DIN-0014: arrangeSelection gapX даёт равные зазоры при разных ширинах и фиксирует крайние',()=>{
+  const project=m.blankProject('T','free');
+  const w1=m.getModel('mcb1').width, w2=m.getModel('mcb2').width;
+  project.devices=[device('a','mcb1',0,10),device('b','mcb2',100,10),device('c','mcb1',200,10)];
+  const result=m.arrangeSelection(project,['a','b','c'],'gapX');
+  assert.ok(result&&Array.isArray(result.devices),'arrangeSelection должен вернуть Project');
+  const byId=id=>result.devices.find(d=>d.id===id);
+  const a=byId('a'), b=byId('b'), c=byId('c');
+  assert.equal(a.x,0,'левая крайняя кромка зафиксирована');
+  assert.equal(c.x,200,'правая крайняя кромка зафиксирована');
+  const gap1=b.x-(a.x+w1), gap2=c.x-(b.x+w2);
+  assert.ok(gap1>0&&gap2>0,'зазоры должны быть положительными');
+  assert.ok(Math.abs(gap1-gap2)<1e-9,`зазоры ${gap1} и ${gap2} должны быть равны`);
+});
+
+test('DIN-0014: arrangeSelection left бросает Error при наложении',()=>{
+  const project=m.blankProject('T','free');
+  // Интервалы y пересекаются (10..70 и 20..80), но разные x не дают наложения до выравнивания.
+  project.devices=[device('a','mcb1',0,10),device('b','mcb2',100,20)];
+  assert.throws(()=>m.arrangeSelection(project,['a','b'],'left'),Error,'left должен отказать при наложении');
+});
+
+test('DIN-0014: vertical gaps, locked layers and a complete assembly',()=>{
+  const p=m.blankProject('T','free'),ids=['a','b','c'];
+  p.devices=ids.map((id,i)=>device(id,'mcb1',0,[0,80,260][i]));
+  assert.deepEqual(m.arrangeSelection(p,ids,'gapY').devices.map(d=>d.y),[0,130,260]);
+  assert.deepEqual(p.devices.map(d=>d.y),[0,80,260]);
+  p.layers[0].locked=true;
+  assert.throws(()=>m.arrangeSelection(p,ids,'gapY'),/недоступные/);
+  p.layers[0].locked=false;
+  p.devices[0].assembly=p.devices[1].assembly='block';
+  p.devices[2].x=80;
+  assert.throws(()=>m.arrangeSelection(p,['a','c'],'right'),/целиком/);
+  assert.deepEqual(m.arrangeSelection(p,ids,'right').devices.map(d=>d.x),[80,80,80]);
+});
+
+test('DIN-0014: aligned devices carry the internal manual route; locked wire blocks changes',()=>{
+  const p=m.blankProject('T','free'),ids=['d1','d2','d3'];
+  p.devices=ids.map((id,i)=>device(id,'mcb1',i*60,i===2?0:50));
+  p.wires=[{...wireFixture(),layerId:'din-wires',waypoints:[{x:9,y:30},{x:69,y:30}]}];
+  const q=m.arrangeSelection(p,ids,'top');
+  assert.deepEqual(q.wires[0].waypoints,[{x:9,y:-20},{x:69,y:-20}]);
+  assert.equal(q.wires[0].sourceRoute[0].y,-50);
+  p.layers.find(l=>l.id==='din-wires').locked=true;
+  assert.throws(()=>m.arrangeSelection(p,ids,'top'),/заблокированном/);
+});

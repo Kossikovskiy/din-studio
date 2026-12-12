@@ -1102,3 +1102,74 @@ export function changeTerminalAssembly(project:Project,assembly:string,parts:Ter
  if(project.wires.some(w=>layerFlag(project,w.layerId,'locked')&&[w.from,w.to].some(e=>{const a=oldMap.get(e.device),b=nextMap.get(e.device);return a&&b&&(a.x!==b.x||a.y!==b.y||a.label!==b.label)})))throw Error('Связанный провод заблокирован.');
  return {project:{...project,devices:[...outside,...devices]},ids:devices.map(d=>d.id)};
 }
+export type ArrangeAction='left'|'centerX'|'right'|'top'|'centerY'|'bottom'|'gapX'|'gapY';
+export function arrangeSelection(project:Project,ids:string[],action:ArrangeAction):Project{
+ const selected=new Set(ids);
+ const horizontal=['left','centerX','right','gapX'].includes(action);
+ const axis=horizontal?'x':'y',size=horizontal?'width':'height';
+ const spread=action==='gapX'||action==='gapY';
+ const groups=new Map<string,Device[]>();
+ for(const d of project.devices){
+   if(!selected.has(d.id))continue;
+   if(!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked'))throw Error('В выделении есть недоступные фигуры.');
+   if(d.frame)throw Error('Для выравнивания оборудования исключите монтажную раму из выделения.');
+   const key=d.assembly?'assembly:'+d.assembly:'device:'+d.id;
+   const group=groups.get(key)??[];
+   group.push(d);
+   groups.set(key,group);
+ }
+ if(project.devices.some(d=>d.assembly&&groups.has('assembly:'+d.assembly)&&!selected.has(d.id)))throw Error('Выберите клеммную сборку целиком.');
+ const boxes=Array.from(groups.values(),members=>{
+   const start=Math.min(...members.map(d=>d[axis]));
+   const end=Math.max(...members.map(d=>d[axis]+deviceModel(d)![size]));
+   return {members,start,end,length:end-start};
+ }).sort((a,b)=>a.start-b.start||a.end-b.end);
+ if(boxes.length<(spread?3:2))throw Error(spread?'Выберите не менее трёх объектов.':'Выберите не менее двух объектов.');
+ const min=boxes[0].start,max=Math.max(...boxes.map(b=>b.end));
+ const gap=(boxes.at(-1)!.end-min-boxes.reduce((sum,b)=>sum+b.length,0))/(boxes.length-1);
+ if(spread&&gap< -1e-6)throw Error('Недостаточно места между крайними объектами. Раздвиньте их.');
+ const shifts=new Map<string,number>();
+ let cursor=min;
+ boxes.forEach((box,i)=>{
+   const position=spread?(i===boxes.length-1?box.start:cursor)
+     :action==='left'||action==='top'?min
+     :action==='right'||action==='bottom'?max-box.length:(min+max-box.length)/2;
+   const delta=position-box.start;
+   if(Math.abs(delta)>1e-7)for(const d of box.members)shifts.set(d.id,delta);
+   cursor+=box.length+gap;
+ });
+ if(!shifts.size)return project;
+ const board=projectEnclosure(project);
+ const devices=project.devices.map(d=>{
+   const delta=shifts.get(d.id);
+   if(delta===undefined)return d;
+   const moved={...d,[axis]:d[axis]+delta};
+   const model=deviceModel(d)!;
+   if(moved[axis]<(board.free?-FREE_LIMIT:0)-1e-6||moved[axis]+model[size]>(board.free?FREE_LIMIT:board[size])+1e-6)throw Error('Фигура выходит за границы поля.');
+   return bindDeviceMount(project,moved);
+ });
+ for(const d of devices){
+   if(shifts.has(d.id)&&!deviceFits(d,deviceModel(d)!,devices,d.id))throw Error('Операция отменена. Аппараты перекрываются.');
+ }
+ const wires=project.wires.map(w=>{
+   const a=shifts.get(w.from.device)??0,b=shifts.get(w.to.device)??0;
+   if(!a&&!b)return w;
+   if(layerFlag(project,w.layerId,'locked'))throw Error('Связанный провод находится на заблокированном слое.');
+   const move=(p:Point)=>({...p,[axis]:p[axis]+a});
+   if(Math.abs(a-b)<1e-7)return {...w,...(w.waypoints&&{waypoints:w.waypoints.map(move)}),...(w.sourceRoute&&{sourceRoute:w.sourceRoute.map(move)})};
+   const next={...w,sourceRoute:undefined};
+   if(horizontal&&w.waypoints?.length){
+     const points=w.waypoints.slice();
+     for(const end of ['start','end'] as const){
+       const delta=end==='start'?a:b;
+       if(!delta)continue;
+       const x=terminalGeometry(project.devices,w,end,project.wires).x;
+       const i=end==='start'?0:points.length-1;
+       if(Math.abs(points[i].x-x)<0.1)points[i]={...points[i],x:x+delta};
+     }
+     next.waypoints=points;
+   }
+   return next;
+ });
+ return {...project,devices,wires};
+}
