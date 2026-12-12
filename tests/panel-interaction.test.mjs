@@ -388,3 +388,90 @@ test('DIN-0014: aligned devices carry the internal manual route; locked wire blo
   p.layers.find(l=>l.id==='din-wires').locked=true;
   assert.throws(()=>m.arrangeSelection(p,ids,'top'),/заблокированном/);
 });
+
+test('DIN-0015: groupSelection помечает выделение общим layoutGroup и сохраняет его в JSON',()=>{
+  const p=m.blankProject('T','free');
+  p.devices=[device('a','mcb1',0,0),device('b','mcb1',40,0),device('c','mcb1',80,0)];
+  const grouped=m.groupSelection(p,['a','b']);
+  assert.ok(grouped&&Array.isArray(grouped.devices),'groupSelection должен вернуть Project');
+  assert.notEqual(grouped,p,'должен возвращаться новый Project');
+  const byId=id=>grouped.devices.find(d=>d.id===id);
+  const group=byId('a').layoutGroup;
+  assert.equal(typeof group,'string','layoutGroup должен быть строкой');
+  assert.ok(group.length>0,'layoutGroup не должен быть пустым');
+  assert.equal(byId('b').layoutGroup,group,'участники группы получают один layoutGroup');
+  assert.ok(!byId('c').layoutGroup,'невыделенный аппарат не входит в группу');
+  assert.ok(p.devices.every(d=>!d.layoutGroup),'исходный проект не меняется');
+  const saved=m.parseProject(JSON.stringify(grouped));
+  const savedById=id=>saved.devices.find(d=>d.id===id);
+  assert.equal(savedById('a').layoutGroup,group,'layoutGroup переживает JSON roundtrip');
+  assert.equal(savedById('b').layoutGroup,group);
+  assert.ok(!savedById('c').layoutGroup);
+});
+
+test('DIN-0015: expandGroups находит всю группу по одному участнику',()=>{
+  const p=m.blankProject('T','free');
+  p.devices=['a','b','c'].map((id,i)=>device(id,'mcb1',i*40,0));
+  const grouped=m.groupSelection(p,['a','b','c']);
+  for(const id of ['a','b','c']){
+    const expanded=m.expandGroups(grouped,[id]);
+    assert.ok(Array.isArray(expanded),'expandGroups должен вернуть массив');
+    assert.ok(expanded.every(x=>typeof x==='string'),'элементы должны быть строками ID');
+    assert.deepEqual([...expanded].sort(),['a','b','c'],`выбор по ${id} должен вернуть всю группу`);
+  }
+  assert.deepEqual([...m.expandGroups(p,['a'])].sort(),['a'],'без группы возвращается только сам аппарат');
+});
+
+test('DIN-0015: duplicateSelection даёт копиям отдельные ID и новые layoutGroup',()=>{
+  const p=m.blankProject('T','free');
+  p.devices=['a','b'].map((id,i)=>device(id,'mcb1',i*40,0));
+  const grouped=m.groupSelection(p,['a','b']);
+  const sourceGroup=grouped.devices[0].layoutGroup;
+  const dup=m.duplicateSelection(grouped,['a','b']).project;
+  assert.ok(dup&&Array.isArray(dup.devices),'duplicateSelection должен вернуть Project');
+  const originalIds=new Set(grouped.devices.map(d=>d.id));
+  const copies=dup.devices.filter(d=>!originalIds.has(d.id));
+  assert.equal(copies.length,2,'должно появиться две копии');
+  assert.equal(new Set(copies.map(d=>d.id)).size,2,'ID копий должны различаться');
+  for(const copy of copies){
+    assert.equal(typeof copy.layoutGroup,'string','копия должна получить строковый layoutGroup');
+    assert.ok(copy.layoutGroup.length>0,'layoutGroup копии не должен быть пустым');
+    assert.notEqual(copy.layoutGroup,sourceGroup,'копия не должна остаться в исходной группе');
+  }
+  const saved=m.parseProject(JSON.stringify(dup));
+  for(const copy of copies)assert.equal(saved.devices.find(d=>d.id===copy.id).layoutGroup,copy.layoutGroup,'группа копии переживает JSON roundtrip');
+});
+
+test('DIN-0015: groupSelection с флагом true снимает группировку',()=>{
+  const p=m.blankProject('T','free');
+  p.devices=['a','b','c'].map((id,i)=>device(id,'mcb1',i*40,0));
+  const grouped=m.groupSelection(p,['a','b','c']);
+  assert.ok(grouped.devices.every(d=>d.layoutGroup));
+  const ungrouped=m.groupSelection(grouped,['a','b'],true);
+  assert.ok(ungrouped&&Array.isArray(ungrouped.devices),'разгруппировка должна вернуть Project');
+  const byId=id=>ungrouped.devices.find(d=>d.id===id);
+  assert.ok(!byId('a').layoutGroup&&!byId('b').layoutGroup,'выделенные аппараты разгруппированы');
+  assert.equal(byId('c').layoutGroup,undefined,'разгруппировка охватывает всю группу');
+  assert.ok(grouped.devices.every(d=>d.layoutGroup),'исходный проект не меняется');
+  assert.deepEqual([...m.expandGroups(ungrouped,['a'])].sort(),['a'],'разгруппированный аппарат не тянет за собой других');
+});
+
+test('DIN-0015: clipboard remaps internal wires, cut restores external contacts',()=>{
+  const p=m.blankProject('T','free');
+  p.devices=['d1','d2','d3'].map((id,i)=>device(id,'mcb1',i*40,0));
+  const w=wireFixture();
+  p.wires=[w,{...w,id:'ext',index:8,from:w.to,to:{...w.to,device:'d3'}}];
+  const ids=['d1','d2'];
+  const copy=m.captureDevices(p,ids,false);
+  const pasted=m.pasteDevices(p,copy.clip,{x:200,y:100});
+  assert.equal(pasted.project.wires.length,3);
+  const added=pasted.project.wires.at(-1);
+  assert.deepEqual([added.from.device,added.to.device],pasted.ids);
+  assert.deepEqual(added.waypoints,[{x:200,y:112}]);
+  const cut=m.captureDevices(p,ids,true);
+  assert.equal(cut.project.wires.length,0);
+  const restored=m.pasteDevices(cut.project,cut.clip,{x:0,y:120}).project;
+  assert.deepEqual(restored.wires.map(v=>[v.id,v.from,v.to]),p.wires.map(v=>[v.id,v.from,v.to]));
+  assert.equal(restored.devices.find(d=>d.id==='d1').y,120);
+  assert.equal(p.devices[0].y,0);
+});

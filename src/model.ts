@@ -4,7 +4,7 @@ import terminalCatalogData from './terminal-catalog.json';
 export type Point = { x: number; y: number };
 export type Side = 'top' | 'bottom';
 export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
-export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[]; terminalPorts?:TerminalPortLayout; mountId?:string };
+export type Device = Point & { layoutGroup?:string; id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[]; terminalPorts?:TerminalPortLayout; mountId?:string };
 export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
 export type Guide = { id: string; axis: 'x' | 'y'; position: number };
 export type BusKind='bar'|'comb';
@@ -831,7 +831,8 @@ function parseDevice(value: unknown, board: Enclosure, layers:Layer[], mounts:Mo
   if (outside) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
   if(typeof value.mountId==='string'&&mounts.some(m=>m.id===value.mountId&&m.kind==='duct'))throw new Error('Оборудование не может быть привязано к кабельному каналу.');
-  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(typeof value.mountId==='string'?{mountId:value.mountId.slice(0,100)}:{}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
+  if(value.layoutGroup!==undefined&&!safeId(value.layoutGroup))throw Error('Некорректный идентификатор группы.');
+  return { ...(typeof value.layoutGroup==='string'?{layoutGroup:value.layoutGroup}:{}),id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(typeof value.mountId==='string'?{mountId:value.mountId.slice(0,100)}:{}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
   if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
@@ -902,11 +903,33 @@ export function devicesInRectangle(project:Project,a:Point,b:Point):string[]{
  return project.devices.filter(d=>{const m=deviceModel(d)!;return visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')&&d.x>=x&&d.y>=y&&d.x+m.width<=right&&d.y+m.height<=bottom;}).map(d=>d.id);
 }
 
-export function duplicateSelection(project:Project,ids:string[],gap=10):{project:Project;ids:string[]}|undefined{
- const selected=new Set(ids),original=project.devices.filter(d=>selected.has(d.id));
+export function expandGroups(project:Project,ids:string[]):string[]{
+ const picked=new Set(ids), groups=new Set<string>();
+ for(const d of project.devices)if(d.layoutGroup&&picked.has(d.id))groups.add(d.layoutGroup);
+ const blocked=new Set(project.devices.filter(d=>d.layoutGroup&&groups.has(d.layoutGroup)&&(!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked'))).map(d=>d.layoutGroup));
+ return project.devices.filter(d=>d.layoutGroup?groups.has(d.layoutGroup)&&!blocked.has(d.layoutGroup):picked.has(d.id)&&visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')).map(d=>d.id);
+}
+
+export function groupSelection(project:Project,ids:string[],ungroup=false):Project{
+ const selected=new Set(expandGroups(project,ids));
+ if(selected.size<2||ids.some(id=>!selected.has(id)))throw Error('Выберите минимум две доступные фигуры.');
+ const assemblies=new Set(project.devices.filter(d=>selected.has(d.id)&&d.assembly).map(d=>d.assembly));
+ if(project.devices.some(d=>!selected.has(d.id)&&assemblies.has(d.assembly)))throw Error('Выберите клеммную сборку целиком.');
+ const group=uid();
+ return {...project,devices:project.devices.map(d=>{
+   if(!selected.has(d.id))return d;
+   const copy={...d};
+   if(ungroup)delete copy.layoutGroup;
+   else copy.layoutGroup=group;
+   return copy;
+ })};
+}
+
+export function duplicateSelection(project:Project,ids:string[],gap=10,source=project,offset?:Point):{project:Project;ids:string[]}|undefined{
+ const selected=new Set(ids),original=source.devices.filter(d=>selected.has(d.id));
  if(!original.length||original.some(d=>!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked')))return;
  const left=Math.min(...original.map(d=>d.x)),right=Math.max(...original.map(d=>d.x+deviceModel(d)!.width)),board=projectEnclosure(project);
- const dx=right-left+gap,mapping=new Map<string,string>(),labels=new Set(project.devices.map(d=>d.label.toUpperCase()));
+ const dx=offset?.x??(right-left+gap),dy=offset?.y??0,layoutCopies=new Map<string,string>(),mapping=new Map<string,string>(),labels=new Set(project.devices.map(d=>d.label.toUpperCase()));
  const assemblyCopies=new Map<string,string>(),assemblyLabels=new Map<string,string>(),assemblyNumbers=new Map<string,number>();
  for(const d of original.filter(d=>d.assembly).sort((a,b)=>a.x-b.x)){
   const group=d.assembly!;if(!assemblyCopies.has(group)){assemblyCopies.set(group,uid());let i=1;while([...labels].some(l=>l==='XT'+i||l.startsWith('XT'+i+':')))i++;assemblyLabels.set(group,'XT'+i);labels.add('XT'+i);}
@@ -915,13 +938,14 @@ export function duplicateSelection(project:Project,ids:string[],gap=10):{project
  const copies=original.map(d=>{const model=deviceModel(d)!,id=uid();mapping.set(d.id,id);let label=d.label;
  if(d.assembly){label=assemblyNumbers.has(d.id)?assemblyLabels.get(d.assembly)+':'+assemblyNumbers.get(d.id):'';}
  else if(label){let i=1;while(labels.has((model.prefix+i).toUpperCase()))i++;label=model.prefix+i;labels.add(label.toUpperCase());}
- const copy={...d,id,label,x:d.x+dx,...(d.assembly?{assembly:assemblyCopies.get(d.assembly)}:{})};if(d.assembly&&project.devices.some(v=>v.assembly===d.assembly&&!selected.has(v.id)))delete copy.terminalExtras;return copy;});
- if(copies.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT;}))return;
+ if(d.layoutGroup&&!layoutCopies.has(d.layoutGroup))layoutCopies.set(d.layoutGroup,uid());
+ const copy={...d,id,label,x:d.x+dx,y:d.y+dy,...(d.layoutGroup?{layoutGroup:layoutCopies.get(d.layoutGroup)}:{}),...(d.assembly?{assembly:assemblyCopies.get(d.assembly)}:{})};if(d.assembly&&project.devices.some(v=>v.assembly===d.assembly&&!selected.has(v.id)))delete copy.terminalExtras;return bindDeviceMount(project,copy);});
+ if(copies.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT||d.x<(board.free?-FREE_LIMIT:0)||d.y<(board.free?-FREE_LIMIT:0);}))return;
  const wires=normalizeWireIndices(project.wires),added:Wire[]=[],groups=new Map<string,string>(),bundles=new Map<string,string>();
- for(const w of project.wires){if(!selected.has(w.from.device)||!selected.has(w.to.device)||layerFlag(project,w.layerId,'locked'))continue;
+ for(const w of source.wires){if(!selected.has(w.from.device)||!selected.has(w.to.device)||layerFlag(project,w.layerId,'locked'))continue;
  if(w.groupId&&!groups.has(w.groupId))groups.set(w.groupId,uid());
  if(w.bundle&&!bundles.has(w.bundle.name))bundles.set(w.bundle.name,w.bundle.name.slice(0,65)+' (копия '+uid().slice(0,8)+')');
- added.push({...w,id:uid(),index:nextWireIndex([...wires,...added]),from:{...w.from,device:mapping.get(w.from.device)!},to:{...w.to,device:mapping.get(w.to.device)!},...(w.groupId?{groupId:groups.get(w.groupId)}:{}),...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,x:p.x+dx}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({...p,x:p.x+dx}))}:{}),...(w.bundle?{bundle:{...w.bundle,name:bundles.get(w.bundle.name)!,position:w.bundle.position+(w.bundle.axis==='x'?dx:0)}}:{})});
+ added.push({...w,id:uid(),index:nextWireIndex([...wires,...added]),from:{...w.from,device:mapping.get(w.from.device)!},to:{...w.to,device:mapping.get(w.to.device)!},...(w.groupId?{groupId:groups.get(w.groupId)}:{}),...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,x:p.x+dx,y:p.y+dy}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({...p,x:p.x+dx,y:p.y+dy}))}:{}),...(w.bundle?{bundle:{...w.bundle,name:bundles.get(w.bundle.name)!,position:w.bundle.position+(w.bundle.axis==='x'?dx:dy)}}:{})});
  }
  return {project:{...project,devices:[...project.devices,...copies],wires:[...wires,...added]},ids:copies.map(d=>d.id)};
 }
@@ -1113,7 +1137,7 @@ export function arrangeSelection(project:Project,ids:string[],action:ArrangeActi
    if(!selected.has(d.id))continue;
    if(!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked'))throw Error('В выделении есть недоступные фигуры.');
    if(d.frame)throw Error('Для выравнивания оборудования исключите монтажную раму из выделения.');
-   const key=d.assembly?'assembly:'+d.assembly:'device:'+d.id;
+   const key=d.layoutGroup?'group:'+d.layoutGroup:d.assembly?'assembly:'+d.assembly:'device:'+d.id;
    const group=groups.get(key)??[];
    group.push(d);
    groups.set(key,group);
@@ -1172,4 +1196,61 @@ export function arrangeSelection(project:Project,ids:string[],action:ArrangeActi
    return next;
  });
  return {...project,devices,wires};
+}
+
+export type DeviceClipboard={source:Project;ids:string[];cut:boolean};
+export function captureDevices(project:Project,ids:string[],cut:boolean){
+ const picked=new Set(expandGroups(project,ids));
+ if(!picked.size||ids.some(id=>!picked.has(id)))throw Error('Выберите доступные аппараты.');
+ const members=project.devices.filter(d=>picked.has(d.id));
+ const assemblies=new Set(members.filter(d=>d.assembly).map(d=>d.assembly));
+ if(project.devices.some(d=>!picked.has(d.id)&&assemblies.has(d.assembly)))throw Error('Выберите клеммную сборку целиком.');
+ const touches=(w:Wire)=>picked.has(w.from.device)||picked.has(w.to.device);
+ const internal=(w:Wire)=>picked.has(w.from.device)&&picked.has(w.to.device);
+ const wires=project.wires.filter(cut?touches:internal);
+ if(wires.some(w=>layerFlag(project,w.layerId,'locked')))throw Error('Связанный провод заблокирован.');
+ const clip:DeviceClipboard={source:{...project,devices:members,wires},ids:[...picked],cut};
+ return {clip,project:cut?{...project,devices:project.devices.filter(d=>!picked.has(d.id)),wires:project.wires.filter(w=>!touches(w))}:project};
+}
+
+export function pasteDevices(project:Project,clip:DeviceClipboard,at?:Point){
+ const {source,ids}=clip;
+ const restore=clip.cut&&!project.devices.some(d=>ids.includes(d.id));
+ if(project.devices.length+ids.length>2000)throw Error('Превышен лимит оборудования проекта.');
+ const internal=source.wires.filter(w=>ids.includes(w.from.device)&&ids.includes(w.to.device));
+ if(project.wires.length+(restore?source.wires.length:internal.length)>10000)throw Error('Превышен лимит проводов проекта.');
+ const members=source.devices;
+ const available=(id?:string)=>project.layers.some(l=>l.id===(id??'base'))&&!layerFlag(project,id,'locked')&&!layerFlag(project,id,'hidden');
+ if(members.some(d=>!available(d.layerId)||!deviceModel(d))||(restore?source.wires:internal).some(w=>!available(w.layerId)))throw Error('Проверьте доступность слоёв и моделей.');
+ const minX=Math.min(...members.map(d=>d.x)),minY=Math.min(...members.map(d=>d.y));
+ const width=Math.max(...members.map(d=>d.x+deviceModel(d)!.width))-minX;
+ const height=Math.max(...members.map(d=>d.y+deviceModel(d)!.height))-minY;
+ const offsets:Point[]=[];
+ if(at)offsets.push({x:roundMm(at.x-minX),y:roundMm(at.y-minY)});
+ if(restore)offsets.push({x:0,y:0});
+ for(let i=1;i<=12;i++){
+   const x=i*(width+10),y=i*(height+10);
+   offsets.push({x,y:0},{x:0,y},{x:-x,y:0},{x:0,y:-y});
+ }
+ if(restore){
+   const devices=[...project.devices,...members];
+   const byId=new Map(devices.map(d=>[d.id,d]));
+   for(const w of source.wires){
+     for(const ep of [w.from,w.to]){
+       const d=byId.get(ep.device);
+       if(!d||!contactsOn(deviceModel(d)!,ep.side)[ep.pole]||(ep.contactId&&contactId(deviceModel(d)!,ep.side,ep.pole)!==ep.contactId))throw Error('Изменилось внешнее подключение. Отмените изменения перед вставкой.');
+     }
+   }
+   const wires=normalizeWireIndices([...project.wires,...source.wires]);
+   for(const offset of offsets){
+     const moved=translateSelection({...project,devices,wires},ids,offset);
+     if(moved)return {project:{...moved,devices:moved.devices.map(d=>ids.includes(d.id)?bindDeviceMount(project,d):d)},ids};
+   }
+ }else{
+   for(const offset of offsets){
+     const result=duplicateSelection(project,ids,10,{...source,wires:internal},offset);
+     if(result)return result;
+   }
+ }
+ throw Error('Недостаточно места. Наведите курсор на свободный участок и нажмите Ctrl+V.');
 }

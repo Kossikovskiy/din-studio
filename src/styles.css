@@ -200,3 +200,6 @@ kbd{font-family:Consolas,monospace;border:1px solid #dce1ef;background:#f5f5fa;b
 .arrange-controls button:hover:enabled{background:#eeecff;color:#5741c8;border-color:#aaa0ec}
 .arrange-controls button:disabled{opacity:.5;cursor:default}
 .arrange-controls small{font-size:11px;color:#63718b}
+.clipboard-actions{display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;border-bottom:1px solid var(--edge);flex:none}
+.clipboard-actions button{background:#f5f5ff;color:#4435a4;border:1px solid #dad6fa;border-radius:5px;font:inherit;font-size:11px;padding:5px 7px;cursor:pointer}
+.clipboard-actions button:hover{background:#e5e1ff}

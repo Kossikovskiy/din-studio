@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { mountLayer, clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, snapWireAxis, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
+import { expandGroups, mountLayer, clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, snapWireAxis, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig, MountElement } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
@@ -187,7 +187,8 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     if (mode !== 'select' || event.button !== 0) return;
     event.stopPropagation();
     if(event.shiftKey||event.ctrlKey||event.metaKey){onSelectDevices([device.id],true);return;}
-    const ids=selectedIds.includes(device.id)?selectedIds:[device.id];
+    const ids=selectedIds.includes(device.id)?selectedIds:expandGroups(project,[device.id]);
+    if(!ids.length)return;
     onSelectDevices(ids,false);
     if(layerFlag(project,device.layerId,'locked'))return;
     gesture.current = { device, start: local(event), moved: false,ids };
@@ -342,7 +343,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         <pattern id="large-grid" width="80" height="80" patternUnits="userSpaceOnUse"><rect width="80" height="80" fill="url(#small-grid)"/><path d="M80 0H0V80" stroke="#d4daea" fill="none"/></pattern>
       </defs>
       <rect width="100%" height="100%" fill="url(#large-grid)" />
-      <g transform={`translate(${offset.x},${offset.y}) scale(${scale})`}>
+      <g data-world="true" transform={`translate(${offset.x},${offset.y}) scale(${scale})`}>
         {!layerFlag(project,'din-case','hidden')&&!enclosure.free&&<text x="0" y="-13" className="board-dimension" data-board-size>{enclosure.width.toLocaleString('ru')} × {enclosure.height.toLocaleString('ru')}{enclosure.cabinet?` × ${enclosure.cabinet.depth.toLocaleString('ru')}`:''} мм</text>}
         {project.guides.map(g=><line key={g.id} x1={g.axis==='x'?g.position:-100000} x2={g.axis==='x'?g.position:100000} y1={g.axis==='y'?g.position:-100000} y2={g.axis==='y'?g.position:100000} stroke="#089a9c" strokeWidth={1/scale} strokeDasharray={`${5/scale} ${4/scale}`} pointerEvents="none"/>)}
         <BoardArt devices={devices} project={project} />
