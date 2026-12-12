@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, snapWireAxis, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
+import { mountLayer, clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, snapWireAxis, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig, MountElement } from './model';
 
 export type Mode = 'select' | 'wire' | 'pan';
@@ -57,7 +57,7 @@ export const FrameDrawing = memo(function FrameDrawing({frame:f}:{frame:FrameCon
 /** Фоновая монтажная панель или отдельная рейка. Отрисовывается до оборудования. */
 // Keep background panels behind all editable rails and ducts, including in print.
 function drawingMounts(project:Project){
-  return [...projectMounts(project)].sort((a,b)=>Number(b.kind==='panel')-Number(a.kind==='panel'));
+  return projectMounts(project).filter(m=>!layerFlag(project,mountLayer(m.kind),'hidden')).sort((a,b)=>Number(b.kind==='panel')-Number(a.kind==='panel'));
 }
 export const MountDrawing = memo(function MountDrawing({mount,selected=false}:{mount:MountElement;selected?:boolean}){
   const {x,y,width,height}=mount,rail=mount.kind==='rail';
@@ -103,8 +103,8 @@ export const BoardArt = memo(function BoardArt({ devices, project, print = false
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
     <g key={device.id} transform={`translate(${device.x},${device.y})`}>{device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} /></g>;
   return <>
-    {drawingMounts(project).map(mount => <MountDrawing key={mount.id} mount={mount} />)}
-    {!enclosure.free && (enclosure.panelParts ? <>{enclosure.panelParts.map((part,i)=><rect key={i} data-panel-part={part.kind} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.kind==='case'?4:1} fill={part.kind==='case'?'#f4f6fb':part.kind==='rail'?'#dee4ee':'none'} stroke={part.kind==='rail'?'#9aabc3':'#b3bfd2'} strokeWidth="0.8" strokeDasharray={part.kind==='door'||part.kind==='cover'?'3 2':undefined}/>)}</> : enclosure.cabinet ? <>
+
+    {!layerFlag(project,'din-case','hidden')&&!enclosure.free && (enclosure.panelParts ? <>{enclosure.panelParts.map((part,i)=><rect key={i} data-panel-part={part.kind} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.kind==='case'?4:1} fill={part.kind==='case'?'#f4f6fb':part.kind==='rail'?'#dee4ee':'none'} stroke={part.kind==='rail'?'#9aabc3':'#b3bfd2'} strokeWidth="0.8" strokeDasharray={part.kind==='door'||part.kind==='cover'?'3 2':undefined}/>)}</> : enclosure.cabinet ? <>
       <rect data-cabinet-case x="0" y="0" width={enclosure.width} height={enclosure.height} rx="5" fill={print ? '#fff' : '#f4f6fb'} stroke="#93a0ba" strokeWidth="0.65" />
       <text data-cabinet-label x="8" y="12" className="rail-caption">{enclosure.cabinet.name} · {cabinetMountLabels[enclosure.cabinet.mount]}</text>
     </> : <><rect x="0" y="0" width={enclosure.width} height={enclosure.height} rx="5" fill={print ? '#fff' : '#f4f6fb'} stroke="#93a0ba" strokeWidth="0.65" />
@@ -117,6 +117,7 @@ export const BoardArt = memo(function BoardArt({ devices, project, print = false
       {Array.from({ length: 16 }, (_, i) => <rect key={i} x={36 + 18 * i} y={rail - 1.5} width="5" height="3" rx="1.5" fill="#aebbd0" />)}
     </g>)}</>)}
     {print && <>
+      {drawingMounts(project).map(mount => <MountDrawing key={mount.id} mount={mount} />)}
       {figures.filter(({ model }) => model.graphic).map(printFigure)}
       {project.wires.filter(w=>visibleWire(project,w)).map(wire => {const points=wireRoute(devices,wire,project);return <g key={wire.id}><WireStroke wire={wire} points={points}/><WireDecorations wire={wire} points={points} project={project} devices={devices}/></g>;})}
       {figures.filter(({ model }) => !model.graphic).map(printFigure)}
@@ -208,8 +209,9 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
   function dragWire(event:ReactPointerEvent<SVGPathElement>,wire:Wire,points:Point[]){
     if(mode!=='select'||event.button!==0)return;
     event.stopPropagation();
+    if(layerFlag(project,wire.layerId,'locked'))return;
     onSelect({kind:'wire',id:wire.id});
-    if(wire.sourceRoute?.length||layerFlag(project,wire.layerId,'locked'))return;
+    if(wire.sourceRoute?.length)return;
     const start=world(local(event));
     const startCount=terminalGeometry(devices,wire,'start',project.wires).points.length;
     const endCount=terminalGeometry(devices,wire,'end',project.wires).points.length;
@@ -308,11 +310,12 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
   const figures = useMemo(()=>devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! })),[project,devices]);
   // Цели переноса жилы — только видимые контакты; тот же набор использует
   // App при отпускании, чтобы подсветка и результат не расходились.
-  const connectDevices = useMemo(()=>devices.filter(device=>visibleDevice(project,device)),[project,devices]);
+  const connectDevices = useMemo(()=>devices.filter(device=>visibleDevice(project,device)&&!layerFlag(project,device.layerId,'locked')),[project,devices]);
   function drawDevice({ device, model }: (typeof figures)[number]) {
     const selected = selectedIds.includes(device.id);
-    return <g key={device.id}>
-      <g data-device={device.id} transform={`translate(${device.x},${device.y})`} role="button" aria-label={device.label ? `${device.label}, ${model.name}` : model.name} tabIndex={mode === 'select' ? 0 : -1} className="device-target" onPointerDown={event => dragDevice(event, device)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'device', id: device.id }); }}>
+    const locked=layerFlag(project,device.layerId,'locked');
+    return <g key={device.id} className={locked?'locked-object':undefined} {...(locked?{inert:true}:{})}>
+      <g data-device={device.id} transform={`translate(${device.x},${device.y})`} role="button" aria-label={device.label ? `${device.label}, ${model.name}` : model.name} tabIndex={!locked && mode === 'select' ? 0 : -1} className="device-target" onPointerDown={event => dragDevice(event, device)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'device', id: device.id }); }}>
         {device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
         {selected && <rect x="0" y="0" width={model.width} height={model.height} fill="none" stroke="#6651df" strokeWidth={1.5/scale} />}
       </g>
@@ -322,7 +325,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         const isStart = !!start && equalEndpoint(start, end);
         const count=terminalWires(project.wires,end).length;const connected=count>0;
         const terminal=isTerminalPortDevice(device),radius=terminal?Math.min(1.35,model.width*.25):model.artwork?1.65:2.4;const hit=terminal?Math.min(3,model.width*.43):model.artwork?3:5;
-        return <g key={`${side}-${pole}`} transform={`translate(${x},${y})`} className={mode === 'wire' ? 'port-target' : ''} role={mode === 'wire' ? 'button' : undefined} aria-label={mode === 'wire' ? `Контакт ${endpointName(devices, end)}` : undefined} tabIndex={mode === 'wire' ? 0 : undefined} pointerEvents={mode === 'wire' ? terminal?'visiblePainted':'bounding-box' : 'none'} onPointerDown={event => { if (mode === 'wire' && event.button === 0) event.stopPropagation(); }} onClick={() => mode === 'wire' && onContact(end)} onKeyDown={event => { if (mode === 'wire' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onContact(end); } }}>
+        return <g key={`${side}-${pole}`} transform={`translate(${x},${y})`} className={mode === 'wire' ? 'port-target' : ''} role={mode === 'wire' ? 'button' : undefined} aria-label={mode === 'wire' ? `Контакт ${endpointName(devices, end)}` : undefined} tabIndex={!locked && mode === 'wire' ? 0 : undefined} pointerEvents={mode === 'wire' ? terminal?'visiblePainted':'bounding-box' : 'none'} onPointerDown={event => { if (mode === 'wire' && event.button === 0) event.stopPropagation(); }} onClick={() => mode === 'wire' && onContact(end)} onKeyDown={event => { if (mode === 'wire' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onContact(end); } }}>
           <title>{contact.name}</title>
           {mode==='wire'&&<circle r={hit} fill="transparent" />}
           {mode==='wire'&&<circle r={isStart ? radius+(terminal ? .35 : 1) : radius} fill={connected || isStart ? '#6651df' : '#fcfdff'} stroke={isStart ? '#bcb1ff' : '#6651df'} strokeWidth={isStart ? 1.4 : 0.85} />}
@@ -340,19 +343,20 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
       </defs>
       <rect width="100%" height="100%" fill="url(#large-grid)" />
       <g transform={`translate(${offset.x},${offset.y}) scale(${scale})`}>
-        {!enclosure.free&&<text x="0" y="-13" className="board-dimension" data-board-size>{enclosure.width.toLocaleString('ru')} × {enclosure.height.toLocaleString('ru')}{enclosure.cabinet?` × ${enclosure.cabinet.depth.toLocaleString('ru')}`:''} мм</text>}
+        {!layerFlag(project,'din-case','hidden')&&!enclosure.free&&<text x="0" y="-13" className="board-dimension" data-board-size>{enclosure.width.toLocaleString('ru')} × {enclosure.height.toLocaleString('ru')}{enclosure.cabinet?` × ${enclosure.cabinet.depth.toLocaleString('ru')}`:''} мм</text>}
         {project.guides.map(g=><line key={g.id} x1={g.axis==='x'?g.position:-100000} x2={g.axis==='x'?g.position:100000} y1={g.axis==='y'?g.position:-100000} y2={g.axis==='y'?g.position:100000} stroke="#089a9c" strokeWidth={1/scale} strokeDasharray={`${5/scale} ${4/scale}`} pointerEvents="none"/>)}
         <BoardArt devices={devices} project={project} />
         {drawingMounts(project).map(mount => {
+          const locked=layerFlag(project,mountLayer(mount.kind),'locked');
           const selected = selection?.kind === 'mount' && selection.id === mount.id;
-          return <g key={mount.id} data-mount={mount.id} data-mount-kind={mount.kind} className="mount-target" role="button" aria-label={`${mountKindLabels[mount.kind]} ${mount.name}`} tabIndex={mode === 'select' ? 0 : -1} onPointerDown={event => startMountDrag(event, mount)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'mount', id: mount.id }); }}>
+          return <g key={mount.id} data-mount={mount.id} data-mount-kind={mount.kind} className={locked?'mount-target locked-object':'mount-target'} {...(locked?{inert:true}:{})} role="button" aria-label={`${mountKindLabels[mount.kind]} ${mount.name}`} tabIndex={!locked && mode === 'select' ? 0 : -1} onPointerDown={event => startMountDrag(event, mount)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'mount', id: mount.id }); }}>
             <MountDrawing mount={mount} selected={selected} />
           </g>;
         })}
         {figures.filter(({ model }) => model.graphic).map(drawDevice)}
-        {wires.map(({wire,points,selected})=><g key={wire.id}>
+        {wires.map(({wire,points,selected})=><g key={wire.id} className={layerFlag(project,wire.layerId,'locked')?'locked-object':undefined} {...(layerFlag(project,wire.layerId,'locked')?{inert:true}:{})}>
           <WireStroke wire={wire} points={points} selected={selected}/>
-          <path data-wire={wire.id} d={pathData(points,wireStyle(wire).rounding/3.78)} fill="none" stroke="transparent" strokeWidth={Math.max(9,wireStyle(wire).lineWidth/3.78+5)} className="wire-target" style={{cursor:wire.sourceRoute?.length||layerFlag(project,wire.layerId,'locked')?'pointer':'move'}} tabIndex={mode==='select'?0:-1} role="button" aria-label={`Выбрать провод ${wireIndex(project.wires,wire)}`} onPointerDown={event=>dragWire(event,wire,points)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect({kind:'wire',id:wire.id});}}}/>
+          <path data-wire={wire.id} d={pathData(points,wireStyle(wire).rounding/3.78)} fill="none" stroke="transparent" strokeWidth={Math.max(9,wireStyle(wire).lineWidth/3.78+5)} className="wire-target" style={{cursor:wire.sourceRoute?.length||layerFlag(project,wire.layerId,'locked')?'pointer':'move'}} tabIndex={mode==='select'&&!layerFlag(project,wire.layerId,'locked')?0:-1} role="button" aria-label={`Выбрать провод ${wireIndex(project.wires,wire)}`} onPointerDown={event=>dragWire(event,wire,points)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect({kind:'wire',id:wire.id});}}}/>
           <WireDecorations wire={wire} points={points} project={project} devices={devices}/>
         </g>)}
         {selection?.kind==='wire'&&mode==='select'&&project.wires.filter(w=>w.id===selection.id&&!w.sourceRoute?.length&&!layerFlag(project,w.layerId,'locked')).flatMap(w=>(routeGhost?.id===w.id?routeGhost.waypoints:w.waypoints)?.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={5/scale} fill="#fff" stroke="#6651df" strokeWidth={2/scale} style={{cursor:'move'}} role="button" aria-label={`Переместить точку маршрута ${i+1}`} onPointerDown={e=>{e.stopPropagation();routeDrag.current={wire:w,index:i};scrollCapture.current!.setPointerCapture(e.pointerId);}}/>)??[])}

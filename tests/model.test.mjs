@@ -13,7 +13,7 @@ test('legacy v1 loads, migrates contacts and keeps positions and connections',()
 test('parameterized panel: 2 frames, 6 rails, 11 components',()=>{const p=m.generatePanel(m.defaultPanel);assert.equal(p.parts.length,11);assert.equal(p.parts.filter(x=>x.kind==='rail').length,6);assert.equal(p.parts.filter(x=>x.kind==='frame').length,2);assert.throws(()=>m.generatePanel({...m.defaultPanel,totalModules:71}));});
 test('162 mm rail fits 18, 18, 54, 72; 161 mm rejects last',()=>{const run=width=>{const p={...m.blankProject('test','panel'),panel:{modulesPerRail:9,totalModules:9,rows:1,moduleWidth:width/9,rowSpacing:125,frameGap:0}};const b=m.projectEnclosure(p);for(const [i,id] of ['mcb1','mcb1','mcb3','rcd4'].entries()){const pt=m.findSlot(m.getModel(id),p.devices,b);if(!pt)return p.devices;p.devices.push(device(String(i),id,pt.x,pt.y));}return p.devices};assert.deepEqual(run(162).map(d=>d.x-40),[0,18,36,90]);assert.equal(run(161).length,3);});
 test('free coordinates and guides persist',()=>{const p=m.blankProject('test','free');p.devices=[device('d','mcb1',-12,-20)];p.guides=[{id:'g',axis:'x',position:-10}];assert.equal(round(p).devices[0].x,-12);assert.deepEqual(m.guideSnap({x:-12,y:-20},p.guides),{x:-10,y:-20});});
-test('nested layers inherit independent flags and invalid cycles are rejected',()=>{const p=m.blankProject('test','free');p.layers.push({id:'p',name:'P',hidden:true,locked:false,exclude:true},{id:'c',parentId:'p',name:'C',hidden:false,locked:true,exclude:false});p.devices=[device('d','mcb1',0,0,'c')];assert.equal(m.visibleDevice(p,p.devices[0]),false);assert.equal(m.layerFlag(p,'c','locked'),true);assert.equal(m.layerFlag(p,'c','exclude'),true);assert.deepEqual(round(p),p);p.layers[1].parentId='c';assert.throws(()=>round(p));});
+test('nested layers inherit independent flags and invalid cycles are rejected',()=>{const p=m.blankProject('test','free');p.layers.push({id:'p',name:'P',hidden:true,locked:false,exclude:true},{id:'c',parentId:'p',name:'C',hidden:false,locked:true,exclude:false});p.devices=[device('d','mcb1',0,0,'c')];assert.equal(m.visibleDevice(p,p.devices[0]),false);assert.equal(m.layerFlag(p,'c','locked'),true);assert.equal(m.layerFlag(p,'c','exclude'),true);assert.deepEqual(round(p),p);p.layers.find(l=>l.id==='p').parentId='c';assert.throws(()=>round(p));});
 test('v2 rejects overlap and orphan endpoints',()=>{const p=m.blankProject('x','free');p.devices=[device('1','mcb1',0,0),device('2','mcb1',1,1)];assert.throws(()=>round(p),/перекрываются/);p.devices.pop();p.wires=[{id:'w',from:{device:'1',side:'top',pole:0},to:{device:'missing',side:'top',pole:0},color:m.wireColors[0].value,section:1.5}];assert.throws(()=>round(p));});
 
 
@@ -204,4 +204,30 @@ test('DIN-0011C: overlapping duct moves independently from devices and manual wi
   const copy=m.duplicateMount(changed,mount.id);
   assert.notEqual(copy.mount.id,mount.id);
   assert.deepEqual(m.removeMount(copy.project,copy.mount.id).project.mounts,changed.mounts);
+});
+test('DIN-0012: hidden base keeps the demo wire on din-wires visible',()=>{
+  const p=m.exampleProject();
+  assert.deepEqual(p.layers.map(l=>[l.id,l.name]),[['base','Автоматика'],['din-case','Щит'],['din-ducts','Кабельные каналы'],['din-wires','Провода']]);
+  assert.equal(p.wires[0].layerId,'din-wires');
+  assert.equal(m.visibleWire(p,p.wires[0]),true);
+  p.layers.find(l=>l.id==='base').hidden=true;
+  assert.equal(m.visibleWire(p,p.wires[0]),true);
+});
+test('DIN-0012: locked base excludes demo devices from marquee selection',()=>{
+  const p=m.exampleProject(),lo={x:-1e9,y:-1e9},hi={x:1e9,y:1e9};
+  assert.deepEqual(m.devicesInRectangle(p,lo,hi),p.devices.map(d=>d.id));
+  p.layers.find(l=>l.id==='base').locked=true;
+  assert.deepEqual(m.devicesInRectangle(p,lo,hi),[]);
+});
+test('DIN-0012: upgrade single-layer projects once and keep manual wire assignments',()=>{
+  const p=fixture();
+  p.layers=[{...m.defaultLayer}];
+  p.wires=[{...wire('legacy',1,e('a','bottom'),e('b')),layerId:'base'}];
+  const next=round(p);
+  assert.equal(next.layers.length,4);
+  assert.equal(next.wires[0].layerId,'din-wires');
+  next.wires[0].layerId='base';
+  assert.deepEqual(round(next),next);
+  p.layers[0].locked=true;
+  assert.equal(round(p).wires[0].layerId,'base');
 });

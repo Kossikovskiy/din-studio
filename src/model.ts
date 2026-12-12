@@ -46,7 +46,7 @@ export function generatePanel(c: PanelConfig): { width:number; height:number; ra
 }
 export function layerFlag(project:Project,id:string|undefined,flag:'hidden'|'locked'|'exclude'):boolean { let layer=project.layers?.find(l=>l.id===(id??'base'));const seen=new Set<string>();while(layer&&!seen.has(layer.id)){if(layer[flag])return true;seen.add(layer.id);layer=project.layers?.find(l=>l.id===layer!.parentId);}return false; }
 export function visibleDevice(project:Project,device:Device){return !layerFlag(project,device.layerId,'hidden');}
-export function visibleWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'hidden')&&[wire.from.device,wire.to.device].every(id=>{const d=project.devices.find(item=>item.id===id);return !!d&&visibleDevice(project,d);});}
+export function visibleWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'hidden')&&[wire.from.device,wire.to.device].every(id=>{const d=project.devices.find(item=>item.id===id);return !!d&&(wire.layerId==='din-wires'||visibleDevice(project,d));});}
 export function includedWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'exclude');}
 export type WireKind='power'|'twisted'|'interface';
 export type MarkMode='none'|'number'|'text'|'endpoint';
@@ -331,8 +331,13 @@ export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralM
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
 export function uid() { return globalThis.crypto?.randomUUID?.()??`id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
+export function editorLayers():Layer[]{
+  return [['base','Автоматика'],['din-case','Щит'],['din-ducts','Кабельные каналы'],['din-wires','Провода']]
+    .map(([id,name])=>({...defaultLayer,id,name}));
+}
+export function mountLayer(kind:MountKind){return kind==='duct'?'din-ducts':'din-case';}
 export function blankProject(title = 'Новый щит', layout?: Project['layout']): Project {
-  return { format: 'panel-workbench', version: 4, title, customFigures:[], devices: [], wires: [], layers:[{...defaultLayer}],guides:[], ...(layout && { layout }) };
+  return { format: 'panel-workbench', version: 4, title, customFigures:[], devices: [], wires: [], layers:editorLayers(),guides:[], ...(layout && { layout }) };
 }
 export function validateCabinet(raw:unknown):CabinetConfig{
   if(!isRecord(raw))throw new Error('Некорректные параметры шкафа.');
@@ -467,7 +472,7 @@ export function exampleProject(): Project {
       { id: 'demo-1', model: 'visio-1-8184', label: 'QF1', notes: 'Ввод', x: 102, y: 33.5 },
       { id: 'demo-2', model: 'visio-1-8414', label: 'QF2', notes: 'Освещение', x: 210, y: 115.5 },
     ],
-    wires: [{ id: 'demo-wire', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
+    wires: [{ id: 'demo-wire', layerId:'din-wires', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
   };
 }
 export function clampFreePoint(point: Point, model: Model, maxX: number, maxY: number, board?: Enclosure): Point {
@@ -856,6 +861,18 @@ function parseProjectData(source:unknown):Project {
   });
   if (new Set(wires.map(wire => wire.id)).size !== wires.length) throw new Error('В файле повторяются идентификаторы проводов.');
   const indices=wires.flatMap(w=>w.index===undefined?[]:[w.index]);if(source.version===4&&new Set(indices).size!==indices.length)throw new Error('Повторяются индексы проводов.');
+  // Upgrade the original single default layer without changing custom assignments.
+  const base=project.layers.find(l=>l.id==='base')!;
+  const legacy=source.version===1||!project.layers.some(l=>l.id==='din-wires');
+  if(legacy&&project.layers.length<=497){
+    if(base.name==='Основной')base.name='Автоматика';
+    for(const layer of editorLayers().slice(1)){
+      if(!project.layers.some(l=>l.id===layer.id))project.layers.push(layer);
+    }
+    if(!base.hidden&&!base.locked&&!base.exclude&&!base.parentId){
+      for(const w of wires)if(!w.layerId||w.layerId==='base')w.layerId='din-wires';
+    }
+  }
   return { ...project, devices, wires:normalizeWireIndices(wires) };
 }
 

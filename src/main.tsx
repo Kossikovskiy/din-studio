@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, ArrowRight, Box, Building2, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute, snapGroupDelta, occupancyDevices, defaultCabinet, cabinetMountLabels, validateCabinet, newCabinetProject, changeCabinet, cabinetOverflow, projectMounts, createMount, duplicateMount, removeMount, changeMount, moveMount, mountOverflow, mountAttachments, bindDeviceMount, mountKindLabels, RAIL_HEIGHT } from './model';
+import { mountLayer, blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, wireRoute, snapGroupDelta, occupancyDevices, defaultCabinet, cabinetMountLabels, validateCabinet, newCabinetProject, changeCabinet, cabinetOverflow, projectMounts, createMount, duplicateMount, removeMount, changeMount, moveMount, mountOverflow, mountAttachments, bindDeviceMount, mountKindLabels, RAIL_HEIGHT } from './model';
 import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan, CabinetConfig, CabinetMount, MountElement, MountKind } from './model';
 import './styles.css';
 import { WireSettings } from './WireSettings';
@@ -138,7 +138,13 @@ function App({initial}:{initial:Project|null}) {
   const [guideAxis,setGuideAxis]=useState<'x'|'y'>('x');
   const [guidePosition,setGuidePosition]=useState(0);
   const layerId=project.layers.some(l=>l.id===activeLayer)?activeLayer:'base';
-  const updateLayer=(id:string,patch:Partial<Layer>)=>commit({...project,layers:project.layers.map(l=>l.id===id?{...l,...patch}:l)});
+  const automatic=['base','din-case','din-ducts','din-wires'].includes(layerId);
+  const deviceLayer=automatic?'base':layerId;
+  const wireLayer=automatic&&project.layers.some(l=>l.id==='din-wires')?'din-wires':layerId;
+  const updateLayer=(id:string,patch:Partial<Layer>)=>{
+    if(patch.hidden||patch.locked)clearDrawing();
+    commit({...project,layers:project.layers.map(l=>l.id===id?{...l,...patch}:l)});
+  };
   const [wireDraft,setWireDraft]=useState<WireDraft>(()=>loadWireDefaults(project));
   const [wireStarts,setWireStarts]=useState<Endpoint[]>([]);const [wireEnds,setWireEnds]=useState<Endpoint[]>([]);
   const drawingColors=wireDraft.style.kind==='power'?[wireDraft.color]:wireDraft.style.kind==='twisted'?(wireDraft.pairMode==='single'?[wireDraft.pairColor]:['#f8f8f8',wireDraft.pairColor]):wireDraft.conductors;
@@ -170,6 +176,14 @@ function App({initial}:{initial:Project|null}) {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  useEffect(()=>{
+    const blocked=(id?:string)=>layerFlag(project,id,'locked')||layerFlag(project,id,'hidden');
+    if((selectedMount&&blocked(mountLayer(selectedMount.kind)))||
+       (selectedWire&&blocked(selectedWire.layerId))||
+       project.devices.some(d=>blocked(d.layerId)&&selectedIds.includes(d.id))){
+      setSelection(null);
+    }
+  },[project,selection,selectedIds]);
   function commit(next: Project) {
     dirty.current = true;
     setPast(previous => [...previous.slice(-79), project]);
@@ -191,6 +205,7 @@ function App({initial}:{initial:Project|null}) {
   function addDevice(modelId: string, requested?: Point) {
     const model = getModel(modelId);
     if (!model||!isCatalogModel(modelId)) return;
+    const layerId=deviceLayer;
     if (layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')) {setError('Выберите видимый незаблокированный слой.');return;}
     if (!enclosure.free && (model.width > enclosure.width || model.height > enclosure.height)) {
       setError('Фигура больше монтажного поля. Для крупных фигур создай пустой проект со свободным холстом.');
@@ -251,6 +266,9 @@ function App({initial}:{initial:Project|null}) {
     catch(reason){setError(reason instanceof Error?reason.message:'Не удалось изменить монтажный элемент');}
   }
   function openMountDialog(kind:MountKind){
+    if(layerFlag(project,mountLayer(kind),'locked')||layerFlag(project,mountLayer(kind),'hidden')){
+      setError('Для добавления элемента покажите и разблокируйте его слой.');return;
+    }
     const count=projectMounts(project).filter(m=>m.kind===kind).length+1;
     const width=Math.max(10,Math.min(enclosure.free?600:enclosure.width-60,600));
     const height=kind==='rail'?RAIL_HEIGHT:kind==='duct'?Math.min(40,width):Math.max(10,Math.min(enclosure.free?1000:enclosure.height-60,1000));
@@ -283,7 +301,7 @@ function App({initial}:{initial:Project|null}) {
   function moveWireEnd(wire: Wire, end: 'start' | 'end', point: Point) {
     setError('');setNotice('');
     if(layerFlag(project,wire.layerId,'locked')){setError('Слой заблокирован.');return;}
-    const target=findEndpointAt(project.devices.filter(d=>visibleDevice(project,d)),point,END_SNAP_RADIUS);
+    const target=findEndpointAt(project.devices.filter(d=>visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')),point,END_SNAP_RADIUS);
     if(!target){setError('Отпустите конец жилы на контакте аппарата.');return;}
     if(equalEndpoint(end==='start'?wire.from:wire.to,target)){setSelection({kind:'wire',id:wire.id});return;}
     const result=retargetWire(wire,end,target,project.wires);
@@ -293,6 +311,7 @@ function App({initial}:{initial:Project|null}) {
     setNotice('Конец жилы перенесён на другой контакт.');
   }
   function contact(endpoint: Endpoint) {
+    const layerId=wireLayer;
     setError('');
     if(layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')){setError('Выберите доступный слой.');return;}
     const count=drawingColors.length;
@@ -408,7 +427,7 @@ function App({initial}:{initial:Project|null}) {
   function newProject(kind:'blank'|'example'|'free'|'panel'|'cabinet'){
     setNewMenu(false);if(kind==='panel'){setPanelDialog(true);return;}if(kind==='cabinet'){setCabinetDraft({...defaultCabinet});setCabinetDialog(true);return;}if(!mayReplace())return;
     const next=kind==='example'?exampleProject():kind==='free'?blankProject('Свободный проект','free'):blankProject('Новый проект','free');
-    void fileOperation(async()=>{await nativeFiles?.clear();installProject({...next,customFigures:home?[]:project.customFigures,wireDefaults:wireDraft},null,true);});
+    void fileOperation(async()=>{await nativeFiles?.clear();installProject({...next,customFigures:home?[]:project.customFigures,wireDefaults:wireDraft},null,kind!=='example');});
   }
   function recoverProject(){if(!recovery)return;void fileOperation(async()=>{await nativeFiles?.clear();installProject(recovery,null,true);setNotice('Локальная копия восстановлена. Сохраните её в отдельный файл.');});}
   function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();beginProjectSwitch();setProjectKey(key=>key+1);setRecovery(project);setNativeFile(null);setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
@@ -494,8 +513,8 @@ function App({initial}:{initial:Project|null}) {
           </>}
         </nav>
         <div className="file-actions">
-          <div className="new-wrap"><IconButton title="Новый проект или пример" onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={18} /></IconButton>
-            {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Пустой проект (свободный)</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('cabinet')}>Шкаф с размерами</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
+          <div className="new-wrap"><button className="button secondary" title="Новый проект или пример" aria-expanded={newMenu} onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={17}/>Создать</button>
+            {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Новый проект</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('cabinet')}>Шкаф с размерами</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
           <button className="button secondary" onClick={() => chooseOpen()}><FolderOpen size={17} /> <span>Открыть</span></button>
           <button className="button secondary" onClick={() => chooseOpenDinproj()} disabled={fileBusy}>Открыть DINPROJ</button>
           <button className="button primary" onClick={()=>saveFile()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary" onClick={()=>saveFile(true)} disabled={fileBusy}>Сохранить как</button>}
@@ -571,7 +590,7 @@ function App({initial}:{initial:Project|null}) {
           </div> : selectedWire || mode === 'wire' ? <div className="inspector-content">
             <div className="object-title"><h3>{selectedWire ? `Провод ${wireIndex(project.wires,selectedWire)}` : 'Новый провод'}</h3><span>{selectedWire ? `${wireKindName(selectedWire)} · ${millimeters(routeLength(wireRoute(devices, selectedWire, project)))} мм по трассе` : status}</span></div>
             {selectedWire && <dl className="metrics"><div><dt>Откуда</dt><dd>{endpointName(devices, selectedWire.from)}</dd></div><div><dt>Куда</dt><dd>{endpointName(devices, selectedWire.to)}</dd></div></dl>}
-            <label className="field">{selectedWire?'Слой провода':'Активный слой'}<select aria-label="Слой провода" value={selectedWire?.layerId??layerId} onChange={e=>selectedWire?updateWire({...selectedWire,layerId:e.target.value}):setActiveLayer(e.target.value)}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><WireSettings draft={selectedWire?{...wireDraft,color:selectedWire.color,section:selectedWire.section,style:wireStyle(selectedWire)}:wireDraft} existing={!!selectedWire} locked={!!selectedWire&&layerFlag(project,selectedWire.layerId,'locked')} onChange={selectedWire?patchSelectedWire:changeWireDefaults}/>
+            <label className="field">{selectedWire?'Слой провода':'Активный слой'}<select aria-label="Слой провода" value={selectedWire?.layerId??wireLayer} onChange={e=>selectedWire?updateWire({...selectedWire,layerId:e.target.value}):setActiveLayer(e.target.value)}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label><WireSettings draft={selectedWire?{...wireDraft,color:selectedWire.color,section:selectedWire.section,style:wireStyle(selectedWire)}:wireDraft} existing={!!selectedWire} locked={!!selectedWire&&layerFlag(project,selectedWire.layerId,'locked')} onChange={selectedWire?patchSelectedWire:changeWireDefaults}/>
             {selectedWire&&<fieldset className="wire-box" disabled={layerFlag(project,selectedWire.layerId,'locked')}><h4>Маршрут</h4><label className="wire-check"><input type="checkbox" checked={!!selectedWire.avoidObstacles} onChange={e=>updateWire({...selectedWire,avoidObstacles:e.target.checked})}/>Обход оборудования и разнос трасс</label>{routeConflicts(devices,selectedWire,project)>0&&<p role="alert">Маршрут проходит через оборудование. Измените трассу или расположение фигур.</p>}{(selectedWire.waypoints??[]).map((point,i)=><div className="wire-grid" key={i}><label className="wire-field">X точки {i+1}<input type="number" value={point.x} onChange={e=>updateWire({...selectedWire,waypoints:selectedWire.waypoints!.map((p,j)=>j===i?{...p,x:clamp(Number(e.target.value),-100000,100000)}:p)})}/></label><label className="wire-field">Y точки {i+1}<input type="number" value={point.y} onChange={e=>updateWire({...selectedWire,waypoints:selectedWire.waypoints!.map((p,j)=>j===i?{...p,y:clamp(Number(e.target.value),-100000,100000)}:p)})}/></label><button className="button secondary" onClick={()=>updateWire({...selectedWire,waypoints:selectedWire.waypoints!.filter((_,j)=>i!==j)})}>Удалить точку</button></div>)}<button className="button secondary" onClick={()=>{const route=wireRoute(devices,selectedWire,project),point=route[Math.floor(route.length/2)];updateWire({...selectedWire,waypoints:[...(selectedWire.waypoints??[]),point]});}}>+ Точка маршрута</button><button className="wire-link" onClick={()=>updateWire({...selectedWire,waypoints:[]})}>Автоматический маршрут</button><p>Ручные точки имеют приоритет над жгутом и обходом.{selectedWire.sourceRoute&&<span> Исходная трасса Visio сохранена до ручного изменения маршрута.</span>}</p><h4>Жгут</h4><label className="wire-field">Имя жгута<input value={selectedWire.bundle?.name??''} onChange={e=>{const name=e.target.value;const existing=project.wires.find(w=>w.id!==selectedWire.id&&w.bundle?.name===name)?.bundle;updateWire({...selectedWire,bundle:name?existing??{name,axis:'x',position:0}:undefined});}}/></label>{selectedWire.bundle&&<div className="wire-grid"><label className="wire-field">Ось общей трассы<select value={selectedWire.bundle.axis} onChange={e=>{const bundle={...selectedWire.bundle!,axis:e.target.value as 'x'|'y'};commit({...project,wires:project.wires.map(w=>w.bundle?.name===bundle.name&&!layerFlag(project,w.layerId,'locked')?{...w,bundle}:w)});}}><option value="x">Вертикальная</option><option value="y">Горизонтальная</option></select></label><label className="wire-field">Координата жгута<input type="number" value={selectedWire.bundle.position} onChange={e=>{const bundle={...selectedWire.bundle!,position:clamp(Number(e.target.value),-100000,100000)};commit({...project,wires:project.wires.map(w=>w.bundle?.name===bundle.name&&!layerFlag(project,w.layerId,'locked')?{...w,bundle}:w)});}}/></label></div>}<p>Одинаковое имя объединяет трассу, сохраняя отдельные соединения и ведомость.</p></fieldset>}
             {selectedWire&&<div className="wire-box wire-info"><strong>Оконцевание</strong>{(['start','end'] as const).map(end=><div key={end}>{end==='start'?'Начало':'Конец'}: {ferrulePresent(selectedWire,end)?`${sharedFerrule(project.wires,selectedWire,end)?'НШВИ-2':'НШВИ'} ${ferruleSize(selectedWire)} мм²`:'без наконечника'}</div>)}{selectedWire.groupId&&<p>Жила {selectedWire.conductor??''} · {project.wires.filter(w=>w.groupId===selectedWire.groupId).length} соединений в кабеле</p>}</div>}
             {mode==='wire'&&wireStarts.length>0&&<button className="button secondary" onClick={clearDrawing}>Отменить текущую прокладку</button>}
@@ -617,6 +636,7 @@ function App({initial}:{initial:Project|null}) {
         <label className="field">Наименование<input aria-label="Наименование монтажного элемента" value={mountDraft.name} maxLength={100} onChange={e=>setMountDraft({...mountDraft,name:e.target.value})}/></label>
         <label className="field">{mountDialog==='rail'?'Длина, мм':'Ширина, мм'}<input aria-label={mountDialog==='rail'?'Длина рейки, мм':mountDialog==='duct'?'Ширина канала, мм':'Ширина панели, мм'} type="number" min="10" max="5000" value={mountDraft.width} onChange={e=>setMountDraft({...mountDraft,width:Number(e.target.value)})}/></label>
         {mountDialog!=='rail'&&<label className="field">Высота, мм<input aria-label={mountDialog==='duct'?'Высота канала, мм':'Высота панели, мм'} type="number" min="10" max="5000" value={mountDraft.height} onChange={e=>setMountDraft({...mountDraft,height:Number(e.target.value)})}/></label>}
+        {mountDialog==='duct'&&<label className="field">Направление<select aria-label="Направление канала" value={mountDraft.width>=mountDraft.height?'horizontal':'vertical'} onChange={()=>setMountDraft({...mountDraft,width:mountDraft.height,height:mountDraft.width})}><option value="horizontal">Горизонтально</option><option value="vertical">Вертикально</option></select></label>}
         <label className="field">X, мм<input aria-label="X монтажного элемента, мм" type="number" value={mountDraft.x} onChange={e=>setMountDraft({...mountDraft,x:Number(e.target.value)})}/></label>
         <label className="field">Y, мм<input aria-label="Y монтажного элемента, мм" type="number" value={mountDraft.y} onChange={e=>setMountDraft({...mountDraft,y:Number(e.target.value)})}/></label>
       </div><div className="import-actions"><button className="button secondary" onClick={()=>setMountDialog(null)}>Отмена</button><button className="button primary" onClick={applyMountDialog}>{mountDialog==='duct'?'Создать канал':mountDialog==='rail'?'Создать рейку':'Создать панель'}</button></div></section></div>}

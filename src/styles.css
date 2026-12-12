@@ -188,3 +188,8 @@ kbd{font-family:Consolas,monospace;border:1px solid #dce1ef;background:#f5f5fa;b
 .home-link{border:0;background:none;font-size:18px;font-weight:750;padding:0;color:var(--ink)}
 .file-busy-overlay{position:fixed;inset:0;z-index:100;background:#f4f5f9aa;display:grid;place-items:center;font-weight:700}
 @media(max-width:650px){.start-content{padding:35px 20px}.start-actions{grid-template-columns:1fr}.start-card{min-height:110px}.start-recovery{align-items:flex-start;flex-direction:column}.start-top{padding:0 20px}}
+
+.locked-object,.locked-object *{pointer-events:none!important}
+.compact-workspace .v02-layers{max-height:clamp(140px,28vh,225px);flex-shrink:0}
+.compact-workspace .layer-row button{padding:3px}
+.compact-workspace .layer-row button:first-child{white-space:nowrap}
