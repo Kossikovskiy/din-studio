@@ -141,6 +141,6 @@ Tasks are carried out in isolated branches/worktrees, with testing, independent 
 
 Do not commit tokens, passwords, private libraries or private projects to Git. Imported files are untrusted data and require validation. Usage rights for third-party shapes, CAD and IFC resources must be verified separately.
 
-The source code license has not yet been approved; Apache 2.0 is a candidate. Do not treat the current repository as a published open-source release.
+The project owner has selected [Apache License 2.0](LICENSE) (SPDX: Apache-2.0) for original source code and contributions that the project has the authority to license. See [NOTICE](NOTICE), [third-party notices and release gates](THIRD_PARTY_NOTICES.md) and [contribution rules](CONTRIBUTING.md). Third-party assets and data retain their own terms; uncleared materials are not covered by this grant. The repository remains private pending release clearance and is not yet a published open-source release.
 
 DIN Studio does not yet perform comprehensive engineering verification of electrical safety. Geometry, routes, bills of materials and future logical checks do not replace review by a qualified designer. Engineering calculations and standards-based validation are reserved for later stages.
