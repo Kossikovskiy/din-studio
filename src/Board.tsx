@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { expandGroups, mountLayer, clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, snapWireAxis, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig, MountElement } from './model';
+import { SmartGuides } from './SmartGuides';
 
 export type Mode = 'select' | 'wire' | 'pan';
 export type Selection = { kind: 'device' | 'wire' | 'mount'; id: string } | null;
@@ -140,8 +141,42 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
   const gesture = useRef<null | { device: Device; start: Point; moved: boolean; ids:string[] } | { pan: View; start: Point } | {marquee:true;start:Point;additive:boolean} | { mount: MountElement; start: Point; moved: boolean } | { resize: MountElement; edge:'start'|'end'; start: Point; startX: number; startWidth: number }>(null);
   const [size, setSize] = useState<Point>({ x: 1, y: 1 });
   const [marquee,setMarquee]=useState<{a:Point;b:Point}|null>(null);
+  const [smartDrag,setSmartDrag]=useState<{id:string;moved:boolean}|null>(null);
+  const [smartMuted,setSmartMuted]=useState(false);
   const cursorPreview = useRef<SVGPathElement>(null);
   const clearPreview=()=>cursorPreview.current?.setAttribute("d","");
+  const cancelGesture = () => {
+    const active = !!(gesture.current || routeDrag.current || endDrag.current);
+    gesture.current = null;
+    routeDrag.current = null;
+    endDrag.current = null;
+    setMarquee(null);
+    setSmartDrag(null);
+    setSmartMuted(false);
+    setRouteGhost(null);
+    setEndGhost(null);
+    if (active) onCancelMove();
+    clearPreview();
+  };
+  const cancelGestureRef = useRef(cancelGesture);
+  cancelGestureRef.current = cancelGesture;
+  const activeSingleDeviceDrag = () => {
+    const drag = gesture.current;
+    return !!drag && 'device' in drag && drag.moved && drag.ids.length === 1;
+  };
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { cancelGestureRef.current(); return; }
+      // Alt должен гасить подсказки сразу, без нового pointermove.
+      if (event.key === 'Alt' && activeSingleDeviceDrag()) setSmartMuted(true);
+    };
+    const keyup = (event: KeyboardEvent) => {
+      if (event.key === 'Alt' && activeSingleDeviceDrag()) setSmartMuted(false);
+    };
+    window.addEventListener('keydown', keydown);
+    window.addEventListener('keyup', keyup);
+    return () => { window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); };
+  }, []);
   const fit = enclosure.free ? 0.85 : Math.max(0.025, Math.min(2.35, (size.x - 60) / enclosure.width, (size.y - 70) / enclosure.height));
   const scale = fit * view.zoom;
   const origin=(factor:number)=>enclosure.free?{x:size.x/2,y:size.y/2}:{x:(size.x-enclosure.width*factor)/2,y:(size.y-enclosure.height*factor)/2};
@@ -191,6 +226,8 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     if(!ids.length)return;
     onSelectDevices(ids,false);
     if(layerFlag(project,device.layerId,'locked'))return;
+    setSmartDrag(ids.length===1?{id:device.id,moved:false}:null);
+    setSmartMuted(false);
     gesture.current = { device, start: local(event), moved: false,ids };
     scrollCapture.current!.setPointerCapture(event.pointerId);
   }
@@ -274,7 +311,11 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     if (mode === 'wire' && startPoint && cursorPreview.current){const p=world(point);cursorPreview.current.setAttribute('d',"M"+startPoint.x+' '+startPoint.y+' V'+p.y+' H'+p.x);}
     const drag = gesture.current;
     if (!drag) return;
-    if (done) gesture.current = null;
+    if (done) {
+      gesture.current = null;
+      setSmartDrag(null);
+      setSmartMuted(false);
+    }
     const dx = point.x - drag.start.x;
     const dy = point.y - drag.start.y;
     if ('resize' in drag) {
@@ -293,7 +334,12 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     }
     if ('marquee' in drag){if(done){setMarquee(null);if(Math.hypot(dx,dy)<3){if(!drag.additive)onSelect(null);}else onSelectDevices(devicesInRectangle(project,world(drag.start),world(point)),drag.additive);}else setMarquee({a:drag.start,b:point});return;}
     if ('pan' in drag) { onView({ ...drag.pan, x: drag.pan.x + dx, y: drag.pan.y + dy }); return; }
-    if (Math.hypot(dx, dy) >= 3) drag.moved = true;
+    const justMoved = !drag.moved && Math.hypot(dx, dy) >= 3;
+    if (justMoved) {
+      drag.moved = true;
+      if (!done) setSmartDrag(prev => prev && !prev.moved ? { ...prev, moved: true } : prev);
+    }
+    if (!done && event.altKey !== smartMuted) setSmartMuted(event.altKey);
     if (drag.moved) onMove(drag.device, { x: drag.device.x + dx / scale, y: drag.device.y + dy / scale }, done, event.altKey, drag.ids);
   }
   function drop(event: DragEvent<HTMLDivElement>) {
@@ -337,7 +383,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     </g>;
   }
   return <div ref={surface} className={`board board-${mode}`} onDragOver={event => event.preventDefault()} onDrop={drop}>
-    <svg ref={scrollCapture} width="100%" height="100%" aria-label="Рабочее поле щита" onPointerDown={panStart} onPointerMove={event => move(event, false)} onPointerUp={event => move(event, true)} onPointerCancel={() => { gesture.current = null; setMarquee(null); routeDrag.current=null;setRouteGhost(null); endDrag.current=null;setEndGhost(null); onCancelMove();clearPreview(); }} onPointerLeave={clearPreview}>
+    <svg ref={scrollCapture} width="100%" height="100%" aria-label="Рабочее поле щита" onPointerDown={panStart} onPointerMove={event => move(event, false)} onPointerUp={event => move(event, true)} onPointerCancel={cancelGesture} onPointerLeave={clearPreview}>
       <defs>
         <pattern id="small-grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" stroke="#e1e5f1" fill="none" /></pattern>
         <pattern id="large-grid" width="80" height="80" patternUnits="userSpaceOnUse"><rect width="80" height="80" fill="url(#small-grid)"/><path d="M80 0H0V80" stroke="#d4daea" fill="none"/></pattern>
@@ -368,6 +414,7 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
         </g>}
         {mode==="wire" && startPoint && <path key={start!.device+":"+start!.side+":"+start!.pole} ref={cursorPreview} d="" fill="none" stroke="#6651df" strokeWidth="1.4" strokeDasharray="3 2" pointerEvents="none" />}
         {figures.filter(({ model }) => !model.graphic).map(drawDevice)}
+        {smartDrag && smartDrag.moved && !smartMuted && <SmartGuides devices={devices} project={project} draggedId={smartDrag.id} scale={scale} />}
         {mode==='select'&&wires.filter(v=>v.selected&&!layerFlag(project,v.wire.layerId,'locked')).flatMap(({wire,points})=>{const last=points[points.length-1];return [
           // Ручки рисуются поверх фигур устройств: иначе аппарат, нарисованный
           // позже, перекрывает ручку и её нельзя схватить мышью.
