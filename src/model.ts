@@ -658,7 +658,7 @@ export function findEndpointAt(devices: Device[], point: Point, radius: number):
 }
 /** Перенос конца жилы на найденный контакт: сохраняет ID, маркировку и точки трассы,
  *  сбрасывает импортированную трассу, чтобы маршрут пересчитался под новый контакт. */
-export function retargetWire(wire: Wire, end: 'start' | 'end', target: Endpoint, wires: Wire[]): { wire: Wire } | { error: string } {
+export function retargetWire(wire: Wire, end: 'start' | 'end', target: Endpoint, wires: Wire[], devices?: Device[]): { wire: Wire } | { error: string } {
   const other = end === 'start' ? wire.to : wire.from;
   const current = end === 'start' ? wire.from : wire.to;
   if (equalEndpoint(current, target)) return { wire };
@@ -672,9 +672,20 @@ export function retargetWire(wire: Wire, end: 'start' | 'end', target: Endpoint,
     end: end === 'end' ? '' : wire.sourceEndLabels.end,
   };
   const sourceEndLabels = stale && (stale.start || stale.end) ? stale : undefined;
-  return { wire: end === 'start'
-    ? { ...wire, from: target, sourceRoute: undefined, sourceEndLabels }
-    : { ...wire, to: target, sourceRoute: undefined, sourceEndLabels } };
+  const next:Wire={...wire,[end==='start'?'from':'to']:target,sourceRoute:undefined,sourceEndLabels};
+  // The bend at the end of a vertical lead follows its terminal, not the old contact.
+  if(devices&&wire.waypoints?.length){
+    const oldX=terminalGeometry(devices,wire,end,wires).x;
+    const newX=terminalGeometry(devices,next,end,wires.map(w=>w.id===wire.id?next:w)).x;
+    const bends=wire.waypoints.slice();
+    const step=end==='start'?1:-1;
+    for(let i=step===1?0:bends.length-1;i>=0&&i<bends.length;i+=step){
+      if(Math.abs(bends[i].x-oldX)>0.1)break;
+      bends[i]={...bends[i],x:newX};
+    }
+    next.waypoints=compactPoints(bends);
+  }
+  return {wire:next};
 }
 export function terminalGeometry(devices:Device[],wire:Wire,end:'start'|'end',wires:Wire[]=[]){
  const endpoint=end==='start'?wire.from:wire.to,p=contactPoint(devices,endpoint),dir=endpoint.side==='top'?-1:1,group=sharedFerrule(wires,wire,end),offset=terminalOffset(wires,wire,endpoint),has=ferrulePresent(wire,end);

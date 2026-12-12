@@ -313,3 +313,21 @@ test('wire endpoint handles are painted after device figures',()=>{
   assert.ok(handles>0&&figures>0);
   assert.ok(handles>figures,'ручки data-wire-end должны рисоваться поверх фигур устройств');
 });
+
+test('DIN-0013: reconnect either end twice without a step at the old terminal',()=>{
+  const devices=['a','b','c'].map((id,i)=>device(id,'mcb1',i*60,40));
+  const e=(device,side)=>({device,side,pole:0});
+  for(const end of ['start','end']){
+    const w={id:'lead',index:1,from:e('a','bottom'),to:e('b','bottom'),color:m.wireColors[0].value,section:1.5};
+    const x=id=>m.contactPoint(devices,e(id,'bottom')).x;
+    w.waypoints=[{x:x('a'),y:200},{x:x('b'),y:200}];
+    const before=structuredClone(w);
+    const moved=m.retargetWire(w,end,e('c','bottom'),[w],devices).wire;
+    const expected=[{x:x(end==='start'?'c':'a'),y:200},{x:x(end==='end'?'c':'b'),y:200}];
+    assert.deepEqual(moved.waypoints,expected);
+    const path=m.wireRoute(devices,moved);
+    assert.ok(path.every(p=>expected.some(b=>b.x===p.x)));
+    assert.deepEqual(m.retargetWire(moved,end,end==='start'?w.from:w.to,[moved],devices).wire.waypoints,w.waypoints);
+    assert.deepEqual(w,before);
+  }
+});

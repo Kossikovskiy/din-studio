@@ -304,7 +304,7 @@ function App({initial}:{initial:Project|null}) {
     const target=findEndpointAt(project.devices.filter(d=>visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')),point,END_SNAP_RADIUS);
     if(!target){setError('Отпустите конец жилы на контакте аппарата.');return;}
     if(equalEndpoint(end==='start'?wire.from:wire.to,target)){setSelection({kind:'wire',id:wire.id});return;}
-    const result=retargetWire(wire,end,target,project.wires);
+    const result=retargetWire(wire,end,target,project.wires,project.devices);
     if('error' in result){setError(result.error);return;}
     updateWire(result.wire);
     setSelection({kind:'wire',id:wire.id});

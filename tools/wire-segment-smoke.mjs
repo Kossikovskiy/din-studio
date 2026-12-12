@@ -59,5 +59,22 @@ try {
   assert.equal(await path(),moved);
   await drag(x,y,0,-36);
   assert.equal(await path(),original);
-  console.log('DIN-0007 OK');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(100);
+  assert.equal(await path(),moved);
+  await page.mouse.click(start.x,start.y+40);
+  const tip=page.locator('[data-wire-end="start"]');
+  const bend=page.locator('circle[aria-label="Переместить точку маршрута 1"]');
+  const lane=await bend.getAttribute('cy');
+  const scale=await wire.evaluate(n=>n.getScreenCTM().a);
+  for(const dx of [18,-18]){
+    const oldX=Number(await tip.getAttribute('cx'));
+    const b=await tip.boundingBox();
+    await drag(b.x+b.width/2,b.y+b.height/2,dx*scale,0);
+    assert.equal(Number(await tip.getAttribute('cx')),oldX+dx);
+    assert.equal(Number(await bend.getAttribute('cx')),oldX+dx);
+    assert.equal(await bend.getAttribute('cy'),lane);
+  }
+  assert.equal(await path(),moved);
+  console.log('DIN-0007 + DIN-0013 OK');
 } finally { await browser.close(); }
