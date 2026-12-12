@@ -203,3 +203,11 @@ kbd{font-family:Consolas,monospace;border:1px solid #dce1ef;background:#f5f5fa;b
 .clipboard-actions{display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;border-bottom:1px solid var(--edge);flex:none}
 .clipboard-actions button{background:#f5f5ff;color:#4435a4;border:1px solid #dad6fa;border-radius:5px;font:inherit;font-size:11px;padding:5px 7px;cursor:pointer}
 .clipboard-actions button:hover{background:#e5e1ff}
+.din-context{z-index:500;box-sizing:border-box;width:min(236px,calc(100vw - 8px));max-height:calc(100dvh - 8px);overflow:auto;background:#fff;border:1px solid #dce1ef;border-radius:10px;box-shadow:0 8px 28px #16244826,0 2px 6px #16244810;padding:5px}
+.din-context button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:7px 9px;min-height:30px;border:0;border-radius:5px;background:transparent;font:inherit;font-size:12px;color:#22304c;text-align:left;cursor:pointer}
+.din-context button:enabled:is(:hover,:focus-visible){background:#efedff;color:#4939bc;outline:none}
+.din-context button:disabled{color:#8994a8;cursor:default}
+.din-context button.danger{color:#b92c41}
+.din-context button.danger:is(:hover,:focus-visible){background:#fff0f0;color:#ac162d}
+.din-context hr{margin:4px 6px;border:0;border-top:1px solid #e6e9f1}
+.din-context kbd{font:inherit;font-size:11px;opacity:.72}

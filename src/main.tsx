@@ -1,3 +1,5 @@
+import { ContextMenu, type MenuItem } from './ContextMenu';
+import { contextTarget } from './contextTarget';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode, CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -99,6 +101,7 @@ function App({initial}:{initial:Project|null}) {
   const [groupGhost,setGroupGhost]=useState<Project|null>(null);
   const [clipboard,setClipboard]=useState<DeviceClipboard|null>(null);
   const pointer=useRef<Point|null>(null);
+  const [menu,setMenu]=useState<Point|null>(null);
   function setSelection(next:Selection){
     if(next?.kind==='device'&&project.devices.find(d=>d.id===next.id)?.layoutGroup){selectDevices([next.id],false);return;}
     setSelectionBase(next);setSelectedIds(next?.kind==='device'?[next.id]:[]);}
@@ -272,7 +275,7 @@ function App({initial}:{initial:Project|null}) {
     try{const result=changeMount(project,selectedMount.id,{...selectedMount,...patch});commit(result.project);setError('');if(result.overflow.length)setNotice('За границами монтажного элемента: '+result.overflow.length+'. Оборудование не удалено.');}
     catch(reason){setError(reason instanceof Error?reason.message:'Не удалось изменить монтажный элемент');}
   }
-  function openMountDialog(kind:MountKind){
+  function openMountDialog(kind:MountKind,at?:Point){
     if(layerFlag(project,mountLayer(kind),'locked')||layerFlag(project,mountLayer(kind),'hidden')){
       setError('Для добавления элемента покажите и разблокируйте его слой.');return;
     }
@@ -280,6 +283,10 @@ function App({initial}:{initial:Project|null}) {
     const width=Math.max(10,Math.min(enclosure.free?600:enclosure.width-60,600));
     const height=kind==='rail'?RAIL_HEIGHT:kind==='duct'?Math.min(40,width):Math.max(10,Math.min(enclosure.free?1000:enclosure.height-60,1000));
     setMountDraft({id:'',kind,name:mountKindLabels[kind]+' '+count,x:30,y:Math.min(30+(count-1)*120,Math.max(30,enclosure.height-height-30)),width,height});
+    if(at)setMountDraft(d=>({...d,
+      x:Math.round((enclosure.free?at.x:clamp(at.x,0,Math.max(0,enclosure.width-width)))*10)/10,
+      y:Math.round((enclosure.free?at.y:clamp(at.y,0,Math.max(0,enclosure.height-height)))*10)/10
+    }));
     setMountDialog(kind);setError('');
   }
   function applyMountDialog(){
@@ -337,7 +344,57 @@ function App({initial}:{initial:Project|null}) {
   const selectedGroups=new Set(project.devices.filter(d=>d.layoutGroup&&selectedIds.includes(d.id)).map(d=>d.layoutGroup));
   const hasGroups=selectedGroups.size>0;
   const singleGroup=selectedGroups.size===1&&selectedIds.every(id=>project.devices.find(d=>d.id===id)?.layoutGroup);
-  function editSelection(action:'copy'|'cut'|'paste'|'group'|'ungroup'){
+  function canvasPoint(at:Point|null){
+    const world=canvasArea.current?.querySelector<SVGGElement>('[data-world]')?.getScreenCTM();
+    return at&&world?new DOMPoint(at.x,at.y).matrixTransform(world.inverse()):undefined;
+  }
+  function openContext(e:React.MouseEvent){
+    const target=contextTarget(e.target);
+    if(!target)return;
+    e.preventDefault();
+    if(mode!=='select'){changeTool('select');return;}
+    if(target.kind==='device'){
+      if(!selectedIds.includes(target.id)){
+        const ids=expandGroups(project,[target.id]);
+        if(!ids.length){setError('В группе есть скрытые или заблокированные фигуры.');return;}
+        selectDevices(ids,false);
+      }
+    }else if(target.kind==='canvas')setSelection(null);
+    else setSelection(target);
+    setMenu({x:e.clientX,y:e.clientY});
+  }
+  function contextItems(at:Point):MenuItem[]{
+    const items:MenuItem[]=[];
+    const properties={label:'Свойства',run:()=>setRightOpen(true)};
+    const duplicate={label:'Дублировать',shortcut:'Ctrl+D',run:()=>{
+      try{duplicateSelected();}catch(error){setError(error instanceof Error?error.message:'Не удалось создать копию.');}
+    }};
+    if(selectedIds.length){
+      items.push({label:'Копировать',shortcut:'Ctrl+C',run:()=>editSelection('copy')},
+        {label:'Вырезать',shortcut:'Ctrl+X',run:()=>editSelection('cut')},duplicate);
+      if(selectedIds.length>1&&!singleGroup)items.push({label:'Сгруппировать',shortcut:'Ctrl+G',separator:true,run:()=>editSelection('group')});
+      if(hasGroups)items.push({label:'Разгруппировать',shortcut:'Ctrl+Shift+G',run:()=>editSelection('ungroup')});
+      if(selectedIds.length>1&&!singleGroup)items.push({label:'Выравнивание и зазоры',run:()=>setRightOpen(true)});
+    }else if(selectedMount){
+      if(selectedMount.kind==='duct')items.push({label:'Повернуть на 90°',run:()=>applyMount({width:selectedMount.height,height:selectedMount.width})});
+      items.push(duplicate);
+    }else if(selectedWire){
+      items.push({label:'Автоматический маршрут',disabled:!selectedWire.waypoints?.length&&!selectedWire.sourceRoute?.length,run:()=>updateWire({...selectedWire,waypoints:[]})});
+    }else{
+      items.push({label:'Вставить',shortcut:'Ctrl+V',disabled:!clipboard,run:()=>editSelection('paste',at)},
+        {label:'Выделить всё',shortcut:'Ctrl+A',run:()=>selectDevices(project.devices.map(d=>d.id),false)},
+        {label:'Монтажная панель',separator:true,run:()=>openMountDialog('panel',canvasPoint(at))},
+        {label:'DIN-рейка',run:()=>openMountDialog('rail',canvasPoint(at))},
+        {label:'Кабельный канал',run:()=>openMountDialog('duct',canvasPoint(at))},
+        {label:'Показать весь щит',separator:true,run:fitBoard},
+        {label:'Отменить',shortcut:'Ctrl+Z',disabled:!past.length,run:undo},
+        {label:'Повторить',shortcut:'Ctrl+Y',disabled:!future.length,run:redo});
+      return items;
+    }
+    items.push({...properties,separator:true},{label:'Удалить',danger:true,shortcut:'Del',run:removeSelection});
+    return items;
+  }
+  function editSelection(action:'copy'|'cut'|'paste'|'group'|'ungroup',at=pointer.current){
     try{
       setError('');
       if(action==='group'||action==='ungroup'){
@@ -346,8 +403,7 @@ function App({initial}:{initial:Project|null}) {
         setNotice(action==='group'?'Фигуры объединены.':'Группировка снята.');
       }else if(action==='paste'){
         if(!clipboard)return;
-        const world=canvasArea.current?.querySelector<SVGGElement>('[data-world]')?.getScreenCTM();
-        const point=pointer.current&&world?new DOMPoint(pointer.current.x,pointer.current.y).matrixTransform(world.inverse()):undefined;
+        const point=canvasPoint(at);
         const next=pasteDevices(project,clipboard,point);
         commit(next.project);selectDevices(next.ids,false);
         // After undo, a cut can be pasted again with its original connections.
@@ -475,6 +531,7 @@ function App({initial}:{initial:Project|null}) {
   function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();beginProjectSwitch();setProjectKey(key=>key+1);setRecovery(project);setNativeFile(null);setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
+      if(menu)return;
       if(busyRef.current){event.preventDefault();return;}
       if(event.ctrlKey||event.metaKey){if(event.code==='KeyO'){event.preventDefault();chooseOpen();return;}if(event.code==='KeyS'){event.preventDefault();saveFile(event.shiftKey);return;}}
       if(home)return;
@@ -607,7 +664,8 @@ function App({initial}:{initial:Project|null}) {
             {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
           </div><span className="toolbar-divider"/><div className="toolbar-group"><button className="tool" title="Добавить монтажную панель внутри корпуса" aria-label="Добавить монтажную панель" onClick={() => openMountDialog('panel')}>Панель</button><button className="tool" title="Добавить отдельную DIN-рейку" aria-label="Добавить DIN-рейку" onClick={() => openMountDialog('rail')}>DIN-рейка</button><button className="tool" title="Добавить кабельный канал" aria-label="Добавить кабельный канал" onClick={()=>openMountDialog('duct')}>Канал</button></div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
           {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button></div>
-          <div className="canvas-wrap" ref={canvasArea} onPointerMove={e=>{pointer.current={x:e.clientX,y:e.clientY};}} onPointerLeave={()=>{pointer.current=null;}}>
+          <div className="canvas-wrap" onContextMenu={openContext} ref={canvasArea} onPointerMove={e=>{pointer.current={x:e.clientX,y:e.clientY};}} onPointerLeave={()=>{pointer.current=null;}}>
+            {menu&&<ContextMenu x={menu.x} y={menu.y} items={contextItems(menu)} onClose={()=>setMenu(null)}/>}
             <Board project={displayProject} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onMoveMount={moveMountBy} onResizeMount={resizeMountBy} onCancelMove={() => {setGhost(null);setGroupGhost(null);setMountGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} onMoveWireEnd={moveWireEnd} />
             <div className="zoom"><IconButton title="Уменьшить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom / 1.2, 0.55, maxZoom) })}><Minus size={16}/></IconButton><span>{Math.round(view.zoom * 100)}%</span><IconButton title="Увеличить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom * 1.2, 0.55, maxZoom) })}><Plus size={16}/></IconButton><i/><IconButton title="Показать весь щит" onClick={fitBoard}><Crosshair size={16}/></IconButton></div>
           </div>
