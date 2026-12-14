@@ -22,7 +22,7 @@
     "build": "tsc && vite build && node tools/embed-visio.mjs && node tools/embed-terminal-visuals.mjs",
     "dev": "vite",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test tests/",
+    "test": "node --test \"tests/**/*.test.mjs\"",
     "test:smoke": "node tools/panel-interaction-smoke.mjs",
     "smoke": "node tools/smoke-browser.mjs",
     "check:transparency": "node tools/check-transparency.mjs",
