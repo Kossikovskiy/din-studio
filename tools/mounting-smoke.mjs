@@ -51,7 +51,7 @@ const drag = async (from, to) => {
   await page.mouse.up();
   await page.waitForTimeout(180);
 };
-const mounts = () => page.$$eval('[data-mount]', list => list.map(g => {
+const mounts = () => page.$$eval('[data-mount-kind]', list => list.map(g => {
   const rect = g.querySelector('[data-mount-surface]');
   return { id: g.getAttribute('data-mount'), kind: g.getAttribute('data-mount-kind'),
     x: +rect.getAttribute('x'), y: +rect.getAttribute('y'), width: +rect.getAttribute('width'), height: +rect.getAttribute('height') };
