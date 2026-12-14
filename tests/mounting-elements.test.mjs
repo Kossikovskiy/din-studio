@@ -142,3 +142,18 @@ test('panel equipment is distinguished from DIN and free figures and does not ch
     assert.deepEqual([m.projectEnclosure(view).width,m.projectEnclosure(view).height],[1000,1600]);
   }
 });
+
+test('group translation rebinds both devices and detaches them from the old rail',()=>{
+  const first=m.createMount(base(),{kind:'rail',name:'A',x:60,y:300,width:500});
+  const second=m.createMount(first.project,{kind:'rail',name:'B',x:60,y:500,width:500});
+  const devices=['a','b'].map((id,i)=>device(id,'din-slot',110+i*60,300+m.RAIL_HEIGHT/2-30,{mountId:first.mount.id}));
+  const project={...second.project,devices};
+  const moved=m.translateSelection(project,['a','b'],{x:0,y:200});
+  assert.deepEqual(moved.devices.map(d=>d.mountId),[second.mount.id,second.mount.id]);
+  assert.deepEqual(round(moved).devices.map(d=>d.mountId),[second.mount.id,second.mount.id]);
+  const oldRailMoved=m.moveMount(moved,first.mount.id,{x:70,y:310}).project;
+  assert.deepEqual(oldRailMoved.devices,moved.devices);
+  const detached=m.translateSelection(moved,['a','b'],{x:0,y:100});
+  assert.deepEqual(detached.devices.map(d=>d.mountId),[undefined,undefined]);
+  assert.deepEqual(project.devices.map(d=>d.mountId),[first.mount.id,first.mount.id]);
+});

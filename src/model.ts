@@ -895,7 +895,7 @@ export function translateSelection(project:Project,ids:string[],delta:Point):Pro
  const external=project.devices.filter(d=>!selected.has(d.id)),board=projectEnclosure(project);
  const devices=moving.map(d=>({...d,x:d.x+delta.x,y:d.y+delta.y}));
  if(devices.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,external)||(!board.free&&(d.x<0||d.y<0||d.x+m.width>board.width||d.y+m.height>board.height))||d.x < -FREE_LIMIT||d.y < -FREE_LIMIT||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT;}))return;
- const map=new Map(devices.map(d=>[d.id,d]));
+ const map=new Map(devices.map(d=>[d.id,delta.x||delta.y?bindDeviceMount(project,d):d]));
  return {...project,devices:project.devices.map(d=>map.get(d.id)??d),wires:project.wires.map(w=>selected.has(w.from.device)&&selected.has(w.to.device)&&!layerFlag(project,w.layerId,'locked')?{...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({x:p.x+delta.x,y:p.y+delta.y}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({x:p.x+delta.x,y:p.y+delta.y}))}:{})}:w)};
 }
 export function devicesInRectangle(project:Project,a:Point,b:Point):string[]{
