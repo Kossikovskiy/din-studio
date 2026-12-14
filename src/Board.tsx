@@ -89,6 +89,7 @@ const WireDecorations = memo(function WireDecorations({wire,points,project,devic
 const WireStroke = memo(function WireStroke({wire,points,selected=false}:{wire:Wire;points:Point[];selected?:boolean}){const s=wireStyle(wire),width=s.lineWidth/3.78,path=pathData(points,s.rounding/3.78);return <><path d={path} fill="none" stroke={selected?'#b2a5f5':'#f5f6fa'} strokeWidth={width+(selected?1.8:1.4)} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke="#85909e" strokeWidth={width+.35} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke={wire.color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"/>{wire.color==='#93ad23'&&<path d={path} fill="none" stroke="#e8ce2d" strokeWidth={width} strokeDasharray="4 4" strokeLinecap="butt"/>}</>;});
 
 type Props = {
+  committedProject?: Project;
   project: Project; devices: Device[]; selection: Selection; selectedIds:string[]; showContacts:boolean; mode: Mode; start: Endpoint | null; view: View;
   onSelect: (selection: Selection) => void; onSelectDevices:(ids:string[],additive:boolean)=>void; onContact: (endpoint: Endpoint) => void;
   onMove: (device: Device, position: Point, done: boolean, free: boolean, ids:string[]) => void;
@@ -132,7 +133,7 @@ function DeviceLabel({ device }: { device: Device }) {
   return device.label ? <text x={model.width / 2} y="-6" textAnchor="middle" className="device-label">{device.label}</text> : null;
 }
 
-export function Board({ project, devices, selection, selectedIds, showContacts, mode, start, view, onSelect, onSelectDevices, onContact, onMove, onMoveMount, onResizeMount, onCancelMove, onView, onAdd, onRouteChange, onMoveWireEnd }: Props) {
+export function Board({ project, committedProject, devices, selection, selectedIds, showContacts, mode, start, view, onSelect, onSelectDevices, onContact, onMove, onMoveMount, onResizeMount, onCancelMove, onView, onAdd, onRouteChange, onMoveWireEnd }: Props) {
   const enclosure = projectEnclosure(project);
   const surface = useRef<HTMLDivElement>(null);
   const scrollCapture = useRef<SVGSVGElement>(null);
@@ -350,7 +351,9 @@ export function Board({ project, devices, selection, selectedIds, showContacts, 
     onAdd(model.id, { x: point.x - model.width / 2, y: point.y - model.height / 2 });
   }
 
-  const routedWires=useMemo(()=>project.wires.filter(w=>visibleWire(project,w)).map(wire=>({wire,points:wireRoute(devices,routeGhost?.id===wire.id?routeGhost:wire,project)})),[project,devices,routeGhost]);
+  const routingProject=committedProject??project;
+  const routingDevices=committedProject?.devices??devices;
+  const routedWires=useMemo(()=>routingProject.wires.filter(w=>visibleWire(routingProject,w)).map(wire=>({wire,points:wireRoute(routingDevices,routeGhost?.id===wire.id?routeGhost:wire,routingProject)})),[routingProject,routingDevices,routeGhost]);
   const wires=routedWires.map(w=>({...w,selected:selection?.kind==='wire'&&w.wire.id===selection.id}));
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
   useEffect(()=>{clearPreview();},[start,mode,startPoint?.x,startPoint?.y,scale,offset.x,offset.y]);
