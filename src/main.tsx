@@ -100,9 +100,9 @@ function IconButton({ title, children, onClick, disabled }: { title: string; chi
   return <button className="icon-button" type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled}>{children}</button>;
 }
 
-function App({initial}:{initial:Project|null}) {
+function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRoutingCatalog?:string}) {
   const [project,setProject]=useState<Project>(()=>blankProject('Новый проект','free'));
-  const routeSnapshot = useRouteSnapshot(project);
+  const routeSnapshot = useRouteSnapshot(project, embeddedRoutingCatalog);
   const routePending = routeSnapshot === undefined;
   const [home,setHome]=useState(true);
   const [recovery,setRecovery]=useState<Project|null>(initial);
@@ -743,7 +743,7 @@ function App({initial}:{initial:Project|null}) {
             <Board project={displayProject} committedProject={ghost||groupGhost||mountGhost?project:undefined} routeSnapshot={routeSnapshot} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onMoveMount={moveMountBy} onResizeMount={resizeMountBy} onCancelMove={() => {setGhost(null);setGroupGhost(null);setMountGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} onMoveWireEnd={moveWireEnd} />
             <div className="zoom"><IconButton title="Уменьшить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom / 1.2, 0.55, maxZoom) })}><Minus size={16}/></IconButton><span>{Math.round(view.zoom * 100)}%</span><IconButton title="Увеличить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom * 1.2, 0.55, maxZoom) })}><Plus size={16}/></IconButton><i/><IconButton title="Показать весь щит" onClick={fitBoard} disabled={routePending}><Crosshair size={16}/></IconButton></div>
           </div>
-          <div className="statusbar"><span>{status}</span><span>{project.devices.length} мод. <b>·</b> {project.wires.length} пров. <b>·</b> {millimeters(length)} мм</span></div>
+          <div className="statusbar"><span>{status}</span><span>{project.devices.length} мод. <b>·</b> {project.wires.length} пров. <b>·</b> {routePending ? 'Расчёт маршрутов…' : millimeters(length)+' мм'}</span></div>
         </section>
 
         {rightOpen&&<div className="pane-grip right-grip" role="separator" aria-label="Ширина свойств" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'right')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
@@ -830,7 +830,7 @@ function App({initial}:{initial:Project|null}) {
       </main> : <main className="worksheet">
         <div className="worksheet-header"><div><h1>Ведомость проекта</h1><p>{project.title}</p></div><button className="button primary" onClick={exportCsv} disabled={routePending}><ArrowDownToLine size={17}/> Скачать CSV</button></div>
         <section className="table-card"><h2>Оборудование</h2><div className="table-scroll"><table><thead><tr><th>Наименование</th><th>Модель</th><th>Количество, шт.</th></tr></thead><tbody>{equipment.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.code}</td><td>{item.count}</td></tr>)}</tbody></table>{!equipment.length && <p>Оборудование ещё не добавлено.</p>}</div></section>
-        <section className="table-card"><h2>Провода <span>{millimeters(exportLength)} мм всего</span></h2><div className="table-scroll"><table><thead><tr><th>№</th><th>Тип / жила</th><th>Откуда</th><th>Куда</th><th>Сечение, мм²</th><th>Цвет</th><th>Длина, мм</th><th>Маркировка</th></tr></thead><tbody>{exportWires.map((wire, i) => <tr key={wire.id}><td>{wireIndex(project.wires,wire)}</td><td>{wireKindName(wire)}{wire.conductor?` · ${wire.conductor}`:''}</td><td>{endpointName(project.devices, wire.from)}</td><td>{endpointName(project.devices, wire.to)}</td><td>{wire.section.toLocaleString('ru')}</td><td><span className="swatch" style={{ backgroundColor: wire.color }}/>{wireColors.find(color => color.value === wire.color)?.label}</td><td>{millimeters(routeLength(routeSnapshot?.get(wire.id)??[]))}</td><td>{wireLabel(project.devices,wire,project.wires,'start')} / {wireLabel(project.devices,wire,project.wires,'end')}</td></tr>)}</tbody></table>{!exportWires.length && <p>Провода ещё не добавлены.</p>}</div></section><section className="table-card"><h2>Наконечники</h2><div className="table-scroll"><table><thead><tr><th>Тип и сечение</th><th>Количество, шт.</th></tr></thead><tbody>{ferruleSummary(exportWires).map(f=><tr key={f.name}><td>{f.name}</td><td>{f.count}</td></tr>)}</tbody></table></div></section>
+        <section className="table-card"><h2>Провода <span>{routePending ? 'Расчёт маршрутов…' : millimeters(exportLength)+' мм всего'}</span></h2><div className="table-scroll"><table><thead><tr><th>№</th><th>Тип / жила</th><th>Откуда</th><th>Куда</th><th>Сечение, мм²</th><th>Цвет</th><th>Длина, мм</th><th>Маркировка</th></tr></thead><tbody>{exportWires.map((wire, i) => <tr key={wire.id}><td>{wireIndex(project.wires,wire)}</td><td>{wireKindName(wire)}{wire.conductor?` · ${wire.conductor}`:''}</td><td>{endpointName(project.devices, wire.from)}</td><td>{endpointName(project.devices, wire.to)}</td><td>{wire.section.toLocaleString('ru')}</td><td><span className="swatch" style={{ backgroundColor: wire.color }}/>{wireColors.find(color => color.value === wire.color)?.label}</td><td>{routePending ? '—' : millimeters(routeLength(routeSnapshot?.get(wire.id)??[]))}</td><td>{wireLabel(project.devices,wire,project.wires,'start')} / {wireLabel(project.devices,wire,project.wires,'end')}</td></tr>)}</tbody></table>{!exportWires.length && <p>Провода ещё не добавлены.</p>}</div></section><section className="table-card"><h2>Наконечники</h2><div className="table-scroll"><table><thead><tr><th>Тип и сечение</th><th>Количество, шт.</th></tr></thead><tbody>{ferruleSummary(exportWires).map(f=><tr key={f.name}><td>{f.name}</td><td>{f.count}</td></tr>)}</tbody></table></div></section>
       </main>}
       </>}
       {fileBusy&&<div className="file-busy-overlay" role="status">Операция с файлом…</div>}
@@ -863,12 +863,14 @@ function App({initial}:{initial:Project|null}) {
 async function boot(){
   const root=document.getElementById('root')!;
   const embedded=document.getElementById('din-embedded-library');
+  let embeddedRoutingCatalog:string|undefined;
   try{
     if(embedded){
       root.textContent='Загрузка встроенной библиотеки оборудования…';
       const bytes=Uint8Array.from(atob(embedded.textContent!.trim()),c=>c.charCodeAt(0));
       const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      registerEmbeddedFigures(await new Response(stream).text());
+      embeddedRoutingCatalog=await new Response(stream).text();
+      registerEmbeddedFigures(embeddedRoutingCatalog);
       embedded.remove();
     }
     const terminalVisuals=document.getElementById('din-terminal-visuals');
@@ -880,7 +882,7 @@ async function boot(){
       terminalVisuals.remove();
     }
     const initial=await loadProjectLocal();
-    createRoot(root).render(<App initial={initial}/>);
+    createRoot(root).render(<App initial={initial} embeddedRoutingCatalog={embeddedRoutingCatalog}/>);
   }catch(error){root.textContent='Не удалось загрузить встроенную библиотеку: '+(error instanceof Error?error.message:String(error));}
 }
 void boot();
