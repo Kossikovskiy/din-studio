@@ -29,3 +29,15 @@
 - Do not commit graphify-out/ or local graph memory.
 - Existing delegation, security and acceptance rules take priority.
 - Do not install automatic hooks without owner approval.
+
+
+## Ponytail
+
+- Prefer the smallest complete solution.
+- Existing project architecture, approved roadmap, ADRs,
+  delegation rules and acceptance criteria take priority.
+- Never reduce required test coverage or independent review.
+- Do not omit planned architectural interfaces merely because
+  they are intended for subsequent development stages.
+- Do not use Ultra mode without explicit owner approval.
+- Minimal implementation does not mean incomplete implementation.
