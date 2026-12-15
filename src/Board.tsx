@@ -90,6 +90,7 @@ const WireStroke = memo(function WireStroke({wire,points,selected=false}:{wire:W
 
 type Props = {
   committedProject?: Project;
+  routeSnapshot: ReadonlyMap<string, Point[]> | undefined;
   project: Project; devices: Device[]; selection: Selection; selectedIds:string[]; showContacts:boolean; mode: Mode; start: Endpoint | null; view: View;
   onSelect: (selection: Selection) => void; onSelectDevices:(ids:string[],additive:boolean)=>void; onContact: (endpoint: Endpoint) => void;
   onMove: (device: Device, position: Point, done: boolean, free: boolean, ids:string[]) => void;
@@ -99,7 +100,7 @@ type Props = {
   onMoveWireEnd:(wire:Wire,end:'start'|'end',point:Point)=>void;
 };
 
-export const BoardArt = memo(function BoardArt({ devices, project, print = false }: { devices: Device[]; project: Project; print?: boolean }) {
+export const BoardArt = memo(function BoardArt({ devices, project, routeSnapshot, print = false }: { devices: Device[]; project: Project; routeSnapshot?: ReadonlyMap<string, Point[]>; print?: boolean }) {
   const enclosure = projectEnclosure(project);
   const figures = useMemo(()=>devices.filter(device=>visibleDevice(project,device)).map(device => ({ device, model: deviceModel(device)! })),[project,devices]);
   const printFigure = ({ device, model }: (typeof figures)[number]) =>
@@ -121,7 +122,7 @@ export const BoardArt = memo(function BoardArt({ devices, project, print = false
     {print && <>
       {drawingMounts(project).map(mount => <MountDrawing key={mount.id} mount={mount} />)}
       {figures.filter(({ model }) => model.graphic).map(printFigure)}
-      {project.wires.filter(w=>visibleWire(project,w)).map(wire => {const points=wireRoute(devices,wire,project);return <g key={wire.id}><WireStroke wire={wire} points={points}/><WireDecorations wire={wire} points={points} project={project} devices={devices}/></g>;})}
+      {project.wires.filter(w=>visibleWire(project,w)).flatMap(wire => {const points=routeSnapshot?.get(wire.id);return points?[<g key={wire.id}><WireStroke wire={wire} points={points}/><WireDecorations wire={wire} points={points} project={project} devices={devices}/></g>]:[];})}
       {figures.filter(({ model }) => !model.graphic).map(printFigure)}
     </>}
   </>;
@@ -133,7 +134,7 @@ function DeviceLabel({ device }: { device: Device }) {
   return device.label ? <text x={model.width / 2} y="-6" textAnchor="middle" className="device-label">{device.label}</text> : null;
 }
 
-export function Board({ project, committedProject, devices, selection, selectedIds, showContacts, mode, start, view, onSelect, onSelectDevices, onContact, onMove, onMoveMount, onResizeMount, onCancelMove, onView, onAdd, onRouteChange, onMoveWireEnd }: Props) {
+export function Board({ project, committedProject, routeSnapshot, devices, selection, selectedIds, showContacts, mode, start, view, onSelect, onSelectDevices, onContact, onMove, onMoveMount, onResizeMount, onCancelMove, onView, onAdd, onRouteChange, onMoveWireEnd }: Props) {
   const enclosure = projectEnclosure(project);
   const surface = useRef<HTMLDivElement>(null);
   const scrollCapture = useRef<SVGSVGElement>(null);
@@ -353,7 +354,10 @@ export function Board({ project, committedProject, devices, selection, selectedI
 
   const routingProject=committedProject??project;
   const routingDevices=committedProject?.devices??devices;
-  const routedWires=useMemo(()=>routingProject.wires.filter(w=>visibleWire(routingProject,w)).map(wire=>({wire,points:wireRoute(routingDevices,routeGhost?.id===wire.id?routeGhost:wire,routingProject)})),[routingProject,routingDevices,routeGhost]);
+  const routedWires=useMemo(()=>routingProject.wires.filter(w=>visibleWire(routingProject,w)).flatMap(wire=>{
+    const points=routeGhost?.id===wire.id?wireRoute(routingDevices,routeGhost,routingProject):routeSnapshot?.get(wire.id);
+    return points?[{wire,points}]:[];
+  }),[routingProject,routingDevices,routeGhost,routeSnapshot]);
   const wires=routedWires.map(w=>({...w,selected:selection?.kind==='wire'&&w.wire.id===selection.id}));
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
   useEffect(()=>{clearPreview();},[start,mode,startPoint?.x,startPoint?.y,scale,offset.x,offset.y]);
