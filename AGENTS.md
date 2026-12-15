@@ -10,3 +10,22 @@
 - Изменения небольшими проверяемыми шагами; новые зависимости, миграции и архитектурные решения обосновывать. Не менять несвязанные файлы.
 
 - Перед внедрением Tauri/Rust прочитай docs/desktop-foundation.md. PoC изолировать, не ломать браузерную сборку и не добавлять нативные зависимости в основной код до ADR.
+
+
+## Graphify
+
+- Use the local knowledge graph for initial codebase orientation.
+- Prefer targeted queries: def, callers, callees, affected,
+  tests, importers, outline and chain.
+- Verify important findings against actual source code.
+- The graph is advisory, not a source of truth.
+- Never let graph results replace tests or independent review.
+- If the graph is missing, outdated or incomplete, use normal
+  source inspection.
+- Build the graph locally with:
+  uv tool run --from graphifyy graphify extract . --code-only
+- Update the graph after completing a coherent implementation task.
+- Do not use external LLM backends for graph extraction.
+- Do not commit graphify-out/ or local graph memory.
+- Existing delegation, security and acceptance rules take priority.
+- Do not install automatic hooks without owner approval.
