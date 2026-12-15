@@ -59,6 +59,7 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
 page.setDefaultTimeout(30000);
 const problems = [];
 page.on('pageerror', (error) => problems.push('pageerror: ' + error.message));
+page.on('dialog', dialog => dialog.accept());
 
 const summary = { html: htmlPath, fixture: fixturePath, target, status: 'fail', checks: {} };
 
@@ -268,6 +269,9 @@ try {
 
   await waitPath(target.wireId, oldPath, 'ne');
   const heldPath = await readPath(target.wireId);
+  await page.locator('[data-route-preview] line').first().waitFor({ state: 'visible' });
+  assert.match(await page.locator('.print-layout').textContent(), /Маршруты рассчитываются/, 'Печать ожидания должна сообщать о расчёте');
+  assert.equal(await page.locator('.print-layout svg').count(), 0, 'Печать ожидания показывает неполную схему');
   assert.ok(heldPath !== oldPath,
     `Во время ожидания ответа Worker SVG по-прежнему использует старый точный путь жилы ${target.wireId}`);
 
@@ -324,6 +328,34 @@ try {
     staleResponseDeliveredAndIgnored: pathAfterStale === undoPath,
     redoApplied: redoPath !== undoPath,
   };
+  await page.evaluate(() => { window.__workerRaceSmoke.holdsEnabled = true; });
+  const currentTitle = page.locator('#project-title');
+  await currentTitle.fill('Проект с задержанным ответом');
+  await currentTitle.press('Tab');
+  await page.waitForFunction(() => (window.__workerRaceSmoke?.held.length ?? 0) > 0);
+  const beforeSwitch = await snapshot();
+  const delayedId = beforeSwitch.held[0];
+  const delayedSignature = groupById(beforeSwitch.sends).get(delayedId)?.[0]?.signature;
+  assert.ok(delayedSignature, 'Нет запроса, задержанного перед сменой проекта');
+
+  const replacement = structuredClone(fixture);
+  replacement.title = 'Другой проект для проверки Worker';
+  replacement.wires = replacement.wires.map(wire => ({ ...wire, id: 'replacement-' + wire.id }));
+  await fileInput.setInputFiles({
+    name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replacement)),
+  });
+  await page.waitForFunction(title => document.querySelector('#project-title')?.value === title, replacement.title);
+  assert.equal(await readPath(target.wireId), null, 'Трасса предыдущего проекта видна сразу после открытия другого');
+  await page.evaluate(() => {
+    window.__workerRaceSmoke.holdsEnabled = false;
+    window.__workerRaceSmoke.releaseHeld();
+  });
+  const nextSend = await waitChangedSend(beforeSwitch.sends.map(item => item.requestId), delayedSignature);
+  await waitDelivery(nextSend.requestId);
+  const replacementWireId = 'replacement-' + target.wireId;
+  await waitPath(replacementWireId, '', 'ne');
+  assert.equal(await readPath(target.wireId), null, 'Запоздалый ответ вернул трассу предыдущего проекта');
+  summary.checks.projectSwitchIgnoredStale = true;
   if (problems.length) throw new Error('Ошибки страницы: ' + problems.join(' | '));
   summary.status = 'pass';
 } catch (error) {

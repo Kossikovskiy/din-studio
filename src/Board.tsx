@@ -358,6 +358,19 @@ export function Board({ project, committedProject, routeSnapshot, devices, selec
     const points=routeGhost?.id===wire.id?wireRoute(routingDevices,routeGhost,routingProject):routeSnapshot?.get(wire.id);
     return points?[{wire,points}]:[];
   }),[routingProject,routingDevices,routeGhost,routeSnapshot]);
+  // Пока Worker считает точные трассы (routeSnapshot === undefined), рисуем
+  // дешёвую прямую по текущим контактам. Отдельная группа: не попадает в
+  // длины, выбор, печать, data-wire и ручки; готовый снимок сразу её убирает.
+  const pendingPreview=useMemo(()=>{
+    if(routeSnapshot!==undefined)return [];
+    const deviceById=new Map(devices.map(device=>[device.id,device]));
+    const validEnd=(end:Endpoint)=>{const device=deviceById.get(end.device);if(!device)return false;const model=deviceModel(device);return !!model&&!!(contactsOn(model,end.side)[end.pole]??model.contacts?.find(c=>c.id===end.contactId));};
+    return project.wires.flatMap(wire=>{
+      if(!visibleWire(project,wire)||wire.id===routeGhost?.id)return [];
+      if(!validEnd(wire.from)||!validEnd(wire.to))return [];
+      return [{wire,from:contactPoint([deviceById.get(wire.from.device)!],wire.from),to:contactPoint([deviceById.get(wire.to.device)!],wire.to)}];
+    });
+  },[routeSnapshot,project,devices,routeGhost]);
   const wires=routedWires.map(w=>({...w,selected:selection?.kind==='wire'&&w.wire.id===selection.id}));
   const startPoint = start && devices.some(device => device.id === start.device) ? contactPoint(devices, start) : null;
   useEffect(()=>{clearPreview();},[start,mode,startPoint?.x,startPoint?.y,scale,offset.x,offset.y]);
@@ -408,6 +421,7 @@ export function Board({ project, committedProject, routeSnapshot, devices, selec
           </g>;
         })}
         {figures.filter(({ model }) => model.graphic).map(drawDevice)}
+        {pendingPreview.length>0&&<g data-route-preview="true" aria-hidden="true" pointerEvents="none">{pendingPreview.map(({wire,from,to})=><line key={wire.id} x1={from.x} y1={from.y} x2={to.x} y2={to.y} fill="none" stroke={wire.color} strokeOpacity={0.35} strokeWidth={wireStyle(wire).lineWidth/3.78} strokeDasharray="4 3" strokeLinecap="round"/>)}</g>}
         {wires.map(({wire,points,selected})=><g key={wire.id} className={layerFlag(project,wire.layerId,'locked')?'locked-object':undefined} {...(layerFlag(project,wire.layerId,'locked')?{inert:true}:{})}>
           <WireStroke wire={wire} points={points} selected={selected}/>
           <path data-wire={wire.id} d={pathData(points,wireStyle(wire).rounding/3.78)} fill="none" stroke="transparent" strokeWidth={Math.max(9,wireStyle(wire).lineWidth/3.78+5)} className="wire-target" style={{cursor:wire.sourceRoute?.length||layerFlag(project,wire.layerId,'locked')?'pointer':'move'}} tabIndex={mode==='select'&&!layerFlag(project,wire.layerId,'locked')?0:-1} role="button" aria-label={`Выбрать провод ${wireIndex(project.wires,wire)}`} onPointerDown={event=>dragWire(event,wire,points)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect({kind:'wire',id:wire.id});}}}/>

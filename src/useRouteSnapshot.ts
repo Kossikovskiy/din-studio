@@ -11,7 +11,8 @@ export interface RouteWorkerSession {
   dispose(): void;
 }
 
-type Snapshot = { project: Project; token: number; map: RoutePoints };
+type State = 'ready' | 'fallback' | 'failed' | 'pending';
+type Snapshot = { project: Project; token: number; map?: RoutePoints; state: State };
 
 const EMPTY_ROUTES: RoutePoints = new Map<string, Point[]>();
 
@@ -30,7 +31,7 @@ const EMPTY_ROUTES: RoutePoints = new Map<string, Point[]>();
 export function useRouteSnapshot(
   project: Project,
   embeddedCatalog?: string,
-): RoutePoints | undefined {
+): { routes?: RoutePoints; state: State } {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
   const sessionRef = useRef<RouteWorkerSession | null>(null);
@@ -41,9 +42,9 @@ export function useRouteSnapshot(
     try {
       const map = new Map<string, Point[]>();
       for (const wire of p.wires) map.set(wire.id, wireRoute(p.devices, wire, p));
-      setSnapshot({ project: p, token, map });
+      setSnapshot({ project: p, token, map, state: 'fallback' });
     } catch {
-      // Синхронная трассировка не удалась — оставляем undefined.
+      setSnapshot({ project: p, token, state: 'failed' });
     }
   }, []);
 
@@ -56,7 +57,7 @@ export function useRouteSnapshot(
 
       return {
         onResult: (p: Project, points: RoutePoints): void => {
-          if (isCurrent(p)) setSnapshot({ project: p, token, map: points });
+          if (isCurrent(p)) setSnapshot({ project: p, token, map: points, state: 'ready' });
         },
         onError: (p: Project, _error: unknown): void => {
           if (isCurrent(p)) applySyncFallback(p, token);
@@ -112,7 +113,7 @@ export function useRouteSnapshot(
   }, [project, embeddedCatalog, makeCallbacks, applySyncFallback]);
 
   if (snapshot && snapshot.project === project && snapshot.token === tokenRef.current) {
-    return snapshot.map;
+    return { routes: snapshot.map, state: snapshot.state };
   }
-  return project.wires.length === 0 ? EMPTY_ROUTES : undefined;
+  return project.wires.length === 0 ? { routes: EMPTY_ROUTES, state: 'ready' } : { state: 'pending' };
 }
