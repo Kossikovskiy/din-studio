@@ -1,0 +1,5 @@
+﻿?? .opencode/agents/din-developer.md
+?? .opencode/agents/din-docs.md
+?? .opencode/agents/din-experiment.md
+?? .opencode/agents/din-reviewer.md
+?? .opencode/agents/din-ux.md

@@ -1,0 +1,6 @@
+diff --git a/tools/mounting-smoke.mjs b/tools/mounting-smoke.mjs
+--- a/tools/mounting-smoke.mjs
++++ b/tools/mounting-smoke.mjs
+@@ -54 +54 @@
+-const mounts = () => page.$$eval('[data-mount]', list => list.map(g => {
++const mounts = () => page.$$eval('[data-mount-kind]', list => list.map(g => {

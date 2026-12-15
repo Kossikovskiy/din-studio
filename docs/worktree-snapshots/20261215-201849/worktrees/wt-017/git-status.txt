@@ -1,0 +1,7 @@
+﻿?? docs/audits/AUD-0001-HANDOFF.md
+?? docs/audits/EQUIPMENT-AUDIT-RESULTS.json
+?? docs/audits/EQUIPMENT-COVERAGE.md
+?? docs/audits/EQUIPMENT-FINDINGS.md
+?? docs/audits/EQUIPMENT-INVENTORY.csv
+?? docs/audits/EQUIPMENT-LIBRARY-AUDIT.md
+?? tools/audit-equipment-library.mjs

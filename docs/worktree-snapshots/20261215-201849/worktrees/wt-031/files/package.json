@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "lucide-react": "^1.87.0",
+    "pixi.js": "^8.23.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "web-ifc": "^0.0.81"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "jszip": "^3.10.1",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "name": "panel-workbench",
+  "version": "0.4.17",
+  "scripts": {
+    "build": "tsc && vite build && node tools/embed-visio.mjs && node tools/embed-terminal-visuals.mjs",
+    "dev": "vite",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node tools/run-tests.mjs",
+    "test:smoke": "node tools/panel-interaction-smoke.mjs",
+    "smoke": "node tools/smoke-browser.mjs",
+    "check:transparency": "node tools/check-transparency.mjs",
+    "check:cables": "node tools/check-cables-refresh.mjs"
+  },
+  "private": true,
+  "type": "module"
+}

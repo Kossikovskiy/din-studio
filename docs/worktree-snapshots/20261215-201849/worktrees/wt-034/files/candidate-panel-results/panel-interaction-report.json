@@ -1,0 +1,227 @@
+{
+ "url": "http://127.0.0.1:52283/",
+ "steps": [
+  {
+   "name": "panel created",
+   "rails": 12,
+   "first": {
+    "x": 40,
+    "y": 61,
+    "width": 216,
+    "height": 18
+   },
+   "second": {
+    "x": 40,
+    "y": 186,
+    "width": 216,
+    "height": 18
+   }
+  },
+  {
+   "name": "devices added",
+   "ids": 4
+  },
+  {
+   "name": "auto placement uses the module grid",
+   "device": {
+    "x": 40,
+    "y": 14.799999999999997,
+    "width": 16,
+    "height": 120.94094848632812
+   },
+   "modelHeight": 110.4,
+   "rail": {
+    "x": 40,
+    "y": 61,
+    "width": 216,
+    "height": 18
+   },
+   "gridAligned": true
+  },
+  {
+   "name": "drag snaps the device to the second DIN rail",
+   "moved": {
+    "x": 76,
+    "y": 139.8,
+    "width": 16,
+    "height": 120.94094848632812
+   },
+   "expectedY": 139.8,
+   "magnetized": true,
+   "gridAligned": true,
+   "insideRail": true
+  },
+  {
+   "name": "undo / redo of the move",
+   "undone": {
+    "x": 40,
+    "y": 14.799999999999997,
+    "width": 16,
+    "height": 120.94094848632812
+   },
+   "redone": {
+    "x": 76,
+    "y": 139.8,
+    "width": 16,
+    "height": 120.94094848632812
+   },
+   "undoOk": true,
+   "redoOk": true
+  },
+  {
+   "name": "contacts discovered",
+   "totalContacts": 23,
+   "devices": [
+    {
+     "id": "5265300d-fb00-495c-af19-2867022971c9",
+     "count": 11
+    },
+    {
+     "id": "4ce46dc4-df3d-4361-82d1-7d2447d5a98f",
+     "count": 4
+    },
+    {
+     "id": "cf3dc7d0-4216-403c-8e03-97c1ffec2e1e",
+     "count": 4
+    },
+    {
+     "id": "cd53c199-d951-46c3-8de2-42e7d3be2abf",
+     "count": 4
+    }
+   ]
+  },
+  {
+   "name": "wire created and selected",
+   "from": {
+    "i": 0,
+    "x": 84,
+    "y": 139.8
+   },
+   "to": {
+    "i": 11,
+    "x": 60.6,
+    "y": 42
+   },
+   "handles": [
+    {
+     "end": "start",
+     "cx": 84,
+     "cy": 139.8
+    },
+    {
+     "end": "end",
+     "cx": 60.6,
+     "cy": 42
+    }
+   ]
+  },
+  {
+   "name": "endpoint handle is above device figures",
+   "handleOnTop": {
+    "tag": "circle",
+    "end": "end"
+   }
+  },
+  {
+   "name": "drop on empty space keeps the wire end",
+   "emptyPoint": {
+    "x": 50,
+    "y": 125
+   },
+   "toast": "Отпустите конец жилы на контакте аппарата.",
+   "handle": [
+    {
+     "end": "start",
+     "cx": 84,
+     "cy": 139.8
+    },
+    {
+     "end": "end",
+     "cx": 60.6,
+     "cy": 42
+    }
+   ],
+   "unchanged": true
+  },
+  {
+   "name": "end handle dragged onto another contact",
+   "target": {
+    "i": 13,
+    "x": 60.6,
+    "y": 98
+   },
+   "handle": [
+    {
+     "end": "start",
+     "cx": 84,
+     "cy": 139.8
+    },
+    {
+     "end": "end",
+     "cx": 60.6,
+     "cy": 98
+    }
+   ],
+   "landed": true
+  },
+  {
+   "name": "undo of the retarget",
+   "end": {
+    "x": 60.6,
+    "y": 42
+   },
+   "restored": true
+  },
+  {
+   "name": "redo of the retarget",
+   "end": {
+    "x": 60.6,
+    "y": 98
+   },
+   "reapplied": true
+  },
+  {
+   "name": "snap stays correct when zoomed",
+   "scaleBefore": 154.15282249450684,
+   "scaleAfter": 316.6966915130615,
+   "zoomChanged": true,
+   "moved": {
+    "x": 112,
+    "y": 264.8,
+    "width": 16,
+    "height": 121.13639831542969
+   },
+   "snapped": true
+  },
+  {
+   "name": "first rail occupancy",
+   "capacity": 12,
+   "devicesOnRail": 9,
+   "totalDevices": 20
+  },
+  {
+   "name": "drag with a full rail uses free placement",
+   "source": {
+    "id": "a3dd79d0-2ef8-4ce1-969c-8f75f65ec4c0",
+    "x": 94,
+    "y": 139.8,
+    "width": 16,
+    "height": 120.94094848632812
+   },
+   "freeGap": {
+    "x": 280,
+    "y": 90
+   },
+   "after": {
+    "x": 260,
+    "y": 29.5,
+    "width": 16,
+    "height": 120.94094848632812
+   },
+   "railY": 14.799999999999997,
+   "started": true,
+   "fallback": true
+  }
+ ],
+ "problems": []
+}

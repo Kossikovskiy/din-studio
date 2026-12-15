@@ -1,0 +1,13 @@
+﻿?? .opencode/agents/din-developer.md
+?? .opencode/agents/din-docs.md
+?? .opencode/agents/din-experiment.md
+?? .opencode/agents/din-reviewer.md
+?? .opencode/agents/din-ux.md
+?? docs/reports/wire-route-fix-report.md
+?? docs/reports/wire-route-fix-summary.md
+?? tools/__pycache__/package-stencils.cpython-314.pyc
+?? tools/terminal-cad/__pycache__/project.cpython-314.pyc
+?? tools/terminal-cad/__pycache__/rasterize.cpython-314.pyc
+?? tools/verify-cross.tmp.mjs
+?? tools/verify-frame.tmp.mjs
+?? tools/verify-transfer.tmp.mjs

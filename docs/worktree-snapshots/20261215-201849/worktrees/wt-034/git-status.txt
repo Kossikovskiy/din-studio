@@ -1,0 +1,2 @@
+﻿?? candidate-panel-results/panel-interaction-report.json
+?? candidate-panel-results/panel-interaction.png

@@ -1,0 +1,7 @@
+﻿ M poc/desktop/src-tauri/tauri.conf.json
+ M src/main.tsx
+ M src/styles.css
+?? docs/reports/DIN-0022-developer.md
+?? docs/reports/DIN-0022-followup.md
+?? docs/reviews/REV-DIN-0022.md
+?? tools/workspace-layout-smoke.mjs
