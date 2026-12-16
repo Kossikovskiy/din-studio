@@ -12,8 +12,11 @@ import { dirname, resolve } from 'node:path';
 
 import { ADAPTER_CONTRACT_VERSION, ADAPTER_KIND } from '../src/adapter/contract.ts';
 import {
+  canonicalArgs,
   commandId,
   createContractGuard,
+  deepFreeze,
+  DEFAULT_COMMAND_DEDUP_LIMIT,
   documentId,
   documentKeyKey,
   documentRevision,
@@ -155,7 +158,12 @@ test('B-03: execute применяет команду один раз; повт�
   const apply = (_request, current) => {
     calls += 1;
     assert.equal(current.documentRevision, 5);
-    return { status: 'applied', value: { id: lid('dev-1') }, documentRevision: rev(6) };
+    return {
+      status: 'applied',
+      value: { id: lid('dev-1') },
+      documentRevision: rev(6),
+      historyRecorded: true,
+    };
   };
 
   const first = guard.execute(request, apply);
@@ -180,7 +188,12 @@ test('B-04: устаревшая documentRevision даёт conflict с теку�
   let calls = 0;
   const apply = () => {
     calls += 1;
-    return { status: 'applied', value: { id: lid('dev-1') }, documentRevision: rev(6) };
+    return {
+      status: 'applied',
+      value: { id: lid('dev-1') },
+      documentRevision: rev(6),
+      historyRecorded: true,
+    };
   };
 
   const stale = guard.execute(
@@ -195,6 +208,7 @@ test('B-04: устаревшая documentRevision даёт conflict с теку�
   );
   assert.equal(stale.status, 'conflict');
   assert.equal(stale.error.code, 'stale-revision');
+  assert.equal(stale.error.retryable, true);
   assert.equal(stale.currentRevision, 5);
   assert.equal(calls, 0);
   assert.equal(guard.document.documentRevision, 5);
@@ -228,6 +242,7 @@ test('B-05: commandId нельзя переиспользовать для др�
     status: 'applied',
     value: { id: lid('dev-1') },
     documentRevision: rev(2),
+    historyRecorded: true,
   }));
   assert.equal(applied.status, 'applied');
 
@@ -277,7 +292,7 @@ test('B-06: generation и ключ документа проверяются д�
     },
     (request) => {
       assert.equal(request.document.projectId, P1);
-      return { status: 'applied', value: { ids: [] } };
+      return { status: 'applied', value: { ids: [] }, historyRecorded: true };
     },
   );
   // Активная generation ещё текущая — команда применяется; ревизия не меняется.
@@ -548,41 +563,36 @@ test('B-09: история двух документов независима и
   assert.equal(ownerB.calls.undo, 1);
 });
 
-test('B-10: устаревший снимок не считается актуальным и не снимает признак правок', () => {
+test('B-10 (R1): снимок актуален только для того же проекта, документа, вида и ревизий', () => {
   const state = {
+    projectId: P1,
+    documentId: D1,
+    kind: 'panel',
     generation: G1,
     projectRevision: projRev(4),
     documentRevision: rev(9),
   };
-  assert.equal(
-    snapshotIsCurrent(
-      { generation: G1, projectRevision: projRev(4), documentRevision: rev(9) },
-      state,
-    ),
-    true,
-  );
+  const snap = {
+    projectId: P1,
+    documentId: D1,
+    kind: 'panel',
+    generation: G1,
+    projectRevision: projRev(4),
+    documentRevision: rev(9),
+  };
+  assert.equal(snapshotIsCurrent(snap, state), true);
+
+  // R1: другой документ того же проекта с совпадающими номерами ревизий.
+  assert.equal(snapshotIsCurrent({ ...snap, documentId: D2 }, state), false);
+  // R1: другой проект с совпадающими номерами ревизий.
+  assert.equal(snapshotIsCurrent({ ...snap, projectId: P2 }, state), false);
+  // Другой вид документа (runtime-проверка защищает и от обхода типов).
+  assert.equal(snapshotIsCurrent({ ...snap, kind: 'other' }, state), false);
+
   // Снимок ревизии N, тогда как документ уже на N+1.
-  assert.equal(
-    snapshotIsCurrent(
-      { generation: G1, projectRevision: projRev(4), documentRevision: rev(8) },
-      state,
-    ),
-    false,
-  );
-  assert.equal(
-    snapshotIsCurrent(
-      { generation: generation(2), projectRevision: projRev(4), documentRevision: rev(9) },
-      state,
-    ),
-    false,
-  );
-  assert.equal(
-    snapshotIsCurrent(
-      { generation: G1, projectRevision: projRev(5), documentRevision: rev(9) },
-      state,
-    ),
-    false,
-  );
+  assert.equal(snapshotIsCurrent({ ...snap, documentRevision: rev(8) }, state), false);
+  assert.equal(snapshotIsCurrent({ ...snap, generation: generation(2) }, state), false);
+  assert.equal(snapshotIsCurrent({ ...snap, projectRevision: projRev(5) }, state), false);
 });
 
 test('B-11: контракт не зависит от React, DOM, транспорта и рабочей Щитовой', () => {
@@ -610,4 +620,513 @@ test('B-11: контракт не зависит от React, DOM, транспо
   // Модуль не подключён к продуктивному main.tsx (пакет B — только контракт).
   const mainSource = readFileSync(resolve(root, 'src/main.tsx'), 'utf8');
   assert.doesNotMatch(mainSource, /from\s+['"]\.\/adapter\//);
+});
+
+test('B-12 (R2): идентичность команды включает канонические аргументы, порядок ключей не важен', () => {
+  // Канонизация: сортировка ключей, undefined-свойства как отсутствие, порядок массива значим.
+  assert.equal(canonicalArgs({ a: 1, b: { c: 2, d: 3 } }), canonicalArgs({ b: { d: 3, c: 2 }, a: 1 }));
+  assert.equal(canonicalArgs({ modelId: 'm' }), canonicalArgs({ modelId: 'm', position: undefined }));
+  assert.notEqual(canonicalArgs({ a: [1, 2] }), canonicalArgs({ a: [2, 1] }));
+  assert.notEqual(canonicalArgs({ a: '1' }), canonicalArgs({ a: 1 }));
+  const cyclic = {};
+  cyclic.self = cyclic;
+  assert.throws(() => canonicalArgs(cyclic), /Циклические/);
+  assert.throws(() => canonicalArgs({ position: { x: Number.NaN, y: 0 } }), /конечными/);
+
+  const guard = activeGuard(emptyHistory(), { project: 1, document: 1 });
+  let calls = 0;
+  const apply = (request) => {
+    calls += 1;
+    return {
+      status: 'applied',
+      value: { id: lid(`dev-${calls}`) },
+      documentRevision: rev(calls + 1),
+      historyRecorded: true,
+    };
+  };
+
+  const first = guard.execute(
+    {
+      commandId: cmd('cmd-args-1'),
+      name: 'device.add',
+      args: { modelId: 'm1', position: { x: 10, y: 20 } },
+      document: docRef(),
+      expectedRevision: rev(1),
+    },
+    apply,
+  );
+  assert.equal(first.status, 'applied');
+  assert.equal(first.documentRevision, 2);
+  assert.equal(calls, 1);
+
+  // Тот же commandId, те же аргументы в другом порядке ключей — это повтор.
+  const retry = guard.execute(
+    {
+      commandId: cmd('cmd-args-1'),
+      name: 'device.add',
+      args: { position: { y: 20, x: 10 }, modelId: 'm1' },
+      document: docRef(),
+      expectedRevision: rev(1),
+    },
+    apply,
+  );
+  assert.equal(retry.status, 'applied');
+  assert.equal(retry.documentRevision, 2);
+  assert.deepEqual(retry.value, first.value);
+  assert.equal(calls, 1);
+
+  // Тот же commandId с другим modelId — типизированный отказ, не результат первой операции.
+  const differentModel = guard.execute(
+    {
+      commandId: cmd('cmd-args-1'),
+      name: 'device.add',
+      args: { modelId: 'm2', position: { x: 10, y: 20 } },
+      document: docRef(),
+      expectedRevision: rev(2),
+    },
+    apply,
+  );
+  assert.equal(differentModel.status, 'conflict');
+  assert.equal(differentModel.error.code, 'command-id-reused');
+  assert.equal(differentModel.currentRevision, 2);
+  assert.equal(calls, 1);
+
+  // Изменение вложенного аргумента тоже отклоняется.
+  const differentPosition = guard.execute(
+    {
+      commandId: cmd('cmd-args-1'),
+      name: 'device.add',
+      args: { modelId: 'm1', position: { x: 10, y: 21 } },
+      document: docRef(),
+      expectedRevision: rev(2),
+    },
+    apply,
+  );
+  assert.equal(differentPosition.status, 'conflict');
+  assert.equal(differentPosition.error.code, 'command-id-reused');
+  assert.equal(calls, 1);
+
+  // Разные целевые объекты в аргументах под одним commandId — отказ.
+  const moveKnown = guard.execute(
+    {
+      commandId: cmd('cmd-args-2'),
+      name: 'device.move',
+      args: { ids: [lid('dev-1')], delta: { x: 1, y: 0 } },
+      document: docRef(),
+      expectedRevision: rev(2),
+    },
+    apply,
+  );
+  assert.equal(moveKnown.status, 'applied');
+  assert.equal(calls, 2);
+  const moveOtherTarget = guard.execute(
+    {
+      commandId: cmd('cmd-args-2'),
+      name: 'device.move',
+      args: { ids: [lid('dev-2')], delta: { x: 1, y: 0 } },
+      document: docRef(),
+      expectedRevision: rev(2),
+    },
+    apply,
+  );
+  assert.equal(moveOtherTarget.status, 'conflict');
+  assert.equal(moveOtherTarget.error.code, 'command-id-reused');
+  assert.equal(calls, 2);
+});
+
+test('B-13 (R3): кэш commandId переживает повторную активацию и не отдаёт устаревший результат', () => {
+  const guard = activeGuard(emptyHistory(), { project: 1, document: 2 });
+  let calls = 0;
+  const apply = () => {
+    calls += 1;
+    return {
+      status: 'applied',
+      value: { id: lid('dev-1') },
+      documentRevision: rev(3),
+      historyRecorded: true,
+    };
+  };
+  const request = {
+    commandId: cmd('cmd-reactivate'),
+    name: 'device.add',
+    args: { modelId: 'm1' },
+    document: docRef(),
+    expectedRevision: rev(2),
+  };
+  const first = guard.execute(request, apply);
+  assert.equal(first.status, 'applied');
+  assert.equal(calls, 1);
+  assert.equal(guard.cachedCommands, 1);
+
+  // Деактивация не уничтожает кэш текущей generation.
+  guard.deactivate();
+  assert.equal(guard.cachedCommands, 1);
+  const reactivated = guard.activate({
+    documentId: D1,
+    projectRevision: projRev(1),
+    documentRevision: rev(3),
+    history: emptyHistory(),
+  });
+  assert.equal(reactivated.status, 'applied');
+  assert.equal(guard.cachedCommands, 1);
+
+  // Replay идентичной команды после реактивации: результат из кэша, apply не вызывается.
+  const replay = guard.execute(request, apply);
+  assert.equal(replay.status, 'applied');
+  assert.equal(replay.documentRevision, 3);
+  assert.equal(guard.document.documentRevision, replay.documentRevision);
+  assert.equal(calls, 1);
+
+  // Повторная активация с другой ревизией: старый результат не отдаётся как applied.
+  guard.deactivate();
+  const reactivatedOtherRevision = guard.activate({
+    documentId: D1,
+    projectRevision: projRev(1),
+    documentRevision: rev(2),
+    history: emptyHistory(),
+  });
+  assert.equal(reactivatedOtherRevision.status, 'applied');
+  const mismatch = guard.execute(request, apply);
+  assert.equal(mismatch.status, 'conflict');
+  assert.equal(mismatch.error.code, 'stale-revision');
+  assert.equal(mismatch.currentRevision, 2);
+  assert.equal(calls, 1);
+  assert.equal(guard.document.documentRevision, 2);
+});
+
+test('B-14 (R3): A → B → A — кэш commandId привязан к документу и ревизии', () => {
+  const guard = activeGuard(emptyHistory(), { project: 1, document: 2 }, D1);
+  let callsA = 0;
+  const applyA = () => {
+    callsA += 1;
+    return {
+      status: 'applied',
+      value: { id: lid('dev-a') },
+      documentRevision: rev(3),
+      historyRecorded: true,
+    };
+  };
+  const requestA = {
+    commandId: cmd('cmd-a'),
+    name: 'device.add',
+    args: { modelId: 'm-a' },
+    document: docRef(P1, D1, G1),
+    expectedRevision: rev(2),
+  };
+  assert.equal(guard.execute(requestA, applyA).status, 'applied');
+  assert.equal(callsA, 1);
+
+  guard.deactivate();
+  assert.equal(
+    guard.activate({
+      documentId: D2,
+      projectRevision: projRev(1),
+      documentRevision: rev(7),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+
+  // Тот же commandId нельзя применить к другому документу.
+  const crossDocument = guard.execute(
+    {
+      commandId: cmd('cmd-a'),
+      name: 'device.add',
+      args: { modelId: 'm-a' },
+      document: docRef(P1, D2, G1),
+      expectedRevision: rev(7),
+    },
+    () => {
+      throw new Error('Команда не должна применяться к другому документу.');
+    },
+  );
+  assert.equal(crossDocument.status, 'conflict');
+  assert.equal(crossDocument.error.code, 'command-id-reused');
+  assert.equal(crossDocument.currentRevision, 7);
+
+  // Возврат к A с той же ревизией результата: кэш отдаёт результат без повтора.
+  guard.deactivate();
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(3),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+  const backToA = guard.execute(requestA, applyA);
+  assert.equal(backToA.status, 'applied');
+  assert.equal(backToA.documentRevision, 3);
+  assert.equal(guard.document.documentRevision, 3);
+  assert.equal(callsA, 1);
+
+  // Возврат к A с другой ревизией — конфликт без повторного применения.
+  guard.deactivate();
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(2),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+  const mismatchedA = guard.execute(requestA, applyA);
+  assert.equal(mismatchedA.status, 'conflict');
+  assert.equal(mismatchedA.error.code, 'stale-revision');
+  assert.equal(mismatchedA.currentRevision, 2);
+  assert.equal(callsA, 1);
+});
+
+test('B-15 (R3): смена поколения (проекта) очищает кэш и не возвращает старые результаты', () => {
+  const guard = activeGuard(emptyHistory(), { project: 1, document: 2 });
+  let calls = 0;
+  const apply = () => {
+    calls += 1;
+    return {
+      status: 'applied',
+      value: { id: lid(`dev-${calls}`) },
+      documentRevision: rev(2 + calls),
+      historyRecorded: true,
+    };
+  };
+  const oldRequest = {
+    commandId: cmd('cmd-generation'),
+    name: 'device.add',
+    args: { modelId: 'm' },
+    document: docRef(P1, D1, G1),
+    expectedRevision: rev(2),
+  };
+  assert.equal(guard.execute(oldRequest, apply).status, 'applied');
+  assert.equal(calls, 1);
+  assert.equal(guard.cachedCommands, 1);
+
+  // Тот же generation: switchGeneration — no-op, кэш и активность сохраняются.
+  assert.equal(guard.switchGeneration(G1), 1);
+  assert.equal(guard.cachedCommands, 1);
+  assert.notEqual(guard.document, null);
+
+  // Новое поколение: кэш очищен, документ деактивирован.
+  assert.equal(guard.switchGeneration(generation(2)), 2);
+  assert.equal(guard.cachedCommands, 0);
+  assert.equal(guard.document, null);
+  assert.equal(guard.lifecycle, 'attached');
+
+  // Запрос со старым generation отклоняется до обращения к кэшу.
+  const oldGeneration = guard.execute(oldRequest, apply);
+  assert.equal(oldGeneration.status, 'unavailable');
+  assert.equal(oldGeneration.error.code, 'stale-generation');
+  assert.equal(calls, 1);
+
+  // В новой generation commandId относится к новой области: старый результат не возвращается.
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(3),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+  const newGeneration = guard.execute(
+    {
+      commandId: cmd('cmd-generation'),
+      name: 'device.add',
+      args: { modelId: 'm' },
+      document: docRef(P1, D1, generation(2)),
+      expectedRevision: rev(3),
+    },
+    apply,
+  );
+  assert.equal(newGeneration.status, 'applied');
+  assert.equal(newGeneration.documentRevision, 4);
+  assert.equal(calls, 2);
+  assert.equal(guard.cachedCommands, 1);
+});
+
+test('B-16 (R3): кэш commandId ограничен по размеру и очищается при dispose', () => {
+  assert.ok(Number.isSafeInteger(DEFAULT_COMMAND_DEDUP_LIMIT) && DEFAULT_COMMAND_DEDUP_LIMIT > 0);
+  assert.throws(
+    () => createContractGuard({ projectId: P1, generation: G1, commandCacheLimit: 0 }),
+    /commandCacheLimit/,
+  );
+  assert.throws(
+    () => createContractGuard({ projectId: P1, generation: G1, commandCacheLimit: 1.5 }),
+    /commandCacheLimit/,
+  );
+
+  const guard = createContractGuard({ projectId: P1, generation: G1, commandCacheLimit: 3 });
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(0),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+
+  let calls = 0;
+  for (let i = 0; i < 50; i += 1) {
+    const result = guard.execute(
+      {
+        commandId: cmd(`cmd-long-${i}`),
+        name: 'device.add',
+        args: { modelId: `m-${i}` },
+        document: docRef(),
+        expectedRevision: rev(i),
+      },
+      () => {
+        calls += 1;
+        return {
+          status: 'applied',
+          value: { id: lid(`dev-${i}`) },
+          documentRevision: rev(i + 1),
+          historyRecorded: true,
+        };
+      },
+    );
+    assert.equal(result.status, 'applied');
+    assert.equal(result.documentRevision, i + 1);
+    assert.ok(guard.cachedCommands <= 3, `cachedCommands=${guard.cachedCommands}`);
+  }
+  assert.equal(calls, 50);
+  assert.equal(guard.cachedCommands, 3);
+  assert.equal(guard.document.documentRevision, 50);
+
+  guard.dispose();
+  assert.equal(guard.cachedCommands, 0);
+  guard.dispose();
+  assert.equal(guard.cachedCommands, 0);
+});
+
+test('B-17 (R4): повторная активация требует deactivate; disposed неизменяем', () => {
+  const guard = activeGuard(emptyHistory(), { project: 1, document: 2 }, D1);
+  const secondActivate = guard.activate({
+    documentId: D2,
+    projectRevision: projRev(1),
+    documentRevision: rev(5),
+    history: emptyHistory(),
+  });
+  assert.equal(secondActivate.status, 'unavailable');
+  assert.equal(secondActivate.error.code, 'already-active');
+  assert.equal(guard.document.documentId, D1);
+  assert.equal(guard.lifecycle, 'active');
+
+  guard.deactivate();
+  guard.deactivate();
+  assert.equal(guard.lifecycle, 'attached');
+  assert.equal(guard.document, null);
+
+  // Активация из attached допустима и сменяет документ только после deactivate.
+  assert.equal(
+    guard.activate({
+      documentId: D2,
+      projectRevision: projRev(1),
+      documentRevision: rev(5),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+  assert.equal(guard.document.documentId, D2);
+
+  guard.dispose();
+  const generationBefore = guard.generation;
+  assert.equal(guard.switchGeneration(generation(9)), generationBefore);
+  assert.equal(guard.generation, generationBefore);
+  assert.equal(guard.isCurrentGeneration(generation(9)), false);
+  guard.deactivate();
+  assert.equal(guard.lifecycle, 'disposed');
+  const activateAfterDispose = guard.activate({
+    documentId: D1,
+    projectRevision: projRev(1),
+    documentRevision: rev(1),
+    history: emptyHistory(),
+  });
+  assert.equal(activateAfterDispose.status, 'unavailable');
+  assert.equal(activateAfterDispose.error.code, 'disposed');
+});
+
+test('B-18 (R6): применение без отметки владельца истории отклоняется и не сжигает commandId', () => {
+  const owner = emptyHistory();
+  const guard = activeGuard(owner, { project: 1, document: 1 });
+  let calls = 0;
+  const request = {
+    commandId: cmd('cmd-unrecorded'),
+    name: 'device.add',
+    args: { modelId: 'm' },
+    document: docRef(),
+    expectedRevision: rev(1),
+  };
+  const unrecorded = guard.execute(request, (_request, _current, history) => {
+    calls += 1;
+    assert.equal(history, owner);
+    return {
+      status: 'applied',
+      value: { id: lid('dev-1') },
+      documentRevision: rev(2),
+    };
+  });
+  assert.equal(unrecorded.status, 'unavailable');
+  assert.equal(unrecorded.error.code, 'history-not-recorded');
+  assert.equal(guard.document.documentRevision, 1);
+  assert.equal(guard.cachedCommands, 0);
+  assert.equal(calls, 1);
+
+  // Исправленный повтор с тем же commandId и historyRecorded: true применяется.
+  const recorded = guard.execute(request, (_request, _current, history) => {
+    calls += 1;
+    assert.equal(history, owner);
+    return {
+      status: 'applied',
+      value: { id: lid('dev-1') },
+      documentRevision: rev(2),
+      historyRecorded: true,
+    };
+  });
+  assert.equal(recorded.status, 'applied');
+  assert.equal(recorded.documentRevision, 2);
+  assert.equal(guard.document.documentRevision, 2);
+  assert.equal(guard.cachedCommands, 1);
+  assert.equal(calls, 2);
+});
+
+test('B-19 (R8): deepFreeze защищает вложенные массивы и объекты снимка', () => {
+  const project = {
+    name: 'p',
+    devices: [{ id: 'd1', terminals: [{ n: 1 }] }],
+    wires: [],
+    meta: { nested: { flag: true } },
+  };
+  const frozen = deepFreeze(project);
+  assert.equal(Object.isFrozen(frozen), true);
+  assert.equal(Object.isFrozen(frozen.devices), true);
+  assert.equal(Object.isFrozen(frozen.devices[0]), true);
+  assert.equal(Object.isFrozen(frozen.devices[0].terminals), true);
+  assert.equal(Object.isFrozen(frozen.devices[0].terminals[0]), true);
+  assert.equal(Object.isFrozen(frozen.meta.nested), true);
+  assert.throws(() => {
+    frozen.devices.push({});
+  }, TypeError);
+  assert.throws(() => {
+    frozen.devices[0].terminals[0].n = 2;
+  }, TypeError);
+  assert.throws(() => {
+    frozen.meta.nested.flag = false;
+  }, TypeError);
+
+  const cyclic = { name: 'c' };
+  cyclic.self = cyclic;
+  deepFreeze(cyclic);
+  assert.equal(Object.isFrozen(cyclic), true);
+});
+
+test('B-20 (R5): запросы выбора/ресайза и события несут generation/документ', () => {
+  const contractSource = readFileSync(resolve(root, 'src/adapter/contract.ts'), 'utf8').replace(/\r\n?/g, '\n');
+  assert.match(contractSource, /interface SelectionRequest \{[\s\S]*?readonly document: DocumentRef;[\s\S]*?\}/);
+  assert.match(contractSource, /interface ResizeRequest \{[\s\S]*?readonly document: DocumentRef;[\s\S]*?\}/);
+  assert.match(contractSource, /interface ResizedEvent \{[\s\S]*?readonly generation: Generation;[\s\S]*?\}/);
+  assert.match(contractSource, /interface DisposedEvent \{[\s\S]*?readonly generation: Generation \| null;[\s\S]*?\}/);
+  assert.match(contractSource, /select\(request: SelectionRequest\): OperationResult<PanelSelection>/);
 });

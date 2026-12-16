@@ -44,6 +44,18 @@ export type DocumentRevision = Brand<number, 'DocumentRevision'>;
 /** Тип документа. Сейчас реализуется только панельный документ Щитовой. */
 export type DocumentKind = 'panel';
 
+/**
+ * Рекурсивно неизменяемое представление данных проекта для снимка.
+ * Поверхностный `Readonly<T>` не защищает вложенные массивы/объекты.
+ */
+export type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends readonly (infer U)[]
+    ? readonly DeepReadonly<U>[]
+    : T extends object
+      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+      : T;
+
 /** Ключ документа: projectId и documentId раздельно. */
 export interface DocumentKey {
   readonly projectId: ProjectId;
@@ -101,6 +113,8 @@ export interface AdapterBounds {
  * устройств при этом не меняются.
  */
 export interface ResizeRequest {
+  /** Документ, к которому относится запрос; generation проверяется адаптером. */
+  readonly document: DocumentRef;
   readonly bounds: AdapterBounds;
   readonly scale: number;
 }
@@ -108,9 +122,7 @@ export interface ResizeRequest {
 export interface ViewportInfo {
   readonly bounds: AdapterBounds;
   readonly scale: number;
-}
-
-// ---------------------------------------------------------------------------
+}// ---------------------------------------------------------------------------
 // Выбор и события.
 // ---------------------------------------------------------------------------
 
@@ -128,12 +140,14 @@ export type AdapterLifecycle = 'detached' | 'attached' | 'active' | 'disposed';
 export type AdapterErrorCode =
   | 'not-attached'
   | 'not-active'
+  | 'already-active'
   | 'disposed'
   | 'stale-generation'
   | 'stale-revision'
   | 'wrong-document'
   | 'command-id-reused'
   | 'history-empty'
+  | 'history-not-recorded'
   | 'invalid-id'
   | 'not-available'
   | 'forbidden'
@@ -243,6 +257,13 @@ export interface ExecuteRequest<N extends CommandName = CommandName> {
   readonly expectedRevision: DocumentRevision;
 }
 
+/** Запрос выбора: несёт generation через документ, к которому относится выбор. */
+export interface SelectionRequest {
+  readonly document: DocumentRef;
+  readonly ref: ObjectRef | null;
+  readonly origin: SelectionOrigin;
+}
+
 /** Команда истории. Undo/Redo остаются у владельца документа. */
 export interface HistoryRequest {
   readonly commandId: CommandId;
@@ -256,8 +277,10 @@ export interface HistoryRequest {
 
 /**
  * Согласованный снимок документа. `project` — только представление для
- * чтения; существующий формат DINPROJ/JSON v4 не меняется. Устаревший снимок
- * (другая generation/revision) не должен сбрасывать признак правок.
+ * чтения (`DeepReadonly`, требование глубокой заморозки — `deepFreeze`);
+ * существующий формат DINPROJ/JSON v4 не меняется. Устаревший снимок
+ * (другой проект/документ/вид или generation/revision) не должен сбрасывать
+ * признак правок.
  */
 export interface PanelSnapshot<TProject = unknown> {
   readonly projectId: ProjectId;
@@ -266,7 +289,7 @@ export interface PanelSnapshot<TProject = unknown> {
   readonly generation: Generation;
   readonly projectRevision: ProjectRevision;
   readonly documentRevision: DocumentRevision;
-  readonly project: Readonly<TProject>;
+  readonly project: DeepReadonly<TProject>;
 }
 
 export interface TreeNode {
@@ -411,6 +434,7 @@ export interface SnapshotEvent {
 
 export interface ResizedEvent {
   readonly type: 'resized';
+  readonly generation: Generation;
   readonly bounds: AdapterBounds;
   readonly scale: number;
 }
@@ -418,6 +442,7 @@ export interface ResizedEvent {
 export interface DisposedEvent {
   readonly type: 'disposed';
   readonly projectId: ProjectId | null;
+  readonly generation: Generation | null;
 }
 
 export type AdapterEvent =
@@ -449,13 +474,20 @@ export interface PanelQueries<TProject = unknown> {
  * Undo/Redo не имеют собственного журнала в контракте: `undo`/`redo`
  * делегируют владельцу документа (сейчас — действующему редактору) и
  * возвращают его результат и новую documentRevision.
+ *
+ * `commandId` идентифицирует команду в пределах generation и поколения
+ * экземпляра адаптера. Повтор идентичной команды (имя, документ, цель,
+ * канонические аргументы) возвращает сохранённый результат без повторного
+ * изменения документа; иное содержимое под тем же `commandId` отклоняется
+ * конфликтом `command-id-reused`. Долговременная дедупликация между
+ * процессами/перезагрузками — гарантия будущего Project Core, не пакета B.
  */
 export interface PanelAdapter<TProject = unknown> extends PanelQueries<TProject> {
   readonly contractVersion: ContractVersion;
 
   attach(host: AdapterHost, context: AttachContext): Promise<OperationResult<AttachedInfo>>;
   activate(snapshot: PanelSnapshot<TProject>, view?: ViewState): Promise<OperationResult<ActivatedDocument>>;
-  select(ref: ObjectRef | null, origin: SelectionOrigin): OperationResult<PanelSelection>;
+  select(request: SelectionRequest): OperationResult<PanelSelection>;
   execute<N extends CommandName>(request: ExecuteRequest<N>): Promise<CommandResult<CommandValue<N>>>;
   undo(request: HistoryRequest): Promise<CommandResult<DocumentRevision>>;
   redo(request: HistoryRequest): Promise<CommandResult<DocumentRevision>>;

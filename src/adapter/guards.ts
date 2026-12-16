@@ -8,11 +8,28 @@
 //   * ключ объекта включает projectId/documentId/kind/localId, поэтому два
 //     проекта с одинаковыми localId не создают глобальной коллизии;
 //   * изменение документа идёт только через execute/undo/redo, учитывает
-//     generation и documentRevision; повтор commandId не применяет операцию
-//     второй раз и не вызывает владельца документа повторно;
+//     generation и documentRevision; повтор идентичной команды с тем же
+//     commandId не применяет операцию второй раз и не вызывает владельца;
+//   * иное содержимое команды (имя, документ, цель, канонические аргументы)
+//     под уже применённым commandId отклоняется конфликтом command-id-reused;
 //   * собственного журнала Undo/Redo здесь нет — вызовы делегируются
-//     владельцу истории, переданному при активации документа;
-//   * устаревший снимок (другая generation/revision) не считается актуальным.
+//     владельцу истории, переданному при активации документа; результат
+//     изменения должен быть подтверждён признаком historyRecorded: true;
+//   * устаревший снимок (другой проект/документ/вид или generation/revision)
+//     не считается актуальным;
+//   * кэш commandId ограничен по размеру и живёт в пределах generation
+//     экземпляра guard; после смены generation/dispose очищается.
+//
+// Область и срок дедупликации commandId (пакет B):
+//   * пространство имён — один экземпляр guard в пределах одной generation;
+//   * записи сохраняются между deactivate/activate документов этой generation,
+//     поэтому повтор после A → B → A не применяет команду заново;
+//   * хранятся последние DEFAULT_COMMAND_DEDUP_LIMIT (или заданные
+//     commandCacheLimit) успешно применённых commandId в порядке LRU;
+//   * запись, вытесненная LRU, находится вне гарантии дедупликации guard;
+//     switchGeneration()/dispose() завершают область гарантии;
+//   * долговременная дедупликация между перезагрузками, процессами и
+//     generation — обязанность будущего Project Core (пакет H), а не guard.
 //
 // Владелец истории и доменные обработчики остаются в действующем редакторе
 // (main.tsx/Board.tsx/model.ts) до подключения адаптера в пакете D.
@@ -25,10 +42,11 @@ import type {
   CommandName,
   CommandResult,
   CommandValue,
+  DeepReadonly,
   DocumentId,
   DocumentKey,
-  DocumentRef,
   DocumentKind,
+  DocumentRef,
   DocumentRevision,
   DocumentState,
   ExecuteRequest,
@@ -127,18 +145,108 @@ export function makeObjectRef(document: DocumentKey, kind: ObjectKind, id: Local
 }
 
 /**
- * Снимок актуален и может снять признак правок только при совпадении
- * generation, projectRevision и documentRevision с текущим состоянием.
+ * Снимок актуален только при совпадении адресации (projectId, documentId,
+ * kind) и всех ревизий/generation с текущим состоянием. Снимок другого
+ * документа или проекта не может считаться актуальным даже при совпадающих
+ * номерах ревизий.
  */
 export function snapshotIsCurrent(
-  snapshot: Pick<PanelSnapshot<unknown>, 'generation' | 'projectRevision' | 'documentRevision'>,
-  state: Pick<DocumentState, 'generation' | 'projectRevision' | 'documentRevision'>,
+  snapshot: Pick<
+    PanelSnapshot<unknown>,
+    'projectId' | 'documentId' | 'kind' | 'generation' | 'projectRevision' | 'documentRevision'
+  >,
+  state: Pick<
+    DocumentState,
+    'projectId' | 'documentId' | 'kind' | 'generation' | 'projectRevision' | 'documentRevision'
+  >,
 ): boolean {
   return (
+    snapshot.projectId === state.projectId &&
+    snapshot.documentId === state.documentId &&
+    snapshot.kind === state.kind &&
     snapshot.generation === state.generation &&
     snapshot.projectRevision === state.projectRevision &&
     snapshot.documentRevision === state.documentRevision
   );
+}
+
+/**
+ * Глубоко замораживает представление проекта для снимка. Требование к
+ * реализации `snapshot()` в пакете D: вложенные массивы и объекты не должны
+ * оставаться мутабельными (R8).
+ */
+export function deepFreeze<T>(value: T, seen: WeakSet<object> = new WeakSet()): DeepReadonly<T> {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
+    return value as DeepReadonly<T>;
+  }
+  const object = value as object;
+  if (seen.has(object)) return value as DeepReadonly<T>;
+  seen.add(object);
+  for (const key of Reflect.ownKeys(object)) {
+    const child = (object as Record<PropertyKey, unknown>)[key];
+    if (child !== null && (typeof child === 'object' || typeof child === 'function')) {
+      deepFreeze(child, seen);
+    }
+  }
+  return Object.freeze(object) as DeepReadonly<T>;
+}
+
+// ---------------------------------------------------------------------------
+// Каноническое сравнение аргументов команды.
+// ---------------------------------------------------------------------------
+
+/**
+ * Детерминированная сериализация аргументов, не зависящая от порядка ключей
+ * объекта: ключи сортируются по коду символов, свойства со значением
+ * undefined опускаются (необязательное поле, заданное явно, эквивалентно
+ * отсутствующему), массивы сохраняют порядок. Поддерживаются только простые
+ * данные (примитивы, массивы, plain-объекты); циклы и несериализуемые
+ * значения отклоняются TypeError.
+ */
+function canonicalValue(value: unknown, seen: Set<object>): string {
+  if (value === null) return 'null';
+  const type = typeof value;
+  if (type === 'string') return JSON.stringify(value);
+  if (type === 'boolean') return value === true ? 'true' : 'false';
+  if (type === 'number') {
+    if (!Number.isFinite(value as number)) {
+      throw new TypeError('Числовые аргументы команды должны быть конечными.');
+    }
+    return JSON.stringify(value);
+  }
+  if (type === 'undefined') return 'undefined';
+  if (type === 'bigint') return `${String(value)}n`;
+  if (type !== 'object') {
+    throw new TypeError('Аргументы команды должны быть сериализуемыми данными.');
+  }
+  const object = value as object;
+  if (seen.has(object)) {
+    throw new TypeError('Циклические аргументы команды недопустимы.');
+  }
+  seen.add(object);
+  try {
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => canonicalValue(item, seen)).join(',')}]`;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new TypeError('Аргументы команды должны состоять из простых объектов и массивов.');
+    }
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${canonicalValue(record[key], seen)}`)
+      .join(',')}}`;
+  } finally {
+    seen.delete(object);
+  }
+}
+
+/** Каноническая строка аргументов команды (порядок ключей не важен). */
+export function canonicalArgs(args: unknown): string {
+  return canonicalValue(args, new Set<object>());
 }
 
 // ---------------------------------------------------------------------------
@@ -147,7 +255,10 @@ export function snapshotIsCurrent(
 
 /**
  * Порт к существующему владельцу Undo/Redo (сейчас — редактор Щитовой).
- * Реализация хранит историю сама; guard её не дублирует.
+ * Реализация хранит историю сама; guard её не дублирует. Любое изменение
+ * документа, выполненное через `execute`, обязано быть записано владельцем
+ * истории (подтверждается `historyRecorded: true`); пакет D несёт
+ * ответственность за единственный путь записи.
  */
 export interface HistoryOwner {
   canUndo(): boolean;
@@ -167,22 +278,41 @@ export interface ActivateInput {
 
 /**
  * Результат доменного применения команды. Владелец документа сам меняет
- * проект и возвращает новую documentRevision; guard лишь фиксирует её.
+ * проект через владельца истории и возвращает новую documentRevision;
+ * `historyRecorded: true` подтверждает, что изменение записано в
+ * единственный журнал владельца, а не в обход него. Guard лишь фиксирует
+ * ревизию.
  */
 export type ApplyResult<T> =
   | {
       readonly status: 'applied';
       readonly value: T;
       readonly documentRevision?: DocumentRevision;
+      readonly historyRecorded: true;
     }
   | {
       readonly status: 'unavailable' | 'forbidden' | 'cancelled';
       readonly error: AdapterError;
     };
 
+/**
+ * Применение команды. `history` передаётся явно: доменный обработчик
+ * обязан использовать владельца истории, переданного при активации.
+ */
+export type ApplyCommand<N extends CommandName> = (
+  request: ExecuteRequest<N>,
+  current: DocumentState,
+  history: HistoryOwner,
+) => ApplyResult<CommandValue<N>>;
+
+/** Предел по умолчанию для LRU-кэша применённых commandId в одной generation. */
+export const DEFAULT_COMMAND_DEDUP_LIMIT = 256;
+
 export interface ContractGuardOptions {
   readonly projectId: ProjectId;
   readonly generation: Generation;
+  /** Положительное целое; по умолчанию DEFAULT_COMMAND_DEDUP_LIMIT. */
+  readonly commandCacheLimit?: number;
 }
 
 export interface ContractGuard {
@@ -190,6 +320,8 @@ export interface ContractGuard {
   readonly projectId: ProjectId;
   readonly generation: Generation;
   readonly document: DocumentState | null;
+  /** Диагностика: сколько записей содержит ограниченный кэш commandId. */
+  readonly cachedCommands: number;
 
   activate(input: ActivateInput): OperationResult<DocumentState>;
   deactivate(): void;
@@ -199,15 +331,31 @@ export interface ContractGuard {
 
   execute<N extends CommandName>(
     request: ExecuteRequest<N>,
-    apply: (request: ExecuteRequest<N>, current: DocumentState) => ApplyResult<CommandValue<N>>,
+    apply: ApplyCommand<N>,
   ): CommandResult<CommandValue<N>>;
 
   undo(request: HistoryRequest): CommandResult<DocumentRevision>;
   redo(request: HistoryRequest): CommandResult<DocumentRevision>;
 }
 
+const RETRYABLE_CODES: ReadonlySet<AdapterErrorCode> = new Set<AdapterErrorCode>([
+  'not-attached',
+  'not-active',
+  'stale-generation',
+  'stale-revision',
+  'history-empty',
+]);
+
 function failure(code: AdapterErrorCode, message: string): AdapterError {
-  return { code, message, retryable: code === 'not-active' || code === 'stale-generation' };
+  return { code, message, retryable: RETRYABLE_CODES.has(code) };
+}
+
+function resolveCacheLimit(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_COMMAND_DEDUP_LIMIT;
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error('commandCacheLimit: ожидается положительное целое число.');
+  }
+  return value;
 }
 
 type IdentityCheck =
@@ -223,14 +371,40 @@ type IdentityCheck =
       readonly history: HistoryOwner;
     };
 
+interface AppliedEntry {
+  readonly signature: string;
+  readonly resultRevision: DocumentRevision;
+  readonly result: CommandResult<unknown>;
+}
+
 export function createContractGuard(options: ContractGuardOptions): ContractGuard {
   const project = projectId(options.projectId);
+  const cacheLimit = resolveCacheLimit(options.commandCacheLimit);
   let currentGeneration = generation(options.generation);
+  // Guard представляет уже присоединённый адаптер (attach/detach и состояние
+  // `detached` реализует PanelAdapter в пакете D); до активации — attached.
   let lifecycle: AdapterLifecycle = 'attached';
   let active: { readonly state: DocumentState; readonly history: HistoryOwner } | null = null;
-  // Только факты применённых команд: commandId -> сигнатура и результат.
-  // Это не журнал истории и не хранилище модели.
-  const applied = new Map<CommandId, { readonly signature: string; readonly result: CommandResult<unknown> }>();
+  // Ограниченный LRU фактов применённых команд в пределах generation:
+  // commandId -> сигнатура содержимого команды и результат. Это не журнал
+  // истории и не хранилище модели. Записи переживают deactivate/activate,
+  // но очищаются при смене generation и dispose.
+  const applied = new Map<CommandId, AppliedEntry>();
+
+  function remember(id: CommandId, entry: AppliedEntry): void {
+    applied.delete(id);
+    applied.set(id, entry);
+    while (applied.size > cacheLimit) {
+      const oldest = applied.keys().next();
+      if (oldest.done) break;
+      applied.delete(oldest.value);
+    }
+  }
+
+  function touch(id: CommandId, entry: AppliedEntry): void {
+    applied.delete(id);
+    applied.set(id, entry);
+  }
 
   function checkIdentity(document: DocumentRef): IdentityCheck {
     if (lifecycle === 'disposed') {
@@ -255,12 +429,27 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
     return { ok: true, state: active.state, history: active.history };
   }
 
-  function commandSignature(document: DocumentRef, name: string): string {
-    return `command\u0000${document.projectId}\u0000${document.documentId}\u0000${document.kind}\u0000${name}`;
+  function commandSignature(document: DocumentRef, name: string, args: unknown): string {
+    return canonicalArgs([
+      'command',
+      document.projectId,
+      document.documentId,
+      document.kind,
+      document.generation,
+      name,
+      args,
+    ]);
   }
 
   function historySignature(direction: 'undo' | 'redo', document: DocumentRef): string {
-    return `history\u0000${direction}\u0000${document.projectId}\u0000${document.documentId}\u0000${document.kind}`;
+    return canonicalArgs([
+      'history',
+      direction,
+      document.projectId,
+      document.documentId,
+      document.kind,
+      document.generation,
+    ]);
   }
 
   function conflict<T>(
@@ -274,7 +463,7 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
 
   function execute<N extends CommandName>(
     request: ExecuteRequest<N>,
-    apply: (request: ExecuteRequest<N>, current: DocumentState) => ApplyResult<CommandValue<N>>,
+    apply: ApplyCommand<N>,
   ): CommandResult<CommandValue<N>> {
     const check = checkIdentity(request.document);
     if (!check.ok) {
@@ -285,7 +474,7 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       };
     }
 
-    const signature = commandSignature(request.document, request.name);
+    const signature = commandSignature(request.document, request.name, request.args);
     const previous = applied.get(request.commandId);
     if (previous) {
       if (previous.signature !== signature) {
@@ -296,6 +485,15 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
           check.state.documentRevision,
         );
       }
+      if (previous.resultRevision !== check.state.documentRevision) {
+        return conflict(
+          request.commandId,
+          'stale-revision',
+          'Повтор команды относится к другой ревизии документа.',
+          check.state.documentRevision,
+        );
+      }
+      touch(request.commandId, previous);
       return previous.result as CommandResult<CommandValue<N>>;
     }
 
@@ -308,12 +506,22 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       );
     }
 
-    const outcome = apply(request, check.state);
+    const outcome = apply(request, check.state, check.history);
     if (outcome.status !== 'applied') {
       return {
         status: outcome.status,
         commandId: request.commandId,
         error: outcome.error,
+      };
+    }
+    if (outcome.historyRecorded !== true) {
+      return {
+        status: 'unavailable',
+        commandId: request.commandId,
+        error: failure(
+          'history-not-recorded',
+          'Изменение документа не подтверждено владельцем истории.',
+        ),
       };
     }
 
@@ -327,7 +535,11 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       value: outcome.value,
       documentRevision: nextRevision,
     };
-    applied.set(request.commandId, { signature, result: result as CommandResult<unknown> });
+    remember(request.commandId, {
+      signature,
+      resultRevision: nextRevision,
+      result: result as CommandResult<unknown>,
+    });
     return result;
   }
 
@@ -355,6 +567,15 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
           check.state.documentRevision,
         );
       }
+      if (previous.resultRevision !== check.state.documentRevision) {
+        return conflict(
+          request.commandId,
+          'stale-revision',
+          'Повтор команды истории относится к другой ревизии документа.',
+          check.state.documentRevision,
+        );
+      }
+      touch(request.commandId, previous);
       return previous.result as CommandResult<DocumentRevision>;
     }
 
@@ -394,13 +615,26 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       value: nextRevision,
       documentRevision: nextRevision,
     };
-    applied.set(request.commandId, { signature, result: result as CommandResult<unknown> });
+    remember(request.commandId, {
+      signature,
+      resultRevision: nextRevision,
+      result: result as CommandResult<unknown>,
+    });
     return result;
   }
 
   function activate(input: ActivateInput): OperationResult<DocumentState> {
     if (lifecycle === 'disposed') {
       return { status: 'unavailable', error: failure('disposed', 'Адаптер освобождён.') };
+    }
+    if (lifecycle === 'active') {
+      return {
+        status: 'unavailable',
+        error: failure('already-active', 'Документ уже активен; сначала выполните deactivate.'),
+      };
+    }
+    if (lifecycle !== 'attached') {
+      return { status: 'unavailable', error: failure('not-attached', 'Адаптер не присоединён.') };
     }
     const state: DocumentState = Object.freeze({
       projectId: project,
@@ -423,10 +657,13 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
   }
 
   function switchGeneration(next: Generation): Generation {
-    currentGeneration = generation(next);
+    if (lifecycle === 'disposed') return currentGeneration;
+    const nextGeneration = generation(next);
+    if (nextGeneration === currentGeneration) return currentGeneration;
+    currentGeneration = nextGeneration;
     active = null;
     if (lifecycle === 'active') lifecycle = 'attached';
-    // Новый проект не должен принимать повторы команд прежнего поколения.
+    // Новое поколение начинает собственную область дедупликации commandId.
     applied.clear();
     return currentGeneration;
   }
@@ -454,6 +691,9 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
     },
     get document() {
       return active ? active.state : null;
+    },
+    get cachedCommands() {
+      return applied.size;
     },
     activate,
     deactivate,
