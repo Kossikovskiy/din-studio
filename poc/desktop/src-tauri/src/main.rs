@@ -296,25 +296,14 @@ async fn core_create_v2(
         if !path.extension().is_some_and(|x|x.eq_ignore_ascii_case("dinproj")){
             return Err(core_session::SessionError::new("invalid-arguments","Выберите файл .dinproj."));
         }
-        // Существующий файл не перезаписывается: создаётся новая копия рядом.
-        if path.exists(){
-            let stem=path.file_stem().map(|s|s.to_string_lossy().into_owned()).unwrap_or_else(||"project".into());
-            let parent=path.parent().map(Path::to_path_buf).unwrap_or_default();
-            let mut index=2;
-            loop{
-                let candidate=parent.join(format!("{stem}-{index}.dinproj"));
-                if !candidate.exists(){path=candidate;break}
-                index+=1;
-                if index>1000{
-                    return Err(core_session::SessionError::new("CONFLICT","Не удалось выбрать имя новой копии."));
-                }
-            }
-        }
-        match din_storage::save(&path,&migrated,&din_storage::SaveOptions{owner:"din-studio-core".into(),..din_storage::SaveOptions::default()}){
-            din_storage::SaveOutcome::Saved{..}=>{}
+        // Существующий файл не перезаписывается: `save` сам выбирает свободное
+        // имя рядом и возвращает фактический путь. Открывать нужно именно его,
+        // иначе сессия ссылается на несуществующий файл.
+        let path=match din_storage::save(&path,&migrated,&din_storage::SaveOptions{owner:"din-studio-core".into(),..din_storage::SaveOptions::default()}){
+            din_storage::SaveOutcome::Saved{path,..}=>path,
             din_storage::SaveOutcome::IoError(message)=>return Err(core_session::SessionError::new("IO_ERROR",message)),
             other=>return Err(core_session::SessionError::new("CONFLICT",format!("Не удалось записать v2-копию: {other:?}."))),
-        }
+        };
         let (session,opened)=core_session::CoreSession::open(&path,1)?;
         let mut value=serde_json::to_value(&opened).map_err(|error|core_session::SessionError::new("transport",error.to_string()))?;
         if let Some(map)=value.as_object_mut(){map.insert("kind".into(),serde_json::json!("opened"));}
@@ -675,6 +664,23 @@ mod tests {
         let v2=serde_json::to_value(OpenedProject::V2{name:"a.dinproj".into()}).unwrap();
         assert_eq!(v2["format"],"v2"); assert_eq!(v2["name"],"a.dinproj");
         assert!(v2.get("data").is_none());
+    }
+    #[test]
+    fn v2_copy_opens_by_the_path_that_was_written() {
+        let dir=tempfile::tempdir().unwrap();
+        let requested=dir.path().join("Квартирный щит.dinproj");
+        let seed=br#"{"format":"panel-workbench","version":4,"title":"legacy","devices":[],"wires":[]}"#;
+        let (bytes,_)=din_storage::migrate_json(seed,&din_storage::MigrateOptions{project_id:"proj-test".into(),board_id:"board-1".into(),..din_storage::MigrateOptions::default()}).unwrap();
+        // Копия никогда не заменяет выбранный файл: запись получает новое имя.
+        let written=match din_storage::save(&requested,&bytes,&din_storage::SaveOptions{owner:"din-studio-core".into(),..din_storage::SaveOptions::default()}){
+            din_storage::SaveOutcome::Saved{path,..}=>path,
+            other=>panic!("v2-копия не записана: {other:?}"),
+        };
+        assert!(written.exists());
+        assert_ne!(written,requested,"копия должна получить свободное имя");
+        // Регрессия ALPHA8-I-FIX: сессия открывается по фактическому пути, иначе
+        // миграция legacy → v2 падает с IO_ERROR на несуществующем файле.
+        assert!(din_storage::open(&written).is_ok());
     }
     #[test]
     fn suggested_names_are_sanitised() {

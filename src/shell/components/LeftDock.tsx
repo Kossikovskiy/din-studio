@@ -38,6 +38,13 @@ function matches(node: TreeNode, query: string): boolean {
   return (node.children ?? []).some((child) => matches(child, query));
 }
 
+function countBoards(nodes: readonly TreeNode[]): number {
+  return nodes.reduce(
+    (total, node) => total + (node.kind === 'board' ? 1 : 0) + countBoards(node.children ?? []),
+    0,
+  );
+}
+
 export function LeftDock({
   tab, width, hidden, tree, selectedId, activeDocumentId, structureEnabled, expanded, search, catalogSlot,
   onTabChange, onSearchChange, onToggleExpanded, onSelect, onSelectDocument,
@@ -47,6 +54,9 @@ export function LeftDock({
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const skipRename = useRef(false);
+  // Проект Щитовой не может остаться без щита: удаление единственного щита
+  // запрещено в UI, Core отклоняет такую операцию.
+  const boardTotal = countBoards(tree);
 
   const commitRename = (node: TreeNode, documentId: string) => {
     if (skipRename.current) { skipRename.current = false; return; }
@@ -64,6 +74,7 @@ export function LeftDock({
     const isBuilding = node.kind === 'building';
     const documentNode = isBoard || isBuilding;
     const selectable = node.kind === 'device' || node.kind === 'wire' || node.kind === 'mount' || isBoard;
+    const lastBoard = isBoard && boardTotal <= 1;
     const selected = (isBoard && activeDocumentId === documentId) || node.id.endsWith(`:${selectedId}`);
     const label = renaming?.id === node.id ? (
       <input
@@ -97,7 +108,12 @@ export function LeftDock({
                 <button type="button" title="Создать щит в здании" onClick={(event) => { event.preventDefault(); onCreateBoard(documentId); }}><Plus size={12} /></button>
               )}
               <button type="button" title="Переименовать" onClick={(event) => { event.preventDefault(); setConfirming(null); setRenaming({ id: node.id, value: node.label }); }}><Pencil size={12} /></button>
-              <button type="button" title={isBuilding ? 'Удалить здание (щиты останутся)' : 'Удалить щит'} onClick={(event) => { event.preventDefault(); setConfirming(node.id); }}><Trash2 size={12} /></button>
+              <button
+                type="button"
+                title={lastBoard ? 'Нельзя удалить последний щит' : isBuilding ? 'Удалить здание (щиты останутся)' : 'Удалить щит'}
+                disabled={lastBoard}
+                onClick={(event) => { event.preventDefault(); setConfirming(node.id); }}
+              ><Trash2 size={12} /></button>
             </span>
           )}
           {confirming === node.id && (

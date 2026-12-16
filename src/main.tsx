@@ -835,6 +835,8 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     const stored=documentsRef.current.get(documentId);
     if(!stored||stored.kind!=='board')return;
     if(activeDocumentRef.current===documentId)return;
+    const previousId=activeDocumentRef.current;
+    const previousSelection=selectedIds;
     stashActiveDocument();
     setProjectKey(key=>key+1);
     setProject(stored.project);setWireDraft(loadWireDefaults(stored.project));
@@ -845,7 +847,17 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     activeDocumentRef.current=documentId;setActiveDocumentId(documentId);
     void nativeFiles?.coreSelectDocument(documentId)
       .then(state=>setV2Session(state))
-      .catch(reason=>setError(coreErrorMessage(reason)));
+      .catch(reason=>{
+        // Core не переключился: UI возвращается к прежнему согласованному
+        // документу, иначе редактор и Rust показывают разные щиты.
+        if(previousId&&previousId!==documentId){
+          selectDocument(previousId);
+          setSelectedIds(previousSelection);
+        }else{
+          activeDocumentRef.current=null;setActiveDocumentId(null);
+        }
+        setError(coreErrorMessage(reason));
+      });
   }
   /**
    * Реестр после структурной операции: несохранённые переименования остаются
@@ -869,7 +881,9 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   function createBuilding(){
     if(!nativeFiles||!v2Ref.current)return;
     void fileOperation(async()=>{
-      const result=await nativeFiles!.coreCreateBuilding('Новое здание',`building-${Date.now().toString(36)}`);
+      // commandId с энтропией: метка времени давала коллизии при быстрых
+      // действиях, и Core тихо возвращал прошлый результат.
+      const result=await nativeFiles!.coreCreateBuilding('Новое здание',`building-${uid()}`);
       const created=result.document;
       if(created)documentsRef.current.set(created.documentId,{kind:created.kind,project:blankProject(created.name,'free'),past:[],future:[],dirty:false,view:initialView,content:created.content,name:created.name});
       setDocuments(mergeDocuments(result.state.documents??[]));setV2Session(result.state);
@@ -881,7 +895,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     if(!nativeFiles||!v2Ref.current)return;
     void fileOperation(async()=>{
       const nextProject=newBoardProject('Новый щит');
-      const result=await nativeFiles!.coreCreateBoard(buildingId,nextProject,`board-${Date.now().toString(36)}`);
+      const result=await nativeFiles!.coreCreateBoard(buildingId,nextProject,`board-${uid()}`);
       const id=result.documentId;
       if(!id)return;
       const created=result.document;
@@ -919,8 +933,16 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     if(!nativeFiles||!v2Ref.current)return;
     const stored=documentsRef.current.get(documentId);
     if(!stored)return;
+    // Alpha 8: проект Щитовой не может остаться без щита. Core проверяет это
+    // на уровне операции (включая каскадный набор), UI не отправляет запрос и
+    // объясняет причину, чтобы правки не потерялись молча.
+    const remainingBoards=[...documentsRef.current.entries()].filter(([id,item])=>item.kind==='board'&&id!==documentId).length;
+    if(stored.kind==='board'&&remainingBoards===0){
+      setError('Нельзя удалить последний щит: в проекте должен остаться хотя бы один щит. Создайте новый щит и повторите.');
+      return;
+    }
     void fileOperation(async()=>{
-      const state=await nativeFiles!.coreDeleteDocument(documentId,`delete-${Date.now().toString(36)}`);
+      const state=await nativeFiles!.coreDeleteDocument(documentId,`delete-${uid()}`);
       documentsRef.current.delete(documentId);
       setDocuments(mergeDocuments(state.documents??[]));setV2Session(state);
       if(activeDocumentRef.current===documentId){

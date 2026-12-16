@@ -1100,6 +1100,18 @@ impl ProjectCore {
         }
         false
     }
+
+    /// Восстановить признак «реестр не записан в файл».
+    ///
+    /// Нужен транспорту при откате после неудачной записи: подтверждённая пачка
+    /// возвращается к состоянию файла, а незаписанные структурные изменения
+    /// снова должны считаться несохранёнными. Ревизии и содержимое при этом
+    /// задаёт `ProjectCore::open`, а не этот флаг.
+    pub fn set_structure_dirty(&mut self, dirty: bool) {
+        if let Some(state) = &mut self.open {
+            state.structure_dirty = dirty;
+        }
+    }
 }
 
 fn command_id_of(command: &Command) -> &CommandId {

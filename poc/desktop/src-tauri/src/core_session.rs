@@ -16,7 +16,7 @@ use din_core::{
 use din_storage::{Diagnostic, SaveOptions, SaveOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub const FORMAT_V2: &str = "dinproj-v2";
@@ -165,6 +165,17 @@ struct Confirmation {
     written: Option<SaveReport>,
 }
 
+/// Состояние Core до попытки записи: откат после сбоя записи возвращает ядро
+/// ровно к состоянию файла, поэтому повторная попытка не блокируется.
+#[derive(Debug)]
+struct PendingSave {
+    container_revision: u64,
+    structure_dirty: bool,
+    documents: Vec<(DocumentId, CoreKind, DocumentRevision, Value)>,
+    links: Vec<Link>,
+    names: BTreeMap<String, String>,
+}
+
 /// Открытая v2-сессия. Реестр и ревизии принадлежат Core, путь и отпечаток
 /// открытого файла — хранилищу; второй изменяемой модели здесь нет.
 #[derive(Debug)]
@@ -178,6 +189,10 @@ pub struct CoreSession {
     /// не клонировал содержимое всех документов.
     names: BTreeMap<String, String>,
     confirmation: Option<Confirmation>,
+    /// Пространство имён новых ID и монотонный счётчик сессии: уникальность
+    /// обеспечивает проверка реестра, а не метка времени.
+    id_namespace: String,
+    id_sequence: u64,
 }
 
 impl CoreSession {
@@ -267,6 +282,8 @@ impl CoreSession {
             warnings,
             names,
             confirmation: None,
+            id_namespace: document_id_namespace(),
+            id_sequence: 0,
         };
         let state = session.state();
         let document_content = contents
@@ -409,6 +426,17 @@ impl CoreSession {
                 ),
             ));
         }
+        // Контейнер без щита потом не открывается: не записываем такой файл.
+        if !description_before
+            .documents
+            .iter()
+            .any(|meta| meta.kind == CoreKind::Board)
+        {
+            return Err(SessionError::new(
+                "NO_BOARD_DOCUMENT",
+                "В проекте нет ни одного щита: сохранение остановлено, файл не изменён.",
+            ));
+        }
         let mut batch = Vec::with_capacity(documents.len());
         let mut content_by_id: BTreeMap<String, Value> = BTreeMap::new();
         for document in &documents {
@@ -463,6 +491,8 @@ impl CoreSession {
             content: content_fingerprint,
             written: None,
         };
+        // Снимок до подтверждения: при сбое записи ядро возвращается к файлу.
+        let pending = self.capture(&description_before)?;
         let command_id = CommandId::new(command_id)
             .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
         let outcome = self.core.execute_void(Command::ConfirmBatch {
@@ -484,62 +514,95 @@ impl CoreSession {
                 })
             }
         }
-        let description_after = self.describe()?;
-        let guard_after = SaveGuard {
-            project_revision: description_after.project_revision,
-            document_revision: description_after
-                .documents
-                .iter()
-                .map(|meta| meta.document_revision)
-                .max()
-                .unwrap_or_else(|| DocumentRevision::new(1).unwrap()),
-            structure_dirty: description_after.structure_dirty,
-        };
-
-        // Имена обновляются до state(): переименование входит в содержимое.
-        for (id, content) in &content_by_id {
-            self.names.insert(id.clone(), document_name(content, id));
-        }
-
-        let links = self.links();
-        let relations = links_to_json(&self.opened.container.manifest.project_id, &links)?;
-        let mut records = Vec::with_capacity(description_after.documents.len());
-        for meta in &description_after.documents {
-            let id = meta.document_id.to_string();
-            let bytes = if let Some(content) = content_by_id.get(&id) {
-                serde_json::to_vec(content)
-                    .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
-            } else if let Some(record) = self
-                .opened
-                .container
-                .manifest
-                .documents
-                .iter()
-                .find(|record| record.id == id)
-            {
-                self.opened
-                    .container
-                    .entries
-                    .get(&record.path)
-                    .cloned()
-                    .ok_or_else(|| {
-                        SessionError::new("MANIFEST_INVALID", format!("Нет данных документа {id}."))
-                    })?
-            } else {
-                let content = self.snapshot_of(&meta.document_id)?;
-                serde_json::to_vec(&content)
-                    .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
+        // Всё, что идёт после подтверждения, включая пересборку: любая ошибка
+        // ниже означает, что файл не получил подтверждённую ревизию.
+        let written = (|| -> Result<SaveReport, SessionError> {
+            let description_after = self.describe()?;
+            let guard_after = SaveGuard {
+                project_revision: description_after.project_revision,
+                document_revision: description_after
+                    .documents
+                    .iter()
+                    .map(|meta| meta.document_revision)
+                    .max()
+                    .unwrap_or_else(|| DocumentRevision::new(1).unwrap()),
+                structure_dirty: description_after.structure_dirty,
             };
-            records.push(din_storage::RebuildDocument {
-                id,
-                kind: storage_kind(meta.kind),
-                schema_version: 1,
-                bytes,
-            });
-        }
-        let bytes = din_storage::rebuild(&self.opened.container, container_revision, &records, &relations)
-            .map_err(SessionError::from_diagnostic)?;
 
+            // Имена обновляются до state(): переименование входит в содержимое.
+            for (id, content) in &content_by_id {
+                self.names.insert(id.clone(), document_name(content, id));
+            }
+
+            let links = self.links();
+            let relations = links_to_json(&self.opened.container.manifest.project_id, &links)?;
+            let mut records = Vec::with_capacity(description_after.documents.len());
+            for meta in &description_after.documents {
+                let id = meta.document_id.to_string();
+                let bytes = if let Some(content) = content_by_id.get(&id) {
+                    serde_json::to_vec(content)
+                        .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
+                } else if let Some(record) = self
+                    .opened
+                    .container
+                    .manifest
+                    .documents
+                    .iter()
+                    .find(|record| record.id == id)
+                {
+                    self.opened
+                        .container
+                        .entries
+                        .get(&record.path)
+                        .cloned()
+                        .ok_or_else(|| {
+                            SessionError::new("MANIFEST_INVALID", format!("Нет данных документа {id}."))
+                        })?
+                } else {
+                    let content = self.snapshot_of(&meta.document_id)?;
+                    serde_json::to_vec(&content)
+                        .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
+                };
+                records.push(din_storage::RebuildDocument {
+                    id,
+                    kind: storage_kind(meta.kind),
+                    schema_version: 1,
+                    bytes,
+                });
+            }
+            let bytes = din_storage::rebuild(&self.opened.container, container_revision, &records, &relations)
+                .map_err(SessionError::from_diagnostic)?;
+            self.persist(target, container_revision, &bytes, guard_after, confirmation)
+        })();
+
+        match written {
+            Ok(report) => Ok(report),
+            Err(error) => {
+                // Запись не состоялась: ядро возвращается к состоянию файла,
+                // иначе следующая попытка получила бы STALE_REVISION.
+                if let Err(restore) = self.restore(pending) {
+                    return Err(SessionError::new(
+                        error.code.clone(),
+                        format!(
+                            "{} Состояние ядра не восстановлено: {}",
+                            error.message, restore.message
+                        ),
+                    ));
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Записать подтверждённую ревизию в файл по выбранной цели сохранения.
+    fn persist(
+        &mut self,
+        target: SaveTarget,
+        container_revision: u64,
+        bytes: &[u8],
+        guard_after: SaveGuard,
+        confirmation: Confirmation,
+    ) -> Result<SaveReport, SessionError> {
         match target {
             SaveTarget::InPlace => {
                 let path = self.opened.path.clone();
@@ -550,22 +613,22 @@ impl CoreSession {
                     owner: OWNER.into(),
                     allow_replace: true,
                 };
-                match din_storage::save(&path, &bytes, &options) {
+                match din_storage::save(&path, bytes, &options) {
                     SaveOutcome::Saved { path, replaced, backup } => {
                         self.commit(&path, guard_after, replaced, backup, false, None, confirmation)
                     }
                     SaveOutcome::ExternalChange => {
                         // Повторная доставка уже выполненной записи: файл уже
                         // содержит ровно эти байты — второй копии не создаём.
-                        if self.file_has_bytes(&path, &bytes) {
+                        if self.file_has_bytes(&path, bytes) {
                             return self.commit(&path, guard_after, true, None, false, None, confirmation);
                         }
                         let copy = unique_path(&path);
-                        self.write_copy(&path, &copy, guard_after, &bytes, "Файл изменён извне; исходный файл не перезаписан.", confirmation)
+                        self.write_copy(&path, &copy, guard_after, bytes, "Файл изменён извне; исходный файл не перезаписан.", confirmation)
                     }
                     SaveOutcome::Conflict(message) => {
                         let copy = unique_path(&path);
-                        self.write_copy(&path, &copy, guard_after, &bytes, &format!("Файл занят или защищён ({message}); исходный файл не перезаписан."), confirmation)
+                        self.write_copy(&path, &copy, guard_after, bytes, &format!("Файл занят или защищён ({message}); исходный файл не перезаписан."), confirmation)
                     }
                     SaveOutcome::StaleRevision { expected, current } => Err(SessionError::new(
                         "STALE_REVISION",
@@ -584,7 +647,7 @@ impl CoreSession {
                     owner: OWNER.into(),
                     allow_replace: false,
                 };
-                match din_storage::save(&path, &bytes, &options) {
+                match din_storage::save(&path, bytes, &options) {
                     SaveOutcome::Saved { path, .. } => {
                         let warning = exists.then(|| {
                             format!(
@@ -604,6 +667,52 @@ impl CoreSession {
                 }
             }
         }
+    }
+
+    /// Снимок состояния Core до попытки записи.
+    fn capture(&self, description: &din_core::ProjectDescription) -> Result<PendingSave, SessionError> {
+        let mut documents = Vec::with_capacity(description.documents.len());
+        for meta in &description.documents {
+            documents.push((
+                meta.document_id.clone(),
+                meta.kind,
+                meta.document_revision,
+                self.snapshot_of(&meta.document_id)?,
+            ));
+        }
+        Ok(PendingSave {
+            container_revision: self.opened.container.manifest.project_revision,
+            structure_dirty: description.structure_dirty,
+            documents,
+            links: self.links(),
+            names: self.names.clone(),
+        })
+    }
+
+    /// Откатить подтверждённую, но не записанную пачку к состоянию файла.
+    ///
+    /// Файл при сбое не меняется, поэтому ревизия ядра должна вернуться к
+    /// ревизии контейнера; иначе следующая попытка получит `STALE_REVISION`.
+    /// Если `commit` уже переоткрыл записанный файл, откат не выполняется.
+    fn restore(&mut self, pending: PendingSave) -> Result<(), SessionError> {
+        if self.opened.container.manifest.project_revision != pending.container_revision {
+            return Ok(());
+        }
+        let project_id = ProjectId::new(self.opened.container.manifest.project_id.clone())
+            .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+        let project_revision = ProjectRevision::new(pending.container_revision)
+            .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+        self.core = ProjectCore::open(
+            project_id,
+            self.generation,
+            project_revision,
+            pending.documents,
+            pending.links,
+        )
+        .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+        self.core.set_structure_dirty(pending.structure_dirty);
+        self.names = pending.names;
+        Ok(())
     }
 
     fn file_has_bytes(&self, path: &Path, bytes: &[u8]) -> bool {
@@ -678,6 +787,41 @@ impl CoreSession {
         Ok(report)
     }
 
+    /// Свободный ID документа.
+    ///
+    /// Уникальность обеспечивает проверка реестра Core (включая документы,
+    /// ещё не записанные в контейнер) и монотонный счётчик сессии, а не метка
+    /// времени: коллизия приводит к следующей попытке, а не к потере действия.
+    fn unique_document_id(&mut self, kind: CoreKind) -> Result<String, SessionError> {
+        let prefix = if kind == CoreKind::Building { "building" } else { "board" };
+        let registry: BTreeSet<String> = self
+            .describe()?
+            .documents
+            .iter()
+            .map(|meta| meta.document_id.to_string())
+            .collect();
+        loop {
+            self.id_sequence += 1;
+            let candidate = format!("{prefix}-{}-{}", self.id_namespace, self.id_sequence);
+            let in_file = self
+                .opened
+                .container
+                .manifest
+                .documents
+                .iter()
+                .any(|record| record.id == candidate);
+            if !in_file && !registry.contains(&candidate) {
+                return Ok(candidate);
+            }
+            if self.id_sequence >= u32::MAX as u64 {
+                return Err(SessionError::new(
+                    "invalid-arguments",
+                    "Не удалось подобрать свободный идентификатор документа.",
+                ));
+            }
+        }
+    }
+
     /// Переключить активный документ. Редактируются только щиты.
     pub fn select_document(&mut self, document_id: &str) -> Result<SessionState, SessionError> {
         let id = DocumentId::new(document_id.to_string())
@@ -726,7 +870,7 @@ impl CoreSession {
                 return Err(SessionError::new("not-available", "Здание не найдено."));
             }
         }
-        let id = unique_document_id(&self.opened.container, kind);
+        let id = self.unique_document_id(kind)?;
         let document_id = DocumentId::new(id.clone())
             .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
         let content = match kind {
@@ -844,6 +988,21 @@ impl CoreSession {
                     .map_err(|error| SessionError::new(error.code(), error.to_string()))
             })
             .collect::<Result<_, _>>()?;
+        // Alpha 8: проект Щитовой не может остаться без щита. Проверка на
+        // уровне операции покрывает и одиночное, и каскадное удаление списка.
+        let description = self.describe()?;
+        let remaining_boards = description
+            .documents
+            .iter()
+            .filter(|meta| meta.kind == CoreKind::Board)
+            .filter(|meta| !ids.iter().any(|id| id == &meta.document_id))
+            .count();
+        if remaining_boards == 0 {
+            return Err(SessionError::new(
+                "LAST_BOARD_DOCUMENT",
+                "Нельзя удалить последний щит: в проекте должен остаться хотя бы один щит.",
+            ));
+        }
         let deleting_active = self
             .active
             .as_ref()
@@ -1044,28 +1203,14 @@ fn target_json(target: &RefTarget) -> Value {
     }
 }
 
-fn unique_document_id(container: &din_storage::Container, kind: CoreKind) -> String {
-    let prefix = if kind == CoreKind::Building { "building" } else { "board" };
-    let millis = std::time::SystemTime::now()
+/// Пространство имён новых ID в пределах сессии. Само по себе уникальность не
+/// обеспечивает: коллизии отсекает проверка реестра в `CoreSession::unique_document_id`.
+fn document_id_namespace() -> String {
+    let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis() as u64;
-    for index in 0..1000 {
-        let candidate = if index == 0 {
-            format!("{prefix}-{millis:x}")
-        } else {
-            format!("{prefix}-{millis:x}-{index}")
-        };
-        if !container
-            .manifest
-            .documents
-            .iter()
-            .any(|record| record.id == candidate)
-        {
-            return candidate;
-        }
-    }
-    format!("{prefix}-{}", std::process::id())
+        .subsec_nanos() as u64;
+    format!("{:x}{:04x}", std::process::id(), nanos & 0xffff)
 }
 
 
@@ -1281,6 +1426,188 @@ mod tests {
         )
         .unwrap();
         assert_eq!(relations["relations"], json!([]));
+    }
+
+    /// I-01 + H-2: сбой записи не блокирует повторную попытку.
+    ///
+    /// «Сохранить как» в недоступный каталог даёт IO_ERROR уже после
+    /// `ConfirmBatch`. Откат обязан вернуть ревизию к файлу и сохранить
+    /// признак незаписанного реестра, иначе следующая попытка получила бы
+    /// `STALE_REVISION` и несохранённые правки стали бы недоступны.
+    #[test]
+    fn failed_write_rolls_back_and_allows_retry() {
+        let (_dir, path) = fixture();
+        let (mut session, opened) = open(&path);
+        session
+            .create_document(CoreKind::Building, "Здание B", None, None, "cmd-fail-building")
+            .unwrap();
+        assert!(session.describe().unwrap().structure_dirty, "реестр не записан");
+        let mut content = opened.document.clone();
+        content["project"]["title"] = json!("После сбоя");
+        let documents = || vec![SaveDocument {
+            document_id: "board-1".into(),
+            content: content.clone(),
+        }];
+        let broken = path.join("nested.dinproj");
+        let error = session
+            .save(documents(), "cmd-fail", SaveTarget::SaveAs(broken))
+            .unwrap_err();
+        assert_eq!(error.code, "IO_ERROR");
+
+        let description = session.describe().unwrap();
+        assert_eq!(description.project_revision.value(), 1, "ревизия вернулась к файлу");
+        assert!(description.structure_dirty, "признак незаписанного реестра сохранён");
+        assert_eq!(description.documents.len(), 2, "подтверждённая пачка отменена");
+        assert_eq!(
+            din_storage::open(&path).unwrap().container.manifest.project_revision,
+            1,
+            "файл при сбое не изменён"
+        );
+
+        // Повтор с тем же commandId проходит и записывает и содержимое, и реестр.
+        let report = session
+            .save(documents(), "cmd-fail", SaveTarget::InPlace)
+            .unwrap();
+        assert_eq!(report.project_revision, 2);
+        assert!(!report.dirty);
+        let reopened = din_storage::open(&path).unwrap();
+        assert_eq!(reopened.container.manifest.project_revision, 2);
+        assert_eq!(reopened.container.manifest.documents.len(), 2);
+    }
+
+    /// I-01: после сбоя записи «Сохранить как» остаётся доступным.
+    #[test]
+    fn failed_write_keeps_save_as_available() {
+        let (dir, path) = fixture();
+        let (mut session, opened) = open(&path);
+        let mut content = opened.document.clone();
+        content["project"]["title"] = json!("Копия после сбоя");
+        let documents = |content: &Value| {
+            vec![SaveDocument {
+                document_id: "board-1".into(),
+                content: content.clone(),
+            }]
+        };
+        let broken = path.join("nested.dinproj");
+        let error = session
+            .save(documents(&content), "cmd-fail-as", SaveTarget::SaveAs(broken))
+            .unwrap_err();
+        assert_eq!(error.code, "IO_ERROR");
+
+        let target = dir.path().join("copy.dinproj");
+        let report = session
+            .save(documents(&content), "cmd-fail-as", SaveTarget::SaveAs(target))
+            .unwrap();
+        assert!(report.copy);
+        assert_eq!(report.project_revision, 2);
+        let reopened = din_storage::open(Path::new(&report.path)).unwrap();
+        assert_eq!(reopened.container.manifest.project_revision, 2);
+    }
+
+    /// I-02: удаление единственного щита отклоняется без частичных изменений.
+    #[test]
+    fn deleting_the_last_board_is_refused() {
+        let (_dir, path) = fixture();
+        let before = std::fs::read(&path).unwrap();
+        let (mut session, _opened) = open(&path);
+        let error = session
+            .delete_documents(&["board-1".to_string()], "cmd-delete-last")
+            .unwrap_err();
+        assert_eq!(error.code, "LAST_BOARD_DOCUMENT");
+        let description = session.describe().unwrap();
+        assert_eq!(description.project_revision.value(), 1, "отказ без роста ревизии");
+        assert!(description
+            .documents
+            .iter()
+            .any(|meta| meta.document_id.to_string() == "board-1"));
+        assert_eq!(std::fs::read(&path).unwrap(), before, "файл не изменён");
+        // Правки после отказа сохраняются: щит на месте.
+        let report = session
+            .save(Vec::new(), "cmd-save-after-refusal", SaveTarget::InPlace)
+            .unwrap();
+        assert_eq!(report.state.documents.len(), 1);
+    }
+
+    /// I-02: каскадный набор (здание + единственный щит) отклоняется целиком.
+    #[test]
+    fn cascade_deletion_cannot_leave_the_project_without_board() {
+        let (_dir, path) = fixture();
+        let (mut session, _opened) = open(&path);
+        let building = session
+            .create_document(CoreKind::Building, "Здание C", None, None, "cmd-cascade-building")
+            .unwrap()
+            .document_id
+            .unwrap();
+        let error = session
+            .delete_documents(&[building.clone(), "board-1".to_string()], "cmd-cascade-delete")
+            .unwrap_err();
+        assert_eq!(error.code, "LAST_BOARD_DOCUMENT");
+        let description = session.describe().unwrap();
+        assert_eq!(description.project_revision.value(), 1);
+        let ids: BTreeSet<String> = description
+            .documents
+            .iter()
+            .map(|meta| meta.document_id.to_string())
+            .collect();
+        assert!(ids.contains(&building), "нет частичного удаления здания");
+        assert!(ids.contains("board-1"), "нет частичного удаления щита");
+
+        // Со вторым щитом каскадный набор уже не оставляет проект без щита.
+        let second = session
+            .create_document(
+                CoreKind::Board,
+                "Щит D",
+                None,
+                Some(editor_project("Щит D")),
+                "cmd-second-board",
+            )
+            .unwrap()
+            .document_id
+            .unwrap();
+        let state = session
+            .delete_documents(&[building.clone(), "board-1".to_string()], "cmd-cascade-delete-2")
+            .unwrap();
+        assert_eq!(state.documents.len(), 1);
+        assert_eq!(state.documents[0].document_id, second);
+    }
+
+    /// I-04: быстрые создания получают разные ID без опоры на manifest.
+    #[test]
+    fn rapid_document_creation_gets_unique_ids() {
+        let (_dir, path) = fixture();
+        let (mut session, _opened) = open(&path);
+        let first = session
+            .create_document(
+                CoreKind::Board,
+                "Щит 1",
+                None,
+                Some(editor_project("Щит 1")),
+                "cmd-rapid-1",
+            )
+            .unwrap()
+            .document_id
+            .unwrap();
+        let second = session
+            .create_document(
+                CoreKind::Board,
+                "Щит 2",
+                None,
+                Some(editor_project("Щит 2")),
+                "cmd-rapid-2",
+            )
+            .unwrap()
+            .document_id
+            .unwrap();
+        assert_ne!(first, second, "счётчик сессии различает документы");
+        assert_ne!(first, "board-1");
+        assert_ne!(second, "board-1");
+        // Оба документа ещё не записаны: реестр Core видит их, manifest — нет.
+        let manifest = din_storage::open(&path).unwrap().container.manifest;
+        assert!(manifest
+            .documents
+            .iter()
+            .all(|record| record.id != first && record.id != second));
+        assert_eq!(session.state().documents.len(), 3);
     }
 
     #[test]
