@@ -34,6 +34,13 @@ jobs:
       # Основной frontend — оболочка Alpha 8; историческая контрольная сборка
       # автономного редактора проверяется отдельным job в ci.yml.
       - run: npm run build:shell
+      # `tauri::generate_context!` в `cargo test` разворачивает `tauri.conf.json`
+      # и требует существующий frontendDist (`poc/desktop/dist`). Стадируем
+      # оболочку заранее тем же скриптом, что и полная сборка: без `-PrepareOnly`
+      # шаг "Stage shell and build EXE" ниже пересоберёт EXE.
+      - name: Stage shell for cargo test
+        shell: powershell
+        run: ./poc/desktop/build.ps1 -Html './dist-shell/shell.html' -PrepareOnly
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
