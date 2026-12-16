@@ -1,0 +1,22 @@
+# Корневой workspace Project Core (пакет H).
+# По умолчанию собираются только автономные библиотеки — Tauri PoC остаётся
+# участником workspace, но не собирается случайным `cargo test` на хосте.
+[workspace]
+members = ["crates/din-core", "crates/din-storage"]
+# Tauri PoC остаётся автономным пакетом со своим Cargo.lock; это не ломает
+# существующую инфраструктуру Portable.
+exclude = ["poc/desktop/src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+crc32fast = "1"
+flate2 = "1"
+tempfile = "3"

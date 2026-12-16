@@ -30,6 +30,7 @@
 | [architecture.md](architecture.md) | RU | план | Предлагаемые модули, форматы, desktop-first направление |
 | [project-core.md](project-core.md) | RU | план | Требования к предметной модели и ADR |
 | [specs/DINPROJ-v2.md](specs/DINPROJ-v2.md) | RU | проект | Спецификация контейнера v2, матрица совместимости, миграция и контракт хранения (пакет F) |
+| [alpha8/project-core-contract.md](alpha8/project-core-contract.md) | RU | реализовано | Граница Rust/TypeScript, типизированный контракт Project Core и порядок подтверждения изменений (пакет H) |
 | [fixtures/dinproj-v2/README.md](fixtures/dinproj-v2/README.md) | RU | фикстуры | Синтетические контейнеры и ожидаемые диагностики |
 | [catalog.md](catalog.md) | RU | план | Расширение каталога, приоритеты брендов, правила импорта |
 | [figure-package.md](figure-package.md) | RU | реализовано | Формат пакета фигур v2 и пример |

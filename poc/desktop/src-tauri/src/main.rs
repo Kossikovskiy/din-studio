@@ -152,6 +152,42 @@ async fn project_save_dinproj(app:AppHandle,data:String,suggested:String,save_as
         record(&app,&mut state,path)?; Ok(Some(result))
     }).await.map_err(err)?
 }
+/// Изолированный read-only мост к Project Core (пакет H): проверяет контейнер
+/// DINPROJ v2 и открывает headless-ядро с неизменяемыми снимками документов.
+/// Не меняет существующие open/save-команды и не пишет файлы.
+#[tauri::command]
+fn dinproj_v2_inspect(data:String)->Res<serde_json::Value> {
+    let bytes=base64_decode(&data)?;
+    let container=din_storage::verify(&bytes).map_err(err)?;
+    let project_id=din_core::ProjectId::new(container.manifest.project_id.clone()).map_err(err)?;
+    let project_revision=din_core::ProjectRevision::new(container.manifest.project_revision).map_err(err)?;
+    let mut documents=Vec::new();
+    for record in &container.manifest.documents {
+        let content:serde_json::Value=serde_json::from_slice(&container.entries[&record.path]).map_err(err)?;
+        let id=din_core::DocumentId::new(record.id.clone()).map_err(err)?;
+        let kind=match record.kind {
+            din_storage::DocumentKind::Board=>din_core::DocumentKind::Board,
+            din_storage::DocumentKind::Building=>din_core::DocumentKind::Building,
+            din_storage::DocumentKind::Points=>din_core::DocumentKind::Points,
+        };
+        documents.push((id,kind,din_core::DocumentRevision::new(1).map_err(err)?,content));
+    }
+    let core=din_core::ProjectCore::open(project_id,din_core::Generation::new(1),project_revision,documents,Vec::new()).map_err(err)?;
+    let core=match core.query(din_core::Query::Describe) {
+        din_core::QueryResult::Description(value)=>serde_json::json!({
+            "projectId":value.project_id.to_string(),
+            "projectRevision":value.project_revision.value(),
+            "documentCount":value.documents.len(),
+            "dirty":value.dirty,
+        }),
+        _=>return Err("Project Core description is unavailable".into()),
+    };
+    Ok(serde_json::json!({
+        "ok":true,
+        "core":core,
+        "warnings":container.warnings.iter().map(|w|w.code).collect::<Vec<_>>(),
+    }))
+}
 #[tauri::command]
 fn project_clear(app:AppHandle)->Res<()> {
     let store=app.state::<Mutex<Files>>();let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
@@ -311,7 +347,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_open_dinproj,project_save_dinproj,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
+        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_open_dinproj,project_save_dinproj,dinproj_v2_inspect,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
         .run(tauri::generate_context!());
     if let Err(error)=result {
         portable::show_fatal(&format!(
