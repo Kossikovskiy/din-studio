@@ -62,6 +62,50 @@ export interface CoreError {
   readonly currentRevision?: number | null;
 }
 
+/** Формат открытого проекта; определяется по содержимому, не по расширению. */
+export type ProjectFormat = 'json' | 'dinproj' | 'v2';
+
+/**
+ * Результат единой команды открытия. v2 не копирует байты через IPC:
+ * сессию Project Core открывает `core_open` по уже выбранному пути.
+ */
+export type OpenedProject =
+  | { readonly format: 'json'; readonly name: string; readonly text: string }
+  | { readonly format: 'dinproj'; readonly name: string; readonly data: string }
+  | { readonly format: 'v2'; readonly name: string };
+
+/**
+ * Один маршрут сохранения для меню, Ctrl+S и палитры команд.
+ *
+ * - открытая сессия v2: «Сохранить» пишет ту же ревизию, «Сохранить как» — копию;
+ * - открытый JSON или DINPROJ v1: «Сохранить» сохраняет прежний формат на месте;
+ * - новый проект (формат ещё не определён) и «Сохранить как» для старого проекта:
+ *   создаётся новая v2-копия, исходный JSON/DINPROJ v1 не изменяется
+ *   (миграция только в копию);
+ * - браузерная контрольная сборка без Rust Core: прежний JSON-файл.
+ */
+export type SaveRoute = 'v2-in-place' | 'v2-copy' | 'copy-v2'
+  | 'json-in-place' | 'dinproj-in-place' | 'browser-json';
+
+export function saveRoute(input: {
+  readonly native: boolean;
+  readonly hasV2Session: boolean;
+  readonly format: ProjectFormat | null;
+  readonly saveAs: boolean;
+}): SaveRoute {
+  if (!input.native) return 'browser-json';
+  if (input.hasV2Session) return input.saveAs ? 'v2-copy' : 'v2-in-place';
+  if (input.saveAs || !input.format) return 'copy-v2';
+  return input.format === 'json' ? 'json-in-place' : 'dinproj-in-place';
+}
+
+/** ZIP local header или пустой архив: контейнер DINPROJ, а не JSON. */
+export function isZipBytes(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  return bytes[0] === 0x50 && bytes[1] === 0x4b
+    && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06));
+}
+
 export function isOpenedV2(result: CoreOpenResult | null): result is OpenedV2 {
   return Boolean(result && (result as OpenedV2).state && (result as OpenedV2).document);
 }

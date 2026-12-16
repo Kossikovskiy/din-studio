@@ -98,11 +98,8 @@ export interface PanelEditorHandle {
   redo(): number | null;
   newProject(): void;
   openProject(): void;
-  openDinproj(): void;
+  /** Единое сохранение: v2 — ревизией, JSON/DINPROJ v1 — на месте; «как» — копия v2. */
   save(saveAs?: boolean): void;
-  saveDinproj(saveAs?: boolean): void;
-  /** Активный v2-проект сохраняется, иначе создаётся v2-копия текущего. */
-  saveV2(saveAs?: boolean): void;
   setTitle(title: string): void;
 }
 

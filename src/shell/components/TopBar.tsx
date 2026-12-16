@@ -1,4 +1,4 @@
-import { FilePlus2, FolderOpen, HardDriveDownload, PanelLeft, PanelRight, RotateCcw, Save, Search } from 'lucide-react';
+import { FilePlus2, FolderOpen, RotateCcw, Save, Search, PanelLeft, PanelRight } from 'lucide-react';
 
 interface TopBarProps {
   readonly title: string;
@@ -7,11 +7,8 @@ interface TopBarProps {
   readonly rightVisible: boolean;
   readonly onNew: () => void;
   readonly onOpen: () => void;
-  readonly onOpenDinproj: () => void;
   readonly onSave: () => void;
   readonly onSaveCopy: () => void;
-  readonly onSaveDinproj: () => void;
-  readonly onSaveV2: () => void;
   readonly onSearch: () => void;
   readonly onToggleLeft: () => void;
   readonly onToggleRight: () => void;
@@ -20,7 +17,7 @@ interface TopBarProps {
 
 export function TopBar({
   title, dirty, leftVisible, rightVisible,
-  onNew, onOpen, onOpenDinproj, onSave, onSaveCopy, onSaveDinproj, onSaveV2, onSearch,
+  onNew, onOpen, onSave, onSaveCopy, onSearch,
   onToggleLeft, onToggleRight, onResetLayout,
 }: TopBarProps) {
   return (
@@ -30,10 +27,7 @@ export function TopBar({
         <div className="file-menu-items" role="menu">
           <button type="button" role="menuitem" onClick={onNew}><FilePlus2 size={16} /> Новый проект</button>
           <button type="button" role="menuitem" onClick={onOpen}><FolderOpen size={16} /> Открыть проект</button>
-          <button type="button" role="menuitem" onClick={onOpenDinproj}><FolderOpen size={16} /> Открыть DINPROJ</button>
-          <button type="button" role="menuitem" onClick={onSaveCopy}><Save size={16} /> Сохранить копию</button>
-          <button type="button" role="menuitem" onClick={onSaveDinproj}><HardDriveDownload size={16} /> Сохранить DINPROJ</button>
-          <button type="button" role="menuitem" onClick={onSaveV2}><HardDriveDownload size={16} /> Сохранить копию в DINPROJ v2</button>
+          <button type="button" role="menuitem" onClick={onSaveCopy}><Save size={16} /> Сохранить как</button>
           <button type="button" role="menuitem" onClick={onResetLayout}><RotateCcw size={16} /> Восстановить раскладку</button>
         </div>
       </details>

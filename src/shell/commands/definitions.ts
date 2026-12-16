@@ -16,11 +16,8 @@ export interface CommandActions {
   readonly file: {
     newProject(): boolean;
     open(): boolean;
-    openDinproj(): boolean;
     save(): boolean;
     saveCopy(): boolean;
-    saveDinproj(): boolean;
-    saveV2(): boolean;
   };
   readonly history: { undo(): boolean; redo(): boolean };
   readonly editor: { run(action: EditorAction, target?: EditorTarget): boolean };
@@ -77,17 +74,12 @@ export function buildDefinitions(input: DefinitionInput): readonly CommandDefini
 
   file('file.new', 'Новый проект', 'Создать пустой проект', ['new', 'создать', 'новый'], actions.file.newProject,
     { capability: 'hasDocument', reason: 'Активный документ не открыт' });
-  file('file.open', 'Открыть проект', 'Открыть JSON проекта', ['open', 'открыть', 'json'], actions.file.open,
+  file('file.open', 'Открыть проект', 'Открыть JSON, DINPROJ v1 или DINPROJ v2', ['open', 'открыть', 'json', 'dinproj'], actions.file.open,
     { shortcut: 'Ctrl+O' });
-  file('file.openDinproj', 'Открыть DINPROJ', 'Открыть проект DINPROJ', ['dinproj', 'открыть', 'open'], actions.file.openDinproj);
   file('file.save', 'Сохранить', 'Сохранить активный проект', ['save', 'сохранить'], actions.file.save,
     { shortcut: 'Ctrl+S', capability: 'hasDocument', reason: 'Активный документ не открыт' });
-  file('file.saveCopy', 'Сохранить копию', 'Сохранить копию проекта', ['save as', 'копия', 'сохранить'], actions.file.saveCopy,
+  file('file.saveCopy', 'Сохранить как', 'Сохранить копию в DINPROJ v2', ['save as', 'копия', 'сохранить как', 'dinproj v2', 'v2'], actions.file.saveCopy,
     { shortcut: 'Ctrl+Shift+S', capability: 'hasDocument', reason: 'Активный документ не открыт' });
-  file('file.saveDinproj', 'Сохранить DINPROJ', 'Сохранить проект в формате DINPROJ', ['dinproj', 'save', 'сохранить'], actions.file.saveDinproj,
-    { capability: 'hasDocument', reason: 'Активный документ не открыт' });
-  file('file.saveV2', 'Сохранить копию в DINPROJ v2', 'Создать копию проекта в формате DINPROJ v2', ['dinproj v2', 'v2', 'копия', 'сохранить'], actions.file.saveV2,
-    { capability: 'hasDocument', reason: 'Активный документ не открыт' });
 
   const edit = (
     id: string, title: string, description: string, keywords: readonly string[],

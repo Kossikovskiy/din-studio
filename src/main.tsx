@@ -25,8 +25,8 @@ import IfcWorkspace from './IfcWorkspace';
 import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
 import {adoptProject, beginProjectSwitch, getSession, isSaveCurrent, setPanel} from './session';
 import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
-import type {CoreSessionState, OpenedV2} from './dinproj-v2';
-import {coreErrorMessage, electricalOf, isOpenedV2, saveCommandId} from './dinproj-v2';
+import type {CoreSessionState, OpenedProject, OpenedV2, ProjectFormat} from './dinproj-v2';
+import {coreErrorMessage, electricalOf, isOpenedV2, isZipBytes, saveCommandId, saveRoute} from './dinproj-v2';
 import { useRouteSnapshot } from './useRouteSnapshot';
 import { createCommandLedger } from './adapter/guards';
 import type { TreeNode } from './adapter/contract';
@@ -144,6 +144,10 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const ledger=useMemo(()=>createCommandLedger(),[]);
   const [recovery,setRecovery]=useState<Project|null>(initial);
   const [nativeFile,setNativeFile]=useState<string|null>(null);
+  // Формат текущего файла определяется при открытии и сохраняется до следующего
+  // открытия/нового проекта. Ссылка нужна синхронно в обработчиках меню.
+  const formatRef=useRef<ProjectFormat|null>(null);
+  const nativeFileRef=useRef<string|null>(null);nativeFileRef.current=nativeFile;
   // Активная v2-сессия Project Core. Пока она открыта, JSON/DINPROJ v1-писатели
   // не используются: сохранение идёт через Rust, а путь v2 не перепривязывается.
   const [v2Session,setV2Session]=useState<CoreSessionState|null>(null);
@@ -219,15 +223,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   // instance; workspace switches inside one project keep the same key.
   const [projectKey, setProjectKey] = useState(0);
   const ifcRef = useRef<IfcWorkspaceHandle>(null);
-  const dinprojInput = useRef<HTMLInputElement>(null);
   const [autosave, setAutosave] = useState(true);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [help, setHelp] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
-  const [fileMenu, setFileMenu] = useState(false);
   const newMenuRef=useRef<HTMLButtonElement>(null);
-  const fileMoreRef=useRef<HTMLButtonElement>(null);
   const [activeLayer, setActiveLayer] = useState('base');
   const [panelDialog,setPanelDialog]=useState(false);
   const [panelConfig,setPanelConfig]=useState<PanelConfig>({...defaultPanel});
@@ -619,7 +620,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     try{await action();}catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
     finally{busyRef.current=false;setFileBusy(false);}
   }
-  function installProject(next:Project,file:string|null=null,changed=false,ifc?:IfcSnapshot){
+  function installProject(next:Project,file:string|null=null,changed=false,ifc?:IfcSnapshot,format:ProjectFormat|null=null){
     // Single entry point for independent project changes: session data and the
     // viewer instance are replaced together. A panel-only project carries no
     // IFC/electrical payload, so none of the previous project's model leaks in.
@@ -627,65 +628,135 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     setProjectKey(key=>key+1);
     setClipboard(null);pointer.current=null;
     setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();setLocalReady(true);setV2Session(null);
+    formatRef.current=file?format:null;
   }
   function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
-  function saveFile(saveAs=false){
+  function currentTitle(){return (document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;}
+  function downloadJson(){
     if(home)return;
-    // После открытия v2 старый JSON-писатель не должен касаться v2-файла.
-    if(v2Ref.current){saveV2Session(saveAs);return;}
-    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
+    const snapshot=currentTitle()===project.title?project:{...project,title:currentTitle()};
+    download(filename(snapshot.title)+'.json',JSON.stringify(snapshot,null,2),'application/json;charset=utf-8');
+    if(snapshot!==project)setProject(snapshot);
+    dirty.current=false;setNotice('Файл проекта скачан');
+  }
+  /**
+   * Единственный обработчик «Сохранить»/«Сохранить как» для меню, Ctrl+S и
+   * палитры. v2-сессия пишется по правилам ревизий; открытый JSON/DINPROJ v1
+   * сохраняется в прежнем формате; новый проект и «Сохранить как» создают
+   * v2-копию, не изменяя исходный файл.
+   */
+  function saveCurrent(saveAs=false){
+    if(home)return;
+    const route=saveRoute({native:Boolean(nativeFiles),hasV2Session:Boolean(v2Ref.current),format:formatRef.current,saveAs});
+    if(route==='browser-json'){downloadJson();return;}
+    if(route==='v2-in-place'){saveV2Session(false);return;}
+    if(route==='v2-copy'){saveV2Session(true);return;}
+    if(route==='json-in-place'){saveLegacy('json');return;}
+    if(route==='dinproj-in-place'){saveLegacy('dinproj');return;}
+    createV2Copy();
+  }
+  /** Сохранение открытого JSON/DINPROJ v1 в прежнем формате, без миграции. */
+  function saveLegacy(format:'json'|'dinproj'){
+    if(home)return;
+    const title=currentTitle();
     const snapshot=title===project.title?project:{...project,title};
-    if(!nativeFiles){download(filename(snapshot.title)+'.json',JSON.stringify(snapshot,null,2),'application/json;charset=utf-8');if(snapshot!==project)setProject(snapshot);dirty.current=false;setNotice('Файл проекта скачан');return;}
     void fileOperation(async()=>{
       const savedProject=projectRef.current, savedRevision=revisionRef.current;
-      const result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),saveAs||!nativeFile);
+      let result:string|null;
+      if(format==='json'){
+        result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),false);
+      }else{
+        const snap=ifcSnapshot();
+        const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName},{parseProject});
+        result=await nativeFiles!.saveDinproj(bytesToBase64(bytes),filename(snapshot.title),false);
+      }
       if(!result)return;
       if(!isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current)){
-        setNotice('Файл записан, но во время сохранения были правки — сохраните ещё раз.');return;
+        setNotice((format==='dinproj'?'Файл DINPROJ записан':'Файл записан')+', но во время сохранения были правки — сохраните ещё раз.');return;
       }
-      if(snapshot!==project)setProject(snapshot);setNativeFile(result);dirty.current=false;setNotice('Проект сохранён: '+result);refreshRecents();
+      if(snapshot!==project)setProject(snapshot);
+      setNativeFile(result);dirty.current=false;formatRef.current=format;
+      setNotice((format==='dinproj'?'Проект DINPROJ сохранён: ':'Проект сохранён: ')+result);refreshRecents();
     });
   }
   function chooseOpen(recent?:number){
-    if(recent!==undefined){const item=recents[recent];if(item&&/\.dinproj$/i.test(item.path)){chooseOpenDinproj(recent);return;}}
     if(!nativeFiles){fileInput.current?.click();return;}
     if(!mayReplace())return;
-    void fileOperation(async()=>{const result=await nativeFiles!.open(recent);if(!result)return;const next=parseProject(result.text);await nativeFiles!.coreClose();await nativeFiles!.accept();installProject(next,result.name);setNotice('Открыт проект «'+next.title+'»');refreshRecents();});
+    void fileOperation(async()=>{
+      const result=await nativeFiles!.open(recent);
+      if(!result)return;
+      if(result.format==='v2'){
+        try{
+          const opened=await nativeFiles!.coreOpen();
+          if(!opened)return;
+          if(!isOpenedV2(opened))throw new Error(opened.message||'Контейнер не является DINPROJ v2.');
+          const next=applyV2(opened);
+          const warn=opened.state.warnings.filter(Boolean).join(' ');
+          setNotice('Открыт проект DINPROJ v2 «'+next.title+'»'+(warn?' '+warn:''));
+          refreshRecents();
+        }catch(reason){applyV2Error(reason);}
+        return;
+      }
+      if(result.format==='json'){
+        const next=parseProject(result.text);
+        await nativeFiles!.coreClose();
+        await nativeFiles!.accept();
+        installProject(next,result.name,false,undefined,'json');
+        setNotice('Открыт проект «'+next.title+'»');refreshRecents();
+        return;
+      }
+      const bytes=base64ToBytes(result.data);
+      let unpacked;
+      try{
+        unpacked=await unpackUnifiedDinproj(bytes,{parseProject});
+      }catch(reason){
+        throw new Error('Не удалось открыть DINPROJ: '+(reason instanceof Error?reason.message:String(reason)));
+      }
+      const {project:next,electrical,ifcBytes,ifcName}=unpacked;
+      await nativeFiles!.coreClose();
+      await nativeFiles!.accept();
+      // Adopt the container's IFC data only after a successful open: a cancelled
+      // or failed open leaves the current project and its model untouched.
+      installProject(next as Project,result.name,false,{electrical,ifcBytes,ifcName},'dinproj');
+      setNotice('Открыт проект DINPROJ «'+next.title+'»');refreshRecents();
+    });
   }
+  /** Один file input для автономной сборки; формат также определяется по содержимому. */
   async function openFile(event:ChangeEvent<HTMLInputElement>){
     const file=event.target.files?.[0];event.target.value='';if(!file||!mayReplace())return;
-    await fileOperation(async()=>{if(file.size>150_000_000)throw Error('Файл превышает лимит 150 МБ.');const next=parseProject(await file.text());await nativeFiles?.coreClose();installProject(next);setNotice('Открыт проект «'+next.title+'»');});
+    await fileOperation(async()=>{
+      if(file.size>200_000_000)throw Error('Файл превышает лимит 200 МБ.');
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      if(isZipBytes(bytes)){
+        let unpacked;
+        try{
+          unpacked=await unpackUnifiedDinproj(bytes,{parseProject});
+        }catch(reason){
+          const message=reason instanceof Error?reason.message:String(reason);
+          if(/Неподдерживаемая версия контейнера DINPROJ/.test(message))throw new Error('DINPROJ v2 открывается в Windows-приложении DIN Studio (Portable).');
+          throw new Error('Не удалось открыть DINPROJ: '+message);
+        }
+        const {project:next,electrical,ifcBytes,ifcName}=unpacked;
+        await nativeFiles?.coreClose();
+        installProject(next as Project,null,false,{electrical,ifcBytes,ifcName},'dinproj');
+        setNotice('Открыт проект DINPROJ «'+next.title+'»');
+        return;
+      }
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'');
+      const next=parseProject(text);
+      await nativeFiles?.coreClose();
+      installProject(next,null,false,undefined,'json');
+      setNotice('Открыт проект «'+next.title+'»');
+    });
   }
   function ifcSnapshot():IfcSnapshot{
     if(ifcRef.current)return ifcRef.current.getSnapshot();
     const s=getSession();return {electrical:s.electrical,ifcBytes:s.ifcBytes,ifcName:s.ifcName};
   }
-  function saveDinproj(saveAs=false){
-    if(home)return;
-    if(v2Ref.current){
-      setError('Активный проект открыт в DINPROJ v2. Запись в DINPROJ v1 заблокирована: используйте «Сохранить» (v2).');
-      return;
-    }
-    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
-    const snapshot=title===project.title?project:{...project,title};
-    const snap=ifcSnapshot();
-    void fileOperation(async()=>{
-      const savedProject=projectRef.current, savedRevision=revisionRef.current;
-      const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName},{parseProject});
-      if(!nativeFiles){downloadBinary(filename(snapshot.title)+'.dinproj',bytes,'application/octet-stream');if(snapshot!==project)setProject(snapshot);dirty.current=false;setNotice('Проект DINPROJ скачан');return;}
-      const result=await nativeFiles!.saveDinproj(bytesToBase64(bytes),filename(snapshot.title),saveAs||!nativeFile);
-      if(!result)return;
-      if(!isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current)){
-        setNotice('Файл DINPROJ записан, но во время сохранения были правки — сохраните ещё раз.');return;
-      }
-      if(snapshot!==project)setProject(snapshot);
-      setNativeFile(result);dirty.current=false;setNotice('Проект DINPROJ сохранён: '+result);refreshRecents();
-    });
-  }
   function saveV2Session(saveAs=false){
     const state=v2Ref.current;
     if(!nativeFiles||!state){setError('Проект DINPROJ v2 не открыт.');return;}
-    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
+    const title=currentTitle();
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
     void fileOperation(async()=>{
@@ -694,7 +765,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       const commandId=saveCommandId(getSession().generation,savedRevision,JSON.stringify(snapshot)+JSON.stringify(snap.electrical??null));
       let report;
       try{
-        report=await nativeFiles!.coreSave(snapshot,snap.electrical,commandId,saveAs);
+        report=await nativeFiles!.coreSave(snapshot,snap.electrical,commandId,saveAs,snapshot.title);
       }catch(reason){
         setV2Session(current=>current?{...current,dirty:true}:current);
         throw new Error(coreErrorMessage(reason));
@@ -705,6 +776,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       const stillDirty=report.dirty||!current;
       dirty.current=stillDirty;
       setNativeFile(report.path);
+      formatRef.current='v2';
       setV2Session(prev=>prev?{...prev,path:report.path,name:report.name,projectRevision:report.projectRevision,documentRevision:report.documentRevision,dirty:stillDirty}:prev);
       const prefix=report.warning?report.warning+' ':'';
       setNotice(prefix+(stillDirty?'Файл v2 записан, но во время сохранения были правки — сохраните ещё раз.':'DINPROJ v2 сохранён: '+report.path));
@@ -716,7 +788,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     // Уже открытый v2 сохраняется в свой файл, повторная миграция не нужна.
     if(v2Ref.current){saveV2Session(false);return;}
     if(!nativeFiles){setError('Создание DINPROJ v2 доступно только в приложении Windows.');return;}
-    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
+    const title=currentTitle();
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
     void fileOperation(async()=>{
@@ -736,11 +808,6 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       refreshRecents();
     });
   }
-  /** Одна точка входа для пакета H2: v2-сессия сохраняется, иначе создаётся копия v2. */
-  function saveV2(saveAs=false){
-    if(home)return;
-    if(v2Ref.current)saveV2Session(saveAs);else createV2Copy();
-  }
   function applyV2(opened:OpenedV2):Project{
     // Документ Щитовой приходит из Rust целиком; редактор берёт из него только
     // проект, а электрика/IFC остаются в существующем хранилище сессии.
@@ -749,51 +816,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       electrical:electricalOf(opened.document) as IfcSnapshot['electrical'],
       ifcBytes:opened.ifc?base64ToBytes(opened.ifc):null,
       ifcName:opened.ifcName,
-    });
+    },'v2');
     setV2Session(opened.state);
     return next;
   }
   function applyV2Error(reason:unknown){
     setError('Не удалось открыть DINPROJ v2: '+coreErrorMessage(reason));
-  }
-  function chooseOpenDinproj(recent?:number){
-    if(!nativeFiles){dinprojInput.current?.click();return;}
-    if(!mayReplace())return;
-    void fileOperation(async()=>{
-      const result=await nativeFiles!.openDinproj(recent);
-      if(!result)return;
-      if(result.v2){
-        try{
-          const opened=await nativeFiles!.coreOpen();
-          if(!opened)return;
-          if(!isOpenedV2(opened))throw new Error(opened.message||'Контейнер не является DINPROJ v2.');
-          const next=applyV2(opened);
-          const warn=opened.state.warnings.filter(Boolean).join(' ');
-          setNotice('Открыт проект DINPROJ v2 «'+next.title+'»'+(warn?' '+warn:''));
-          refreshRecents();
-        }catch(reason){applyV2Error(reason);}
-        return;
-      }
-      const bytes=base64ToBytes(result.data);
-      const {project:next,electrical,ifcBytes,ifcName}=await unpackUnifiedDinproj(bytes,{parseProject});
-      await nativeFiles!.coreClose();
-      await nativeFiles!.accept();
-      // Adopt the container's IFC data only after a successful open: a cancelled
-      // or failed open leaves the current project and its model untouched.
-      installProject(next as Project,result.name,false,{electrical,ifcBytes,ifcName});
-      setNotice('Открыт проект DINPROJ «'+next.title+'»');refreshRecents();
-    });
-  }
-  async function openDinprojFile(event:ChangeEvent<HTMLInputElement>){
-    const file=event.target.files?.[0];event.target.value='';if(!file||!mayReplace())return;
-    await fileOperation(async()=>{
-      if(file.size>200_000_000)throw Error('Файл превышает лимит 200 МБ.');
-      const bytes=new Uint8Array(await file.arrayBuffer());
-      const {project:next,electrical,ifcBytes,ifcName}=await unpackUnifiedDinproj(bytes,{parseProject});
-      await nativeFiles?.coreClose();
-      installProject(next as Project,null,false,{electrical,ifcBytes,ifcName});
-      setNotice('Открыт проект DINPROJ «'+next.title+'»');
-    });
   }
   function newProject(kind:'blank'|'example'|'free'|'panel'|'cabinet'){
     setNewMenu(false);if(kind==='panel'){setPanelDialog(true);return;}if(kind==='cabinet'){setCabinetDraft({...defaultCabinet});setCabinetDialog(true);return;}if(!mayReplace())return;
@@ -801,25 +829,29 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     void fileOperation(async()=>{await nativeFiles?.clear();installProject({...next,customFigures:home?[]:project.customFigures,wireDefaults:wireDraft},null,kind!=='example');});
   }
   function recoverProject(){if(!recovery)return;void fileOperation(async()=>{await nativeFiles?.clear();installProject(recovery,null,true);setNotice('Локальная копия восстановлена. Сохраните её в отдельный файл.');});}
-  function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();beginProjectSwitch();setProjectKey(key=>key+1);setRecovery(project);setNativeFile(null);setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
+  function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();beginProjectSwitch();setProjectKey(key=>key+1);setRecovery(project);setNativeFile(null);formatRef.current=null;setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       if(menu)return;
-      if(event.key==='Escape'&&(fileMenu||newMenu)){
+      if(event.key==='Escape'&&newMenu){
         // Escape в меню закрывает только меню и возвращает фокус кнопке.
         event.preventDefault();
-        const opener=fileMenu?fileMoreRef.current:newMenuRef.current;
-        setFileMenu(false);setNewMenu(false);opener?.focus();return;
+        newMenuRef.current?.focus();setNewMenu(false);return;
       }
       // Модальный диалог (включая палитру оболочки) перехватывает клавиши:
       // фоновая команда не должна исполняться за открытым окном. Escape
       // остаётся доступен для закрытия самого диалога.
       if(document.querySelector('[role="dialog"], .overlay')&&event.key!=='Escape')return;
       if(busyRef.current){event.preventDefault();return;}
-      if(event.ctrlKey||event.metaKey){if(event.code==='KeyO'){event.preventDefault();chooseOpen();return;}if(event.code==='KeyS'){event.preventDefault();saveFile(event.shiftKey);return;}}
+      // В оболочке Alpha 8 Ctrl+O/Ctrl+S обрабатывает единый реестр команд;
+      // локальные сочетания нужны только автономной сборке.
+      if(!embedded&&(event.ctrlKey||event.metaKey)){
+        if(event.code==='KeyO'){event.preventDefault();chooseOpen();return;}
+        if(event.code==='KeyS'){event.preventDefault();saveCurrent(event.shiftKey);return;}
+      }
       if(home)return;
       if(importPlan&&event.key==='Escape'){setImportPlan(null);return;}if(figureDraft||importPlan||importBusy)return;
-      if (event.key === 'Escape') { clearDrawing(); setSelection(null); setError(''); setHelp(false); setNewMenu(false); setFileMenu(false); return; }
+      if (event.key === 'Escape') { clearDrawing(); setSelection(null); setError(''); setHelp(false); setNewMenu(false); return; }
       const target = event.target as HTMLElement;
       if (target.closest('input,textarea,select,[contenteditable=true]')) return;
       if (event.ctrlKey || event.metaKey) {
@@ -929,10 +961,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       redo:()=>{if(!future.length)return null;redo();return revisionRef.current;},
       newProject:()=>newProject('blank'),
       openProject:()=>chooseOpen(),
-      openDinproj:()=>chooseOpenDinproj(),
-      save:(as)=>saveFile(as),
-      saveDinproj:(as)=>saveDinproj(as),
-      saveV2:(as)=>saveV2(as),
+      save:(as)=>saveCurrent(as),
       setTitle:(title)=>commit({...project,title}),
     };
     setEditorHandle(handle);
@@ -1067,13 +1096,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   if(home)return <main className="start-screen">
     <header className="start-top"><div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor"/></div><strong>DIN Studio</strong></div><span>Щитовая · {nativeFiles?'Windows':'HTML'}</span></header>
     <section className="start-content"><div className="start-intro"><p className="start-kicker">РАБОЧЕЕ ПРОСТРАНСТВО</p><h1>Проекты</h1><p>Создайте новый щит или откройте существующий проект.</p></div>
-      <div className="start-actions"><button className="start-card" disabled={fileBusy} onClick={()=>newProject('blank')}><FilePlus2 size={25}/><strong>Создать проект</strong><span>Пустое рабочее поле</span></button><button className="start-card" disabled={fileBusy} onClick={()=>chooseOpen()}><FolderOpen size={25}/><strong>Открыть проект</strong><span>Выбрать JSON с компьютера · Ctrl+O</span></button><button className="start-card" disabled={fileBusy} onClick={()=>chooseOpenDinproj()}><Building2 size={25}/><strong>Открыть DINPROJ</strong><span>Единый проект: щит + IFC</span></button><button className="start-card" disabled={fileBusy} onClick={()=>newProject('example')}><Grid2X2 size={25}/><strong>Открыть пример</strong><span>Демонстрационный щит</span></button></div>
+      <div className="start-actions"><button className="start-card" disabled={fileBusy} onClick={()=>newProject('blank')}><FilePlus2 size={25}/><strong>Создать проект</strong><span>Пустое рабочее поле</span></button><button className="start-card" disabled={fileBusy} onClick={()=>chooseOpen()}><FolderOpen size={25}/><strong>Открыть проект</strong><span>JSON, DINPROJ v1 или v2 · Ctrl+O</span></button><button className="start-card" disabled={fileBusy} onClick={()=>newProject('example')}><Grid2X2 size={25}/><strong>Открыть пример</strong><span>Демонстрационный щит</span></button></div>
       <section className="start-recent"><h2>Недавние проекты</h2>{recents.length?recents.map(r=><button className="recent-row" key={r.path} disabled={fileBusy} onClick={()=>chooseOpen(r.index)}><FolderOpen size={18}/><div><strong>{r.name}</strong><small>{r.path}</small></div><ArrowRight size={17}/></button>):<p className="muted">Пока нет недавних файлов.</p>}</section>
       {recovery&&<section className="start-recovery"><div><h2>Локальная копия</h2><p>{recovery.title} · {recovery.devices.length} мод. · {recovery.wires.length} пров.</p><small>Копия последнего рабочего проекта. Она не заменяет сохранённый файл.</small></div><button className="button secondary" disabled={fileBusy} onClick={recoverProject}>Восстановить проект</button></section>}
       {error&&<p className="start-error" role="alert">{error}</p>}{fileBusy&&<p role="status">Операция с файлом…</p>}
     </section>
-    <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" aria-label="Файл проекта" onChange={event=>void openFile(event)}/>
-    <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" aria-label="Файл проекта DINPROJ" onChange={event=>void openDinprojFile(event)}/>
+    <input ref={fileInput} type="file" accept=".json,.dinproj,application/json,application/octet-stream" className="visually-hidden" aria-label="Файл проекта" onChange={event=>void openFile(event)}/>
   </main>;
 
   return <>
@@ -1092,19 +1120,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
           <div className="new-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setNewMenu(false);}}><button ref={newMenuRef} className="button secondary" title="Новый проект или пример" aria-expanded={newMenu} onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={17}/>Создать</button>
             {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Новый проект</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('cabinet')}>Шкаф с размерами</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
           <button className="button secondary" aria-label="Открыть проект" onClick={() => chooseOpen()}><FolderOpen size={17} /> <span>Открыть</span></button>
-          <button className="button secondary file-rare" onClick={() => chooseOpenDinproj()} disabled={fileBusy}>Открыть DINPROJ</button>
-          <button className="button primary" aria-label={nativeFiles?"Сохранить":"Скачать проект"} onClick={()=>saveFile()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary file-rare" onClick={()=>saveFile(true)} disabled={fileBusy}>Сохранить как</button>}
-          <button className="button secondary file-rare" onClick={()=>saveDinproj(false)} disabled={fileBusy}>Сохранить DINPROJ</button>
-          <div className="file-more-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setFileMenu(false);}}><button ref={fileMoreRef} className="button secondary" title="Другие действия с файлом" aria-label="Другие действия с файлом" aria-expanded={fileMenu} onClick={()=>setFileMenu(!fileMenu)}>Ещё</button>
-            {fileMenu && <div className="menu"><button onClick={()=>{setFileMenu(false);chooseOpenDinproj();}} disabled={fileBusy}>Открыть DINPROJ</button>{nativeFiles&&<button onClick={()=>{setFileMenu(false);saveFile(true);}} disabled={fileBusy}>Сохранить как</button>}<button onClick={()=>{setFileMenu(false);saveDinproj(false);}} disabled={fileBusy}>Сохранить DINPROJ</button><button onClick={()=>{setFileMenu(false);saveV2(false);}} disabled={fileBusy}>Сохранить копию в DINPROJ v2</button></div>}
-          </div>
+          <button className="button primary" aria-label={nativeFiles?"Сохранить":"Скачать проект"} onClick={()=>saveCurrent()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary" onClick={()=>saveCurrent(true)} disabled={fileBusy} title="Копия проекта в формате DINPROJ v2">Сохранить как</button>}
         </div>
-        <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
-        <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта DINPROJ" onChange={event => void openDinprojFile(event)} />
+        <input ref={fileInput} type="file" accept=".json,.dinproj,application/json,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
       </header>}
       {embedded && <>
-        <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
-        <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта DINPROJ" onChange={event => void openDinprojFile(event)} />
+        <input ref={fileInput} type="file" accept=".json,.dinproj,application/json,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
       </>}
 
       {workspace === 'ifc' ? <IfcWorkspace key={projectKey} ref={ifcRef} /> : <>

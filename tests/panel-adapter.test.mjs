@@ -52,7 +52,7 @@ function makeHandle() {
       removeWires: (ids) => { calls.wireRemove += 1; revision += 1; dirty = true; return ids; },
     },
     newProject: () => { project = { devices: [], wires: [] }; revision = 0; dirty = false; },
-    openProject: () => {}, openDinproj: () => {}, save: () => {}, saveDinproj: () => {},
+    openProject: () => {}, save: () => {},
     setTitle: () => {},
     bump: () => { past.push(revision); revision += 1; dirty = true; },
   };

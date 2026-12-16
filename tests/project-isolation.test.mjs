@@ -139,16 +139,18 @@ test('INT-0002-06: отмена или ошибка открытия не мен
 
   const openFile = bodyOf('async function openFile(');
   assert.match(openFile, /if\(!file\|\|!mayReplace\(\)\)return;/);
-  assert.ok(openFile.indexOf('installProject(') > openFile.indexOf('parseProject('));
+  assert.ok(openFile.indexOf('installProject(') > openFile.indexOf('unpackUnifiedDinproj('));
+  assert.ok(openFile.lastIndexOf('installProject(') > openFile.indexOf('parseProject('));
 
-  const dinproj = bodyOf('async function openDinprojFile(');
-  assert.match(dinproj, /if\(!file\|\|!mayReplace\(\)\)return;/);
-  assert.ok(dinproj.indexOf('installProject(') > dinproj.indexOf('unpackUnifiedDinproj('));
-
-  const choose = bodyOf('function chooseOpenDinproj(');
+  // Единое открытие: v2 идёт через core_open, JSON и v1 подтверждаются accept
+  // только после успешного разбора и до установки проекта.
+  const choose = bodyOf('function chooseOpen(');
   assert.match(choose, /if\(!mayReplace\(\)\)return;/);
   assert.match(choose, /if\(!result\)return;/);
+  assert.match(choose, /if\(result\.format==='v2'\)/);
+  assert.match(choose, /const opened=await nativeFiles!\.coreOpen\(\)/);
   assert.ok(choose.indexOf('installProject(') > choose.indexOf('await nativeFiles!.accept()'));
+  assert.ok(!/chooseOpenDinproj|openDinprojFile/.test(main), 'дублирующие команды открытия удалены');
 
   // fileOperation ловит исключение парсера/контейнера до вызова installProject.
   assert.match(main, /try\{await action\(\);\}catch\(reason\)\{setError\(/);
@@ -159,10 +161,10 @@ test('INT-0002-05: все точки смены проекта проходят 
   const ifc = read('src/IfcWorkspace.tsx');
 
   assert.match(main, /adoptProject\(\{panel:next,electrical:ifc\?\.electrical\?\?null,ifcBytes:ifc\?\.ifcBytes\?\?null,ifcName:ifc\?\.ifcName\?\?null\}\)/);
-  assert.match(main, /function installProject\(next:Project,file:string\|null=null,changed=false,ifc\?:IfcSnapshot\)/);
+  assert.match(main, /function installProject\(next:Project,file:string\|null=null,changed=false,ifc\?:IfcSnapshot,format:ProjectFormat\|null=null\)/);
   // Создание, открытие и восстановление проекта проходят через installProject;
-  // выбор JSON и DINPROJ также заканчивается им, goHome явно отсоединяет IFC.
-  for (const name of ['chooseOpen(', 'openFile(', 'newProject(', 'recoverProject(', 'createPanel(', 'goHome(', 'chooseOpenDinproj(', 'openDinprojFile(']) {
+  // JSON и DINPROJ открываются единым chooseOpen/openFile, goHome отсоединяет IFC.
+  for (const name of ['chooseOpen(', 'openFile(', 'newProject(', 'recoverProject(', 'createPanel(', 'goHome(']) {
     assert.ok(main.includes(`function ${name}`) || main.includes(`async function ${name}`), `нет функции ${name}`);
   }
   assert.match(main, /<IfcWorkspace key=\{projectKey\} ref=\{ifcRef\} \/>/);

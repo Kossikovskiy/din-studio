@@ -18,9 +18,13 @@ struct Files { current: Option<PathBuf>, pending: Option<PathBuf>, recent: Vec<P
 #[derive(Default)]
 struct CoreState { session: Option<core_session::CoreSession> }
 #[derive(Serialize)]
-struct Opened { text: String, name: String }
-#[derive(Serialize)]
-struct OpenedBinary { data: String, name: String, v2: bool }
+#[serde(tag="format", rename_all="lowercase")]
+enum OpenedProject {
+    Json { name: String, text: String },
+    Dinproj { name: String, data: String },
+    V2 { name: String },
+}
+enum OpenKind { Json(String), Dinproj(Vec<u8>), V2 }
 #[derive(Serialize)]
 struct Recent { index: usize, name: String, path: String }
 #[derive(Serialize,Deserialize)]
@@ -38,6 +42,7 @@ fn name(path:&Path)->String { path.file_name().map(|p|p.to_string_lossy().into_o
 fn validate(text:&str)->Res<()> {
     portable::validate_project(text)
 }
+#[cfg(test)]
 fn read_project(path:&Path)->Res<String> {
     let mut data=Vec::new();
     fs::File::open(path).map_err(err)?.take((LIMIT+1) as u64).read_to_end(&mut data).map_err(err)?;
@@ -62,13 +67,26 @@ fn is_v2_container(bytes:&[u8])->bool {
             && probe.version==Some(din_storage::CONTAINER_VERSION)
     )
 }
+/// Формат выбранного файла определяется по содержимому, а не по расширению:
+/// ZIP-подпись + манифест v2 → v2, другой ZIP → DINPROJ v1, иначе JSON.
+fn classify_open_bytes(bytes:Vec<u8>)->Res<OpenKind> {
+    if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06") {
+        validate_dinproj(&bytes)?;
+        if is_v2_container(&bytes) { Ok(OpenKind::V2) } else { Ok(OpenKind::Dinproj(bytes)) }
+    } else {
+        if bytes.len()>LIMIT { return Err("Project exceeds 150 MB".into()); }
+        let text=String::from_utf8(bytes).map_err(err)?;
+        validate(&text)?;
+        Ok(OpenKind::Json(text.trim_start_matches('\u{feff}').to_owned()))
+    }
+}
 /// Активный v2-проект нельзя сохранять старым писателем: это была бы потеря
 /// формата. Проверка выполняется до любой записи.
 fn ensure_no_v2_session(app:&AppHandle)->Res<()> {
     let store=app.state::<Mutex<CoreState>>();
     let state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
     if state.session.is_some(){
-        return Err("Активный проект открыт в DINPROJ v2. Сохранение в JSON или DINPROJ v1 заблокировано: используйте «Сохранить копию в DINPROJ v2».".into());
+        return Err("Активный проект открыт в DINPROJ v2. Сохранение в JSON или DINPROJ v1 заблокировано: используйте «Сохранить как».".into());
     }
     Ok(())
 }
@@ -97,19 +115,33 @@ fn record(app:&AppHandle,state:&mut Files,path:PathBuf)->Res<()> {
     let data=serde_json::to_vec(&Recents{paths:state.recent.clone()}).map_err(err)?;
     atomic_write(&file,&data)
 }
+/// Единая команда открытия: JSON, DINPROJ v1 и DINPROJ v2 в одном диалоге.
+/// Формат определяется по содержимому; для v2 байты не копируются через IPC,
+/// сессию Project Core затем открывает `core_open` по пути из pending.
 #[tauri::command]
-async fn project_open(app:AppHandle,recent:Option<usize>)->Res<Option<Opened>>{
+async fn project_open(app:AppHandle,recent:Option<usize>)->Res<Option<OpenedProject>>{
     tauri::async_runtime::spawn_blocking(move || {
         let store=app.state::<Mutex<Files>>();
         let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
         state.pending=None;
         let path=match recent {
           Some(i)=>Some(state.recent.get(i).ok_or("Recent project not found")?.clone()),
-          None=>rfd::FileDialog::new().set_title("Open DIN Studio project").add_filter("DIN Studio JSON",&["json"]).pick_file(),
+          None=>rfd::FileDialog::new().set_title("Открыть проект DIN Studio")
+            .add_filter("Проекты DIN Studio (JSON, DINPROJ)",&["json","dinproj"])
+            .add_filter("JSON проект",&["json"])
+            .add_filter("DINPROJ",&["dinproj"])
+            .pick_file(),
         };
         let Some(path)=path else{return Ok(None)};
-        let text=read_project(&path)?;
-        let result=Opened{text,name:name(&path)};
+        let mut bytes=Vec::new();
+        fs::File::open(&path).map_err(err)?.take((DINPROJ_LIMIT+1) as u64).read_to_end(&mut bytes).map_err(err)?;
+        if bytes.len()>DINPROJ_LIMIT{return Err("Файл проекта превышает 200 МБ.".into())}
+        let file_name=name(&path);
+        let result=match classify_open_bytes(bytes)? {
+            OpenKind::Json(text)=>OpenedProject::Json{name:file_name,text},
+            OpenKind::Dinproj(bytes)=>OpenedProject::Dinproj{name:file_name,data:base64_encode(&bytes)},
+            OpenKind::V2=>OpenedProject::V2{name:file_name},
+        };
         state.pending=Some(path);
         Ok(Some(result))
     }).await.map_err(err)?
@@ -142,25 +174,6 @@ async fn project_save(app:AppHandle,text:String,suggested:String,save_as:bool)->
     }).await.map_err(err)?
 }
 #[tauri::command]
-async fn project_open_dinproj(app:AppHandle,recent:Option<usize>)->Res<Option<OpenedBinary>>{
-    tauri::async_runtime::spawn_blocking(move || {
-        let store=app.state::<Mutex<Files>>();
-        let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
-        state.pending=None;
-        let path=match recent {
-          Some(i)=>Some(state.recent.get(i).ok_or("Recent project not found")?.clone()),
-          None=>rfd::FileDialog::new().set_title("Open DIN Studio project").add_filter("DIN Studio DINPROJ",&["dinproj"]).pick_file(),
-        };
-        let Some(path)=path else{return Ok(None)};
-        let bytes=read_dinproj(&path)?;
-        let v2=is_v2_container(&bytes);
-        // Для v2 байты не копируются через IPC: сессию открывает core_open.
-        let result=OpenedBinary{data:if v2{String::new()}else{base64_encode(&bytes)},name:name(&path),v2};
-        state.pending=Some(path);
-        Ok(Some(result))
-    }).await.map_err(err)?
-}
-#[tauri::command]
 async fn project_save_dinproj(app:AppHandle,data:String,suggested:String,save_as:bool)->Res<Option<String>>{
     tauri::async_runtime::spawn_blocking(move || {
         ensure_no_v2_session(&app)?;
@@ -185,7 +198,7 @@ fn safe_file_name(suggested:&str,extension:&str)->String {
     format!("{}.{}",if safe.trim().is_empty(){"Project"}else{safe.trim()},extension)
 }
 /// Открыть выбранный файл как v2-сессию Project Core. Путь берётся из
-/// `project_open_dinproj` (pending), поэтому диалог не дублируется.
+/// `project_open` (pending), поэтому диалог не дублируется.
 #[tauri::command]
 async fn core_open(app:AppHandle)->Res<serde_json::Value> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -536,7 +549,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_open_dinproj,project_save_dinproj,dinproj_v2_inspect,core_open,core_save,core_create_v2,core_close,core_state,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
+        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_save_dinproj,dinproj_v2_inspect,core_open,core_save,core_create_v2,core_close,core_state,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
         .run(tauri::generate_context!());
     if let Err(error)=result {
         portable::show_fatal(&format!(
@@ -603,10 +616,33 @@ mod tests {
         assert!(!is_v2_container(b"not a zip"));
     }
     #[test]
+    fn open_format_is_detected_by_content_not_extension() {
+        let seed=br#"{"format":"panel-workbench","version":4,"title":"json","devices":[],"wires":[]}"#;
+        assert!(matches!(classify_open_bytes(seed.to_vec()).unwrap(),OpenKind::Json(text) if text.contains("panel-workbench")));
+        let manifest=br#"{"schema":"dinproj.manifest","format":"din-studio-dinproj","version":1,"projectId":"proj-1","projectRevision":1}"#.to_vec();
+        let entries:Vec<(&str,Vec<u8>)>=vec![("manifest.json",manifest),("project.json",b"{}".to_vec())];
+        let v1=din_storage::zip::write_zip(&entries).unwrap();
+        assert!(matches!(classify_open_bytes(v1).unwrap(),OpenKind::Dinproj(_)));
+        let (v2,_)=din_storage::migrate_json(seed,&din_storage::MigrateOptions{project_id:"proj-test".into(),board_id:"board-1".into(),..din_storage::MigrateOptions::default()}).unwrap();
+        assert!(matches!(classify_open_bytes(v2).unwrap(),OpenKind::V2));
+        assert!(classify_open_bytes(Vec::new()).is_err());
+        assert!(classify_open_bytes(b"not json".to_vec()).is_err());
+    }
+    #[test]
     fn v2_container_is_detected_by_manifest() {
         let seed=br#"{"format":"panel-workbench","version":4,"title":"v2","devices":[],"wires":[]}"#;
         let (bytes,_)=din_storage::migrate_json(seed,&din_storage::MigrateOptions{project_id:"proj-test".into(),board_id:"board-1".into(),..din_storage::MigrateOptions::default()}).unwrap();
         assert!(is_v2_container(&bytes));
+    }
+    #[test]
+    fn opened_project_serializes_tagged_format_for_ui() {
+        let json=serde_json::to_value(OpenedProject::Json{name:"a.json".into(),text:"{}".into()}).unwrap();
+        assert_eq!(json["format"],"json"); assert_eq!(json["name"],"a.json"); assert_eq!(json["text"],"{}");
+        let v1=serde_json::to_value(OpenedProject::Dinproj{name:"a.dinproj".into(),data:"UEs=".into()}).unwrap();
+        assert_eq!(v1["format"],"dinproj"); assert_eq!(v1["data"],"UEs=");
+        let v2=serde_json::to_value(OpenedProject::V2{name:"a.dinproj".into()}).unwrap();
+        assert_eq!(v2["format"],"v2"); assert_eq!(v2["name"],"a.dinproj");
+        assert!(v2.get("data").is_none());
     }
     #[test]
     fn suggested_names_are_sanitised() {

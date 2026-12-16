@@ -43,8 +43,8 @@ function stubActions(calls) {
   const hit = (name) => () => { calls.push(name); return true; };
   return {
     file: {
-      newProject: hit('new'), open: hit('open'), openDinproj: hit('openDinproj'),
-      save: hit('save'), saveCopy: hit('saveCopy'), saveDinproj: hit('saveDinproj'), saveV2: hit('saveV2'),
+      newProject: hit('new'), open: hit('open'),
+      save: hit('save'), saveCopy: hit('saveCopy'),
     },
     history: { undo: hit('undo'), redo: hit('redo') },
     editor: {
