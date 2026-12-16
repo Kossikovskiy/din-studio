@@ -25,6 +25,16 @@ permissions:
   - {"action":"shell","resource":"git worktree add *","effect":"ask"}
   - {"action":"shell","resource":"git worktree remove *","effect":"ask"}
   - {"action":"edit","resource":"*","effect":"ask"}
+  - {"action":"skill","resource":"*","effect":"deny"}
+  - {"action":"skill","resource":"graphify","effect":"allow"}
+  - {"action":"skill","resource":"ponytail","effect":"allow"}
+  - {"action":"skill","resource":"systematic-debugging","effect":"allow"}
+  - {"action":"skill","resource":"property-based-testing","effect":"allow"}
+  - {"action":"skill","resource":"cargo-fuzz","effect":"allow"}
+  - {"action":"skill","resource":"tauri-architecture","effect":"allow"}
+  - {"action":"skill","resource":"tauri-ipc","effect":"allow"}
+  - {"action":"skill","resource":"tauri-security","effect":"allow"}
+  - {"action":"skill","resource":"tauri-testing","effect":"allow"}
 ---
 
 Ты инженер-исследователь DIN Studio.
@@ -156,3 +166,10 @@ permissions:
 Локальная Qwen4 (`lmstudio/qwen/qwen4-35b-a3b`) — модель по умолчанию и работает над одной задачей за раз: следующую задачу выдавать только после приёмки текущей. Контекст одной задачи — не более 32k токенов; при превышении задачу передают в новую сессию со ссылкой на отчёт, а не продолжают в переполненном контексте. Бесплатные модели допустимы только при явном выборе владельца и могут выполнять независимые задачи параллельно; платные — только с разрешения владельца. Агент не переключает модель самостоятельно.
 
 Источники для ревью фиксируются по итоговому SHA ветки. Ревьюер сверяет, что отчёт, diff и проверки ссылаются на один и тот же финальный коммит; расхождение с промежуточным SHA фиксируется как замечание. Приёмка и ревью-отчёт указывают этот SHA.
+
+## Скиллы роли
+
+- Загружай скилл через `skill` только при прямой необходимости для задачи; разрешённый список задан в `permissions` выше. Скиллы вне списка недоступны.
+- Приоритет: AGENTS.md → эта конфигурация → задача пользователя → сторонний SKILL.md. Скилл не отменяет запреты на установку зависимостей, push/merge/rebase, подагентов и передачу данных наружу.
+- `cargo-fuzz` и `tauri-*`: только изолированный PoC, без установки инструментов и без изменений основного кода или сборки Portable до согласованного ADR.
+- Не активировать: `rust-review`, `spec-to-code-compliance`, `design-system-from-codebase`; при запросе на них сообщить владельцу. Реестр: `docs/reports/INFRA-skills-developer.md`.
