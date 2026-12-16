@@ -614,4 +614,48 @@ mod tests {
         assert_eq!(safe_file_name("a/b:c*", "dinproj"), "abc.dinproj");
         assert_eq!(safe_file_name("   ", "dinproj"), "Project.dinproj");
     }
+    fn section<'a>(source:&'a str,start:&str,end:&str)->Option<&'a str> {
+        let begin=source.find(start)?+start.len();
+        let rest=&source[begin..];
+        Some(&rest[..rest.find(end)?])
+    }
+    fn quoted_list(text:&str)->Vec<String> {
+        text.split('"').enumerate().filter(|(index,_)|index%2==1).map(|(_,part)|part.to_string()).collect()
+    }
+    fn command_list(text:&str)->Vec<String> {
+        text.split(',').map(str::trim).filter(|part|!part.is_empty()).map(str::to_string).collect()
+    }
+    /// Регрессия блокирующего дефекта Portable: команда, зарегистрированная в
+    /// `invoke_handler`, должна быть объявлена в `build.rs` и разрешена
+    /// capability основного окна. Проверяются все три списка без ослабления ACL.
+    #[test]
+    fn every_invoked_command_is_declared_and_allowed_by_acl() {
+        let root=env!("CARGO_MANIFEST_DIR");
+        let source=fs::read_to_string(format!("{root}/src/main.rs")).unwrap();
+        let invoked=command_list(section(&source,"generate_handler![","]").expect("invoke_handler"));
+        let build=fs::read_to_string(format!("{root}/build.rs")).unwrap();
+        let declared=quoted_list(section(&build,".commands(&[","])").expect("AppManifest commands"));
+        let capabilities:serde_json::Value=serde_json::from_str(
+            &fs::read_to_string(format!("{root}/capabilities/main.json")).unwrap()
+        ).unwrap();
+        let windows:Vec<String>=capabilities["windows"].as_array().expect("windows")
+            .iter().filter_map(|value|value.as_str()).map(str::to_string).collect();
+        assert_eq!(windows,vec!["main".to_string()],"capability выдаётся только основному окну");
+        let permissions:Vec<String>=capabilities["permissions"].as_array().expect("permissions")
+            .iter().filter_map(|value|value.as_str())
+            .filter_map(|value|value.strip_prefix("allow-"))
+            .map(|value|value.replace('-',"_"))
+            .collect();
+        assert!(!invoked.is_empty());
+        for command in &invoked {
+            assert!(declared.contains(command),"команда {command} не объявлена в build.rs (AppManifest)");
+            assert!(permissions.contains(command),"команда {command} не разрешена в capabilities/main.json");
+        }
+        for command in &declared {
+            assert!(invoked.contains(command),"build.rs объявляет незарегистрированную команду {command}");
+        }
+        for command in &permissions {
+            assert!(invoked.contains(command),"capability разрешает незарегистрированную команду {command}");
+        }
+    }
 }
