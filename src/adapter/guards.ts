@@ -417,6 +417,12 @@ export interface ContractGuardOptions {
   readonly generation: Generation;
   /** Положительное целое; по умолчанию DEFAULT_COMMAND_DEDUP_LIMIT. */
   readonly commandCacheLimit?: number;
+  /**
+   * По желанию — реестр владельца транзакций. С ним guard не ограничивает
+   * число команд и не вытесняет записи; владелец сам определяет срок жизни.
+   * Без него сохраняется безопасное окно DEFAULT_COMMAND_DEDUP_LIMIT.
+   */
+  readonly commandLedger?: AppliedCommandLedger;
 }
 
 export interface ContractGuard {
@@ -428,6 +434,8 @@ export interface ContractGuard {
   readonly cachedCommands: number;
 
   activate(input: ActivateInput): OperationResult<DocumentState>;
+  /** Владелец сообщил о новой ревизии (например, правка через UI редактора). */
+  syncRevision(next: DocumentRevision): void;
   deactivate(): void;
   switchGeneration(next: Generation): Generation;
   dispose(): void;
@@ -483,35 +491,85 @@ type IdentityCheck =
       readonly history: HistoryOwner;
     };
 
-interface AppliedEntry {
+/**
+ * Запись о применённой команде. Это не журнал истории и не копия модели:
+ * только идентификатор, подпись contents и результат для идемпотентного
+ * повтора. Хранится у владельца транзакций (пакет D) либо в ограниченном
+ * окне самого guard (пакет B).
+ */
+export interface AppliedCommandEntry {
   readonly signature: string;
   readonly resultRevision: DocumentRevision;
   readonly result: CommandResult<unknown>;
 }
 
+/**
+ * Порт дедупликации, принадлежит владельцу транзакций. Когда он передан,
+ * guard делегирует ему учёт commandId и не накладывает собственное окно:
+ * длительные сессии не блокируются, а повтор команды не применяется дважды.
+ * Владелец определяет срок жизни записей (обычно до смены generation).
+ */
+export interface AppliedCommandLedger {
+  readonly size: number;
+  get(id: CommandId): AppliedCommandEntry | undefined;
+  set(id: CommandId, entry: AppliedCommandEntry): void;
+  clear(): void;
+}
+
+function createLimitedLedger(limit: number): AppliedCommandLedger {
+  const entries = new Map<CommandId, AppliedCommandEntry>();
+  return {
+    get size() { return entries.size; },
+    get: (id) => entries.get(id),
+    set: (id, entry) => { entries.delete(id); entries.set(id, entry); },
+    clear: () => { entries.clear(); },
+  };
+}
+
+/**
+ * Простая реализация реестра применённых команд для владельца транзакций.
+ * Живёт в экземпляре владельца и очищается при смене generation/dispose;
+ * не содержит ни модели, ни второго журнала Undo/Redo.
+ */
+export function createCommandLedger(): AppliedCommandLedger {
+  const entries = new Map<CommandId, AppliedCommandEntry>();
+  return {
+    get size() { return entries.size; },
+    get: (id) => entries.get(id),
+    set: (id, entry) => { entries.set(id, entry); },
+    clear: () => { entries.clear(); },
+  };
+}
+
 export function createContractGuard(options: ContractGuardOptions): ContractGuard {
   const project = projectId(options.projectId);
   const cacheLimit = resolveCacheLimit(options.commandCacheLimit);
+  // Делегирование: владелец транзакций отвечает за долговременную
+  // идемпотентность, поэтому ограниченное окно guard не применяется.
+  const delegatedLedger = options.commandLedger ?? null;
+  const applied: AppliedCommandLedger = delegatedLedger ?? createLimitedLedger(cacheLimit);
   let currentGeneration = generation(options.generation);
   // Guard представляет уже присоединённый адаптер (attach/detach и состояние
   // `detached` реализует PanelAdapter в пакете D); до активации — attached.
   let lifecycle: AdapterLifecycle = 'attached';
   let active: { readonly state: DocumentState; readonly history: HistoryOwner } | null = null;
-  // Ограниченное окно фактов применённых команд в пределах generation:
-  // commandId -> сигнатура содержимого команды и результат. Это не журнал
-  // истории и не хранилище модели. Записи переживают deactivate/activate и не
-  // вытесняются; при достижении лимита новые commandId отклоняются
-  // dedup-window-exhausted. Очистка — только switchGeneration()/dispose().
-  const applied = new Map<CommandId, AppliedEntry>();
+  // Факты применённых команд: commandId -> подпись и результат. Это не журнал
+  // истории и не хранилище модели. Записи переживают deactivate/activate.
+  // Без делегирования — ограниченное окно без вытеснения; с реестром владельца
+  // транзакций лимит не действует, а срок жизни определяет владелец.
 
-  function remember(id: CommandId, entry: AppliedEntry): void {
-    applied.delete(id);
+  function remember(id: CommandId, entry: AppliedCommandEntry): void {
     applied.set(id, entry);
   }
 
-  function touch(id: CommandId, entry: AppliedEntry): void {
-    applied.delete(id);
+  function touch(id: CommandId, entry: AppliedCommandEntry): void {
+    // Делегированный реестр сам управляет сроком жизни; в ограниченном окне
+    // запись остаётся на месте при повторе — вытеснение запрещено контрактом.
     applied.set(id, entry);
+  }
+
+  function windowExhausted(): boolean {
+    return delegatedLedger === null && applied.size >= cacheLimit;
   }
 
   function checkIdentity(document: DocumentRef): IdentityCheck {
@@ -614,7 +672,7 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       return previous.result as CommandResult<CommandValue<N>>;
     }
 
-    if (applied.size >= cacheLimit) {
+    if (windowExhausted()) {
       return {
         status: 'unavailable',
         commandId: request.commandId,
@@ -707,7 +765,7 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       return previous.result as CommandResult<DocumentRevision>;
     }
 
-    if (applied.size >= cacheLimit) {
+    if (windowExhausted()) {
       return {
         status: 'unavailable',
         commandId: request.commandId,
@@ -788,6 +846,13 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
     return { status: 'applied', value: state, documentRevision: state.documentRevision };
   }
 
+  function syncRevision(next: DocumentRevision): void {
+    if (lifecycle !== 'active' || !active) return;
+    const revision = documentRevision(next);
+    if (revision === active.state.documentRevision) return;
+    active = { state: Object.freeze({ ...active.state, documentRevision: revision }), history: active.history };
+  }
+
   function deactivate(): void {
     if (lifecycle === 'active') {
       active = null;
@@ -835,6 +900,7 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       return applied.size;
     },
     activate,
+    syncRevision,
     deactivate,
     switchGeneration,
     dispose,

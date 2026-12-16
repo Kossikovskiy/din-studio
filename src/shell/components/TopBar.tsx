@@ -1,39 +1,42 @@
-import { FilePlus2, PanelLeft, PanelRight, RotateCcw, Save, Search } from 'lucide-react';
-import type { DemoProject } from '../demo.ts';
+import { FilePlus2, FolderOpen, HardDriveDownload, PanelLeft, PanelRight, RotateCcw, Save, Search } from 'lucide-react';
 
 interface TopBarProps {
-  readonly projects: readonly DemoProject[];
-  readonly projectId: string;
+  readonly title: string;
   readonly dirty: boolean;
   readonly leftVisible: boolean;
   readonly rightVisible: boolean;
-  readonly onProjectChange: (id: string) => void;
+  readonly onNew: () => void;
+  readonly onOpen: () => void;
+  readonly onOpenDinproj: () => void;
   readonly onSave: () => void;
+  readonly onSaveCopy: () => void;
+  readonly onSaveDinproj: () => void;
   readonly onSearch: () => void;
-  readonly onNewDocument: () => void;
   readonly onToggleLeft: () => void;
   readonly onToggleRight: () => void;
   readonly onResetLayout: () => void;
 }
 
 export function TopBar({
-  projects, projectId, dirty, leftVisible, rightVisible,
-  onProjectChange, onSave, onSearch, onNewDocument, onToggleLeft, onToggleRight, onResetLayout,
+  title, dirty, leftVisible, rightVisible,
+  onNew, onOpen, onOpenDinproj, onSave, onSaveCopy, onSaveDinproj, onSearch,
+  onToggleLeft, onToggleRight, onResetLayout,
 }: TopBarProps) {
   return (
     <header className="shell-topbar">
       <details className="file-menu">
         <summary>Файл</summary>
         <div className="file-menu-items" role="menu">
-          <button type="button" role="menuitem" onClick={onNewDocument}><FilePlus2 size={16} /> Новый учебный документ</button>
-          <button type="button" role="menuitem" onClick={onSave}><Save size={16} /> Сохранить</button>
+          <button type="button" role="menuitem" onClick={onNew}><FilePlus2 size={16} /> Новый проект</button>
+          <button type="button" role="menuitem" onClick={onOpen}><FolderOpen size={16} /> Открыть проект</button>
+          <button type="button" role="menuitem" onClick={onOpenDinproj}><FolderOpen size={16} /> Открыть DINPROJ</button>
+          <button type="button" role="menuitem" onClick={onSaveCopy}><Save size={16} /> Сохранить копию</button>
+          <button type="button" role="menuitem" onClick={onSaveDinproj}><HardDriveDownload size={16} /> Сохранить DINPROJ</button>
           <button type="button" role="menuitem" onClick={onResetLayout}><RotateCcw size={16} /> Восстановить раскладку</button>
         </div>
       </details>
       <span className="brand"><strong>DIN</strong> Studio</span>
-      <select aria-label="Проект" value={projectId} onChange={(e) => onProjectChange(e.target.value)}>
-        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
+      <span className="project-name" title={title}>{title || 'Без названия'}</span>
       <span className={`dirty-indicator${dirty ? ' dirty' : ''}`} aria-live="polite">
         {dirty ? 'Есть несохранённые изменения' : 'Сохранено'}
       </span>

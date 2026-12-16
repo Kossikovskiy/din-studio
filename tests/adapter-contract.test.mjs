@@ -617,9 +617,10 @@ test('B-11: контракт не зависит от React, DOM, транспо
   for (const source of [contractSource, guardsSource]) {
     assert.doesNotMatch(stripComments(source), forbidden);
   }
-  // Модуль не подключён к продуктивному main.tsx (пакет B — только контракт).
-  const mainSource = readFileSync(resolve(root, 'src/main.tsx'), 'utf8');
-  assert.doesNotMatch(mainSource, /from\s+['"]\.\/adapter\//);
+  // Пакет D подключает адаптер к оболочке; сам контракт и guards остаются
+  // свободными от зависимостей от React/DOM и рабочего редактора.
+  const shellSource = readFileSync(resolve(root, 'src/shell/App.tsx'), 'utf8');
+  assert.match(shellSource, /from\s+['"]\.\.\/adapter\/panel-adapter\.ts['"]/);
 });
 
 test('B-12 (R2): идентичность команды включает канонические аргументы, порядок ключей не важен', () => {

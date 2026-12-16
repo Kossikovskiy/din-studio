@@ -3,6 +3,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { contextTarget } from './contextTarget';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode, CSSProperties, DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, ArrowDownToLine, ArrowRight, Box, Building2, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
@@ -25,6 +26,12 @@ import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
 import {adoptProject, beginProjectSwitch, getSession, setPanel} from './session';
 import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
 import { useRouteSnapshot } from './useRouteSnapshot';
+import { createCommandLedger } from './adapter/guards';
+import type { TreeNode } from './adapter/contract';
+import {
+  setEditorHandle, subscribeEditor,
+  type PanelEditorHandle, type PanelEditorInfo, type PanelEditorSlots,
+} from './panel/editor-bridge';
 
 const storageKey = 'panel-workbench-v4';
 const defaultsKey='din-studio-wire-defaults';
@@ -100,12 +107,23 @@ function IconButton({ title, children, onClick, disabled }: { title: string; chi
   return <button className="icon-button" type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled}>{children}</button>;
 }
 
-function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRoutingCatalog?:string}) {
-  const [project,setProject]=useState<Project>(()=>blankProject('Новый проект','free'));
+export interface PanelEditorProps {
+  readonly initial: Project | null;
+  readonly embeddedRoutingCatalog?: string;
+  /** Слоты оболочки Alpha 8; без них редактор работает автономно. */
+  readonly slots?: PanelEditorSlots;
+  readonly generation?: number;
+}
+
+export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelEditorProps) {
+  const embedded = Boolean(slots);
+  const [project,setProject]=useState<Project>(()=>initial??blankProject('Новый проект','free'));
   const { routes: routeSnapshot, state: routeState } = useRouteSnapshot(project, embeddedRoutingCatalog);
   const routePending = routeSnapshot === undefined;
   const routeStatus = routeState === 'failed' ? 'Ошибка расчёта маршрутов' : 'Расчёт маршрутов…';
-  const [home,setHome]=useState(true);
+  const [home,setHome]=useState(!embedded);
+  const revisionRef=useRef(0);
+  const ledger=useMemo(()=>createCommandLedger(),[]);
   const [recovery,setRecovery]=useState<Project|null>(initial);
   const [nativeFile,setNativeFile]=useState<string|null>(null);
   const [recents,setRecents]=useState<RecentProject[]>([]);
@@ -247,6 +265,7 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
   },[project,selection,selectedIds]);
   function commit(next: Project) {
     dirty.current = true;
+    revisionRef.current+=1;
     setPast(previous => [...previous.slice(-79), project]);
     setFuture([]);
     setProject(next);
@@ -256,30 +275,31 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
   function undo() {
     const prior = past.at(-1);
     if (!prior) return;
-    setPast(past.slice(0, -1)); setFuture([project, ...future]); setProject(prior); resetTemporary(); dirty.current = true;
+    setPast(past.slice(0, -1)); setFuture([project, ...future]); setProject(prior); resetTemporary(); dirty.current = true; revisionRef.current+=1;
   }
   function redo() {
     const next = future[0];
     if (!next) return;
-    setPast([...past, project]); setFuture(future.slice(1)); setProject(next); resetTemporary(); dirty.current = true;
+    setPast([...past, project]); setFuture(future.slice(1)); setProject(next); resetTemporary(); dirty.current = true; revisionRef.current+=1;
   }
-  function addDevice(modelId: string, requested?: Point) {
+  function addDevice(modelId: string, requested?: Point): string | null {
     const model = getModel(modelId);
-    if (!model||!isCatalogModel(modelId)) return;
+    if (!model||!isCatalogModel(modelId)) return null;
     const layerId=deviceLayer;
-    if (layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')) {setError('Выберите видимый незаблокированный слой.');return;}
+    if (layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')) {setError('Выберите видимый незаблокированный слой.');return null;}
     if (!enclosure.free && (model.width > enclosure.width || model.height > enclosure.height)) {
       setError('Фигура больше монтажного поля. Для крупных фигур создай пустой проект со свободным холстом.');
-      return;
+      return null;
     }
     const basePoint = requested ? positionDevice(snap&&enclosure.free?mechanicalSnap(guideSnap(requested,project.guides,{x:guideX,y:guideY}),model,project.devices):requested, model, snap, enclosure, project.devices) : findSlot(model, project.devices, enclosure);
     const point=basePoint&&requested&&snap&&edge&&!enclosure.panelParts?edgeSnap(basePoint,model,project.devices,enclosure):basePoint;
-    if (!point || !deviceFits(point, model, project.devices)) { setError(requested ? 'Здесь уже стоит модуль. Выбери свободное место.' : 'На монтажном поле нет свободного места для этого модуля.'); return; }
+    if (!point || !deviceFits(point, model, project.devices)) { setError(requested ? 'Здесь уже стоит модуль. Выбери свободное место.' : 'На монтажном поле нет свободного места для этого модуля.'); return null; }
     const device = { ...point, id: uid(), model: modelId, layerId, label: model.graphic ? '' : nextLabel(project, model.prefix), notes: '' };
     const base=isFrameDevice(device)?{...device,frame:frameFromDevice(device)}:withNewTerminalPorts(device);
     const created=bindDeviceMount(project,base);
     commit({ ...project, devices: [...project.devices, created] });
     changeTool('select'); setSelection({ kind: 'device', id: device.id });
+    return device.id;
   }
   function movingIds(device:Device,ids:string[]){
     if(device.assembly&&ids.length===1){ids=terminalParts(project,device.assembly).map(d=>d.id);}
@@ -510,6 +530,50 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
     else commit({ ...project, devices: project.devices.filter(device => device.id !== selection.id), wires: project.wires.filter(wire => wire.from.device !== selection.id && wire.to.device !== selection.id) });
     resetTemporary();
   }
+  // Команды адаптера Alpha 8: только вызовы существующих правил модели и
+  // единственного commit() редактора. Никакой второй истории или копии store.
+  function moveDevicesExact(ids: readonly string[], delta: Point): string[] | null {
+    const known=new Set(project.devices.map(d=>d.id));
+    const target=ids.filter(id=>known.has(id));
+    if(!target.length||(delta.x===0&&delta.y===0))return target;
+    if(project.devices.some(d=>target.includes(d.id)&&(layerFlag(project,d.layerId,'locked')||layerFlag(project,d.layerId,'hidden'))))return null;
+    const next=translateSelection(project,target,delta);
+    if(!next)return null;
+    const moved=new Set(target);
+    commit({...next,devices:next.devices.map(d=>moved.has(d.id)?bindDeviceMount(next,d):d)});
+    return target;
+  }
+  function removeDevicesExact(ids: readonly string[]): string[] | null {
+    const target=new Set(ids);
+    if(!target.size)return [];
+    if(project.devices.some(d=>target.has(d.id)&&layerFlag(project,d.layerId,'locked')))return null;
+    if(project.wires.some(w=>(target.has(w.from.device)||target.has(w.to.device))&&layerFlag(project,w.layerId,'locked')))return null;
+    const found=project.devices.filter(d=>target.has(d.id)).map(d=>d.id);
+    commit({...project,devices:project.devices.filter(d=>!target.has(d.id)),wires:project.wires.filter(w=>!target.has(w.from.device)&&!target.has(w.to.device))});
+    resetTemporary();
+    return found;
+  }
+  function addWireExact(from: Endpoint, to: Endpoint): string | null {
+    if(layerFlag(project,wireLayer,'locked')||layerFlag(project,wireLayer,'hidden')){setError('Выберите доступный слой.');return null;}
+    if(equalEndpoint(from,to)){setError('Начало и конец жилы должны различаться.');return null;}
+    const duplicate=project.wires.some(w=>(equalEndpoint(w.from,from)&&equalEndpoint(w.to,to))||(equalEndpoint(w.from,to)&&equalEndpoint(w.to,from)));
+    if(duplicate){setError('Между этими контактами уже есть провод.');return null;}
+    const id=uid();
+    const section=wireDraft.section;
+    const wire:Wire={id,index:nextWireIndex(project.wires),layerId:wireLayer,avoidObstacles:true,from,to,color:wireDraft.style.kind==='power'?resolvePhaseColor(project.devices,from,to,wireDraft,project.wires):wireDraft.color,section,style:{...wireDraft.style,ferruleColor:resolveFerruleColor(wireDraft,section)}};
+    commit({...project,wireDefaults:wireDraft,wires:[...project.wires,wire]});
+    changeTool('select');setSelection({kind:'wire',id});
+    return id;
+  }
+  function removeWiresExact(ids: readonly string[]): string[] | null {
+    const target=new Set(ids);
+    if(project.wires.some(w=>target.has(w.id)&&layerFlag(project,w.layerId,'locked')))return null;
+    const found=project.wires.filter(w=>target.has(w.id)).map(w=>w.id);
+    commit({...project,wires:project.wires.filter(w=>!target.has(w.id))});
+    resetTemporary();
+    return found;
+  }
+
   async function fileOperation(action:()=>Promise<void>){
     if(busyRef.current)return;
     busyRef.current=true;setFileBusy(true);setError('');
@@ -523,7 +587,7 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
     adoptProject({panel:next,electrical:ifc?.electrical??null,ifcBytes:ifc?.ifcBytes??null,ifcName:ifc?.ifcName??null});
     setProjectKey(key=>key+1);
     setClipboard(null);pointer.current=null;
-    setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');
+    setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();
   }
   function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
   function saveFile(saveAs=false){
@@ -633,6 +697,83 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
     return () => window.removeEventListener('keydown', listen);
   });
 
+  useEffect(() => {
+    if (!embedded) return;
+    const treeNode=(kind:TreeNode['kind'],id:string,label:string,children?:readonly TreeNode[]):TreeNode=>({id:`${kind}:${id}`,label,kind,...(children?{children}:{})});
+    const mounts=projectMounts(project);
+    const selectionLabel=()=>{
+      if(selection?.kind==='device')return project.devices.find(d=>d.id===selection.id)?.label??selection.id;
+      if(selection?.kind==='wire'){const wire=project.wires.find(w=>w.id===selection.id);return wire?`Провод ${wireIndex(project.wires,wire)}`:selection.id;}
+      if(selection?.kind==='mount')return mounts.find(m=>m.id===selection.id)?.name??selection.id;
+      return '';
+    };
+    const handle:PanelEditorHandle={
+      ledger,
+      commands:{
+        addDevice:(modelId,position)=>addDevice(modelId,position),
+        moveDevices:(ids,delta)=>moveDevicesExact(ids,delta),
+        removeDevices:(ids)=>removeDevicesExact(ids),
+        addWire:(from,to)=>addWireExact(from,to),
+        removeWires:(ids)=>removeWiresExact(ids),
+      },
+      getInfo:():PanelEditorInfo=>{
+        const selected=selection?.kind==='device'?project.devices.find(d=>d.id===selection.id):undefined;
+        const warnings:string[]=[];
+        if(routeState==='failed')warnings.push('Ошибка расчёта маршрутов');
+        if(cabinetOverflowDevices.length)warnings.push(`Вне корпуса: ${cabinetOverflowDevices.length}`);
+        if(mounts.some(m=>mountOverflow(project,m).length))warnings.push('Оборудование за границами монтажных элементов');
+        const tree:TreeNode[]=[treeNode('project','active',project.title||'Проект',[
+          treeNode('document','panel','Монтажная панель',[
+            treeNode('document','mounts',`Монтажные элементы (${mounts.length})`,mounts.map(m=>treeNode('mount',m.id,m.name))),
+            treeNode('document','devices',`Оборудование (${project.devices.length})`,project.devices.map(d=>treeNode('device',d.id,`${d.label||deviceModel(d)?.name||d.model}${d.notes?` · ${d.notes}`:''}`))),
+            treeNode('document','wires',`Провода (${project.wires.length})`,project.wires.map(w=>treeNode('wire',w.id,`Провод ${wireIndex(project.wires,w)}`))),
+            treeNode('document','layers',`Слои (${project.layers.length})`,project.layers.map(l=>treeNode('document',l.id,l.name))),
+          ]),
+        ])];
+        return {
+          generation:getSession().generation,
+          title:project.title||'Без названия',
+          dirty:dirty.current,
+          revision:revisionRef.current,
+          view,
+          selection:{kind:selection?.kind??null,id:selection?.id??null,label:selectionLabel()},
+          status:error||notice||status||(routePending?routeStatus:''),
+          warnings,
+          coords:selected?`X ${millimeters(selected.x)} · Y ${millimeters(selected.y)} мм`:`X ${millimeters(view.x)} · Y ${millimeters(view.y)}`,
+          tree,
+          deviceCount:project.devices.length,
+          wireCount:project.wires.length,
+          mountCount:mounts.length,
+        };
+      },
+      getProject:()=>project,
+      subscribe:subscribeEditor,
+      select:(kind,id)=>{
+        if(!kind||!id){setSelection(null);return true;}
+        if(kind==='device'&&project.devices.some(d=>d.id===id)){setSelection({kind,id});return true;}
+        if(kind==='wire'&&project.wires.some(w=>w.id===id)){setSelection({kind,id});return true;}
+        if(kind==='mount'&&mounts.some(m=>m.id===id)){setSelection({kind,id});return true;}
+        return false;
+      },
+      setView:(next)=>setView({zoom:next.zoom,x:next.x,y:next.y}),
+      canUndo:()=>past.length>0,
+      canRedo:()=>future.length>0,
+      undo:()=>{if(!past.length)return null;undo();return revisionRef.current;},
+      redo:()=>{if(!future.length)return null;redo();return revisionRef.current;},
+      newProject:()=>newProject('blank'),
+      openProject:()=>chooseOpen(),
+      openDinproj:()=>chooseOpenDinproj(),
+      save:(as)=>saveFile(as),
+      saveDinproj:(as)=>saveDinproj(as),
+      setTitle:(title)=>commit({...project,title}),
+    };
+    setEditorHandle(handle);
+    return ()=>setEditorHandle(null);
+    // Регистрация только при изменении состояния редактора: подписчики
+    // оболочки не должны вызывать новый цикл registration → setState.
+  }, [embedded, project, selection, selectedIds, view, past.length, future.length,
+    error, notice, mode, wireStarts.length, wireEnds.length, routePending, routeState, ledger]);
+
   const filteredCatalog=catalog.filter(model=>preferredCatalogModel(model)&&(library==='Все'||(library==='Мои'?!!model.customId:library==='Оборудование'?!!model.artwork&&!model.customId:false)));
   const sortRu=(a:string,b:string)=>a.localeCompare(b,'ru');
   const categories=['Все категории',...Array.from(new Set(filteredCatalog.map(catalogType))).sort(sortRu)];
@@ -666,6 +807,8 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
     download(`${filename(project.title)} — ведомость.csv`, '\uFEFF' + rows.map(row => row.map(cell).join(';')).join('\r\n'), 'text/csv;charset=utf-8'); setNotice('Ведомость скачана');
   }
 
+  const into=(node:ReactNode,slot:HTMLElement|null|undefined)=>slot?createPortal(node,slot):node;
+
   if(home)return <main className="start-screen">
     <header className="start-top"><div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor"/></div><strong>DIN Studio</strong></div><span>Щитовая · {nativeFiles?'Windows':'HTML'}</span></header>
     <section className="start-content"><div className="start-intro"><p className="start-kicker">РАБОЧЕЕ ПРОСТРАНСТВО</p><h1>Проекты</h1><p>Создайте новый щит или откройте существующий проект.</p></div>
@@ -679,8 +822,8 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
   </main>;
 
   return <>
-    <div className={workspace === 'ifc' ? 'app-shell ifc-mode' : 'app-shell'}>
-      <header className="topbar">
+    <div className={embedded ? 'panel-embedded-root' : workspace === 'ifc' ? 'app-shell ifc-mode' : 'app-shell'}>
+      {!embedded && <header className="topbar">
         <div className="brand"><div className="brand-icon"><Zap size={18} fill="currentColor" strokeWidth={1.8} /></div><button className="home-link" title="На стартовый экран" onClick={goHome}>DIN Studio</button></div>
         <nav className="navigation" aria-label="Разделы">
           <button className={workspace === 'panel' ? 'nav-active' : ''} onClick={() => setWorkspace('panel')}><Box size={16} /> Щитовая</button>
@@ -703,19 +846,23 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
         </div>
         <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
         <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта DINPROJ" onChange={event => void openDinprojFile(event)} />
-      </header>
+      </header>}
+      {embedded && <>
+        <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
+        <input ref={dinprojInput} type="file" accept=".dinproj,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта DINPROJ" onChange={event => void openDinprojFile(event)} />
+      </>}
 
       {workspace === 'ifc' ? <IfcWorkspace key={projectKey} ref={ifcRef} /> : <>
-      <section className="project-header">
+      {!embedded && <section className="project-header">
         <div className="project-identity">
           <div className="project-mark"><Layers2 size={21}/></div>
           <div><label className="project-label" htmlFor="project-title">Проект</label><input id="project-title" key={project.title} defaultValue={project.title} placeholder="Без названия" maxLength={100} onBlur={event => { if (event.target.value.trim() !== project.title) commit({ ...project, title: event.target.value.trim() || 'Без названия' }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></div>
         </div>
         <div className="project-actions"><span className="local-status"><span className={autosave ? 'status-dot' : 'status-dot caution'} />{nativeFile?nativeFile:autosave?'Локальная копия':'Сохраните проект в файл'}</span><button className="button secondary" onClick={() => {if(!routePending)window.print();}} disabled={routePending} title="Открыть печать или сохранить в PDF"><Printer size={16} /> <span>Печать</span></button></div>
-      </section>
+      </section>}
 
-      {page === 'editor' ? <main className={'workspace compact-workspace'+(swapped?' swapped':'')} style={{'--left-pane':(swapped?rightOpen:leftOpen)?`min(${swapped?rightWidth:leftWidth}px,26vw)`:'0px','--right-pane':(swapped?leftOpen:rightOpen)?`min(${swapped?leftWidth:rightWidth}px,26vw)`:'0px','--left-grip':(swapped?rightOpen:leftOpen)?'5px':'0px','--right-grip':(swapped?leftOpen:rightOpen)?'5px':'0px'} as CSSProperties}>
-        {leftOpen&&<aside className="library" onDragOver={paneDragOver} onDrop={e=>paneDrop(e,'catalog')}>
+      {page === 'editor' ? <main className={embedded ? 'panel-embedded-workspace' : 'workspace compact-workspace'+(swapped?' swapped':'')} style={{'--left-pane':(swapped?rightOpen:leftOpen)?`min(${swapped?rightWidth:leftWidth}px,26vw)`:'0px','--right-pane':(swapped?leftOpen:rightOpen)?`min(${swapped?leftWidth:rightWidth}px,26vw)`:'0px','--left-grip':(swapped?rightOpen:leftOpen)?'5px':'0px','--right-grip':(swapped?leftOpen:rightOpen)?'5px':'0px'} as CSSProperties}>
+        {leftOpen&&into(<aside className="library" onDragOver={paneDragOver} onDrop={e=>paneDrop(e,'catalog')}>
           <div className="pane-heading" draggable title="Перетащите на противоположную сторону, чтобы поменять панели местами" onDragStart={e=>startPaneDrag(e,'catalog')}><div className="pane-symbol"><Grid2X2 size={17}/></div><div><h2>Каталог</h2></div><IconButton title="Свернуть каталог" onClick={()=>setLeftOpen(false)}><X size={15}/></IconButton></div>
           <label className="search"><Search size={16}/><input aria-label="Поиск оборудования" placeholder="Поиск оборудования" value={search} onChange={event => setSearch(event.target.value)} />{search && <IconButton title="Очистить поиск" onClick={() => setSearch('')}><X size={14}/></IconButton>}</label>
           <div className="category-tabs" aria-label="Наборы фигур">{['Оборудование','Мои','Все'].map(item => <button key={item} className={item === library ? 'active' : ''} aria-pressed={item === library} onClick={() => {setLibrary(item);setCategory('Все категории');setBrand('Все производители');}}>{item}</button>)}</div>
@@ -725,30 +872,30 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
           <div className="figure-actions"><button className="button secondary" onClick={()=>{setTerminalAssembly(uid());setRightOpen(true)}}>+ Клеммная сборка</button><button className="button primary" onClick={()=>setFigureDraft(newFigure())}>+ Своя фигура</button><button className="button secondary" title="Пакетный импорт JSON и SVG" disabled={importBusy} onClick={()=>libraryInput.current?.click()}>{importBusy?'Читаю…':'Импорт'}</button><button className="button secondary" title="Экспорт библиотеки" onClick={()=>download('Щитовая — библиотека.json',exportFigureLibrary(project.customFigures),'application/json;charset=utf-8')}>Экспорт</button><input ref={libraryInput} type="file" className="visually-hidden" accept=".json,.svg,application/json,image/svg+xml" multiple aria-label="Файл библиотеки" onChange={e=>void importLibrary(e)}/></div>
           {terminalVisualCount()>0&&<small className="catalog-cad-count">CAD-визуалов клемм: {terminalVisualCount()}</small>}
           <div className="catalog">
-            {groups.map(group=>{const expanded=expandedGroups[group.name]??(groups.length===1||found.length<=100);return <section className="catalog-group" key={group.name}><button className="catalog-group-toggle" aria-expanded={expanded} onClick={()=>setExpandedGroups(v=>({...v,[group.name]:!expanded}))}>{expanded?"▾":"▸"} {group.name}<span>{group.count}</span></button>{expanded&&group.subgroups.map(sub=><details open className="catalog-subgroup" key={sub.name}><summary>{sub.name}<span>{sub.items.length}</span></summary>{sub.items.slice(0,catalogLimit).map(item => <div key={item.id} className="catalog-wrap"><button className="catalog-item" draggable onDragStart={event => { event.dataTransfer.setData('application/x-panel-device', item.id); event.dataTransfer.effectAllowed = 'copy'; }} onClick={() => addDevice(item.id)} aria-label={`Добавить ${item.name}`}>
+            {groups.map(group=>{const expanded=expandedGroups[group.name]??(embedded||groups.length===1||found.length<=100);return <section className="catalog-group" key={group.name}><button className="catalog-group-toggle" aria-expanded={expanded} onClick={()=>setExpandedGroups(v=>({...v,[group.name]:!expanded}))}>{expanded?"▾":"▸"} {group.name}<span>{group.count}</span></button>{expanded&&group.subgroups.map(sub=><details open className="catalog-subgroup" key={sub.name}><summary>{sub.name}<span>{sub.items.length}</span></summary>{sub.items.slice(0,catalogLimit).map(item => <div key={item.id} className="catalog-wrap"><button className="catalog-item" draggable onDragStart={event => { event.dataTransfer.setData('application/x-panel-device', item.id); event.dataTransfer.effectAllowed = 'copy'; }} onClick={() => addDevice(item.id)} aria-label={`Добавить ${item.name}`}>
               <span className="catalog-art"><svg aria-hidden="true" viewBox={item.artwork ? `${item.artwork.x} ${item.artwork.y} ${item.artwork.width} ${item.artwork.height}` : `0 0 ${item.width} ${item.height}`}><DeviceDrawing model={item}/></svg></span>
               <span className="catalog-copy"><strong title={item.name}>{item.name}</strong><small title={item.code || item.category}>{item.code || 'Без артикула'}{hasTerminalVisual(item)?' · CAD':''}</small></span><Plus size={16} className="catalog-plus"/>
             </button>{item.customId&&<button className="edit-figure" aria-label={`Редактировать ${item.name}`} onClick={()=>setFigureDraft(project.customFigures.find(f=>f.id===item.customId)!)}>✎</button>}</div>)}{sub.items.length>catalogLimit&&<button className="button secondary catalog-more" onClick={()=>setCatalogLimit(n=>n+100)}>Показать ещё ({sub.items.length-catalogLimit})</button>}</details>)}</section>})}
             {!found.length && <p className="no-result">По этому запросу ничего не найдено.</p>}
           </div>
           <details className="v02-layers" open><summary>Слои проекта</summary>{project.layers.map(l=><div key={l.id} className="layer-row" style={{paddingLeft:l.parentId?16:0}}><button className={layerId===l.id?'selected-layer':''} onClick={()=>setActiveLayer(l.id)} title="Активный слой">{l.name}</button><button title="Видимость" aria-label={`Видимость ${l.name}`} onClick={()=>updateLayer(l.id,{hidden:!l.hidden})}>{l.hidden?'◌':'●'}</button><button title="Блокировка" aria-label={`Блокировка ${l.name}`} onClick={()=>updateLayer(l.id,{locked:!l.locked})}>{l.locked?'🔒':'🔓'}</button><button title="Учёт в ведомости" aria-label={`Учёт ${l.name}`} onClick={()=>updateLayer(l.id,{exclude:!l.exclude})}>{l.exclude?'−':'✓'}</button></div>)}<div className="layer-controls"><button onClick={()=>{const name=window.prompt('Название слоя');if(name?.trim()){const id=uid();commit({...project,layers:[...project.layers,{...defaultLayer,id,name:name.trim()}]});setActiveLayer(id);}}}>+ Слой</button><button onClick={()=>{const name=window.prompt('Название подслоя');if(name?.trim()){const id=uid();commit({...project,layers:[...project.layers,{...defaultLayer,id,name:name.trim(),parentId:layerId}]});setActiveLayer(id);}}}>+ Подслой</button></div></details><button className="help-link" onClick={() => setHelp(true)}><CircleHelp size={17}/> Справка и клавиши <ArrowRight size={14}/></button>
-        </aside>}
-        {leftOpen&&<div className="pane-grip left-grip" role="separator" aria-label="Ширина каталога" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'left')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
-        <section className="drawing-area" aria-label="Редактор схемы" onDragOver={paneDragOver} onDrop={paneDropOnCanvas}>
-          <div className="canvas-toolbar" role="toolbar" aria-label="Инструменты редактора"><div className="toolbar-pins"><button className={'tool pane-toggle '+(leftOpen?'active':'')} title="Показать или скрыть каталог" aria-label="Показать или скрыть каталог" aria-pressed={leftOpen} onClick={()=>setLeftOpen(!leftOpen)}><Layers2 size={15}/></button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button><button className="tool swap-panes" title="Поменять панели местами" aria-label="Поменять панели местами" aria-pressed={swapped} onClick={swapPanes}><span aria-hidden="true">⇄</span></button></div><div className="toolbar-group">
+        </aside>,slots?.catalog)}
+        {!embedded&&leftOpen&&<div className="pane-grip left-grip" role="separator" aria-label="Ширина каталога" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'left')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
+        {into(<section className="drawing-area" aria-label="Редактор схемы" onDragOver={paneDragOver} onDrop={paneDropOnCanvas}>
+          {into(<div className="canvas-toolbar" role="toolbar" aria-label="Инструменты редактора"><div className="toolbar-pins"><button className={'tool pane-toggle '+(leftOpen?'active':'')} title="Показать или скрыть каталог" aria-label="Показать или скрыть каталог" aria-pressed={leftOpen} onClick={()=>setLeftOpen(!leftOpen)}><Layers2 size={15}/></button><button className={'tool pane-toggle '+(rightOpen?'active':'')} title="Показать или скрыть свойства" aria-label="Показать или скрыть свойства" aria-pressed={rightOpen} onClick={()=>setRightOpen(!rightOpen)}><Crosshair size={15}/></button><button className="tool swap-panes" title="Поменять панели местами" aria-label="Поменять панели местами" aria-pressed={swapped} onClick={swapPanes}><span aria-hidden="true">⇄</span></button></div><div className="toolbar-group">
             {tools.map(({ mode: value, label, key, icon: Icon }) => <button key={value} className={`tool ${mode === value ? 'active' : ''}`} onClick={() => changeTool(value)} title={`${label} · ${key}`} aria-label={label} aria-pressed={mode === value}><Icon size={16}/><span>{label}</span></button>)}
           </div><span className="toolbar-divider"/><div className="toolbar-group"><button className="tool" title="Добавить монтажную панель внутри корпуса" aria-label="Добавить монтажную панель" onClick={() => openMountDialog('panel')}>Панель</button><button className="tool" title="Добавить отдельную DIN-рейку" aria-label="Добавить DIN-рейку" onClick={() => openMountDialog('rail')}>DIN-рейка</button><button className="tool" title="Добавить кабельный канал" aria-label="Добавить кабельный канал" onClick={()=>openMountDialog('duct')}>Канал</button></div><span className="toolbar-divider"/><div className="toolbar-group"><IconButton title="Отменить" onClick={undo} disabled={!past.length}><Undo2 size={16}/></IconButton><IconButton title="Повторить" onClick={redo} disabled={!future.length}><Redo2 size={16}/></IconButton></div>
-          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-label="Привязка" aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-label="Контакты" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button></div>
+          {(enclosure.rails.length > 0||enclosure.free) && <button className={`tool snap ${snap ? 'active' : ''}`} onClick={() => setSnap(!snap)} aria-label="Привязка" aria-pressed={snap} title="Привязка к рейкам, фигурам и направляющим; Alt — свободное движение"><Magnet size={15}/><span>Привязка</span></button>}{snap&&<label className="tool" title="Прилипание по краям фигур"><input type="checkbox" checked={edge} onChange={e=>setEdge(e.target.checked)}/>Края</label>}<button className="tool" title="Оптимизировать автоматические провода, не меняя ручные маршруты и жгуты" onClick={()=>{const wires=project.wires.map(w=>!w.waypoints?.length&&!w.bundle&&!layerFlag(project,w.layerId,'locked')&&!wireStyle(w).guideX&&!wireStyle(w).guideY?{...w,avoidObstacles:true}:w);if(wires.some((w,i)=>w!==project.wires[i]&&!project.wires[i].avoidObstacles)){commit({...project,wires});setNotice('Автоматические маршруты оптимизированы.');}else setNotice('Автоматические маршруты уже включены.');}}>Трассы</button><button className={'tool '+(showContacts?'active':'')} title="Показать подписи контактов" aria-label="Контакты" aria-pressed={showContacts} onClick={()=>setShowContacts(!showContacts)}>Контакты</button></div>,slots?.toolbar)}
           <div className="canvas-wrap" onContextMenu={openContext} ref={canvasArea} onPointerMove={e=>{pointer.current={x:e.clientX,y:e.clientY};}} onPointerLeave={()=>{pointer.current=null;}}>
             {menu&&<ContextMenu x={menu.x} y={menu.y} items={contextItems(menu)} onClose={()=>setMenu(null)}/>}
             <Board project={displayProject} committedProject={ghost||groupGhost||mountGhost?project:undefined} routeSnapshot={routeSnapshot} devices={devices} selection={selection} selectedIds={selectedIds} showContacts={showContacts} onSelectDevices={selectDevices} mode={mode} start={start} view={view} onSelect={setSelection} onContact={contact} onMove={moveDevice} onMoveMount={moveMountBy} onResizeMount={resizeMountBy} onCancelMove={() => {setGhost(null);setGroupGhost(null);setMountGhost(null);}} onView={setView} onAdd={addDevice} onRouteChange={updateWire} onMoveWireEnd={moveWireEnd} />
             <div className="zoom"><IconButton title="Уменьшить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom / 1.2, 0.55, maxZoom) })}><Minus size={16}/></IconButton><span>{Math.round(view.zoom * 100)}%</span><IconButton title="Увеличить масштаб" onClick={() => setView({ ...view, zoom: clamp(view.zoom * 1.2, 0.55, maxZoom) })}><Plus size={16}/></IconButton><i/><IconButton title="Показать весь щит" onClick={fitBoard} disabled={routePending}><Crosshair size={16}/></IconButton></div>
           </div>
-          <div className="statusbar"><span>{status}</span><span>{project.devices.length} мод. <b>·</b> {project.wires.length} пров. <b>·</b> {routePending ? routeStatus : millimeters(length)+' мм'+(routeState==='fallback'?' · расчёт в основном потоке':'')}</span></div>
-        </section>
+          {into(<div className="statusbar"><span>{status}</span><span>{project.devices.length} мод. <b>·</b> {project.wires.length} пров. <b>·</b> {routePending ? routeStatus : millimeters(length)+' мм'+(routeState==='fallback'?' · расчёт в основном потоке':'')}</span></div>,slots?.status)}
+        </section>,slots?.board)}
 
-        {rightOpen&&<div className="pane-grip right-grip" role="separator" aria-label="Ширина свойств" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'right')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
-        {rightOpen&&<aside className="inspector" onDragOver={paneDragOver} onDrop={e=>paneDrop(e,'inspector')}>
+        {!embedded&&rightOpen&&<div className="pane-grip right-grip" role="separator" aria-label="Ширина свойств" aria-orientation="vertical" onPointerDown={e=>beginPaneResize(e,'right')} onPointerMove={resizePane} onPointerUp={()=>paneDrag.current=null} onPointerCancel={()=>paneDrag.current=null}/>}
+        {rightOpen&&into(<aside className="inspector" onDragOver={paneDragOver} onDrop={e=>paneDrop(e,'inspector')}>
           <div className="pane-heading" draggable title="Перетащите на противоположную сторону, чтобы поменять панели местами" onDragStart={e=>startPaneDrag(e,'inspector')}><div className="pane-symbol purple"><Crosshair size={18}/></div><div><h2>Свойства</h2><p>{selectedIds.length>1?'Группа':selectedDevice ? 'Модуль' : selectedMount ? 'Монтажный элемент' : selectedWire ? 'Соединение' : 'Проект'}</p></div><IconButton title="Свернуть свойства" onClick={()=>setRightOpen(false)}><X size={15}/></IconButton></div>
           {!terminalAssembly&&mode==='select'&&(selectedIds.length>0||clipboard)&&<div className="clipboard-actions">
             {selectedIds.length>0&&<><button title="Копировать (Ctrl+C)" onClick={()=>editSelection('copy')}>Копировать</button><button title="Вырезать (Ctrl+X)" onClick={()=>editSelection('cut')}>Вырезать</button></>}
@@ -827,7 +974,7 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
             <dl className="metrics"><div><dt>Ширина</dt><dd>{millimeters(enclosure.width)} мм</dd></div><div><dt>Высота</dt><dd>{millimeters(enclosure.height)} мм</dd></div><div><dt>Модули</dt><dd>{project.devices.length}</dd></div><div><dt>Провода</dt><dd>{project.wires.length}</dd></div></dl>
             <details className="v02-guides" open><summary>Направляющие (мм)</summary><label className="field">Радиус привязки X (0 = выкл.)<input type="number" min="0" max="1000" value={guideX} onChange={e=>setGuideX(clamp(Number(e.target.value),0,1000))}/></label><label className="field">Радиус привязки Y (0 = выкл.)<input type="number" min="0" max="1000" value={guideY} onChange={e=>setGuideY(clamp(Number(e.target.value),0,1000))}/></label><div className="guide-controls"><select aria-label="Ось направляющей" value={guideAxis} onChange={e=>setGuideAxis(e.target.value as 'x'|'y')}><option value="x">Вертикальная X</option><option value="y">Горизонтальная Y</option></select><input type="number" aria-label="Координата направляющей" value={guidePosition} onChange={e=>setGuidePosition(Number(e.target.value))}/><button onClick={()=>{if(Number.isFinite(guidePosition)&&Math.abs(guidePosition)<=100000)commit({...project,guides:[...project.guides,{id:uid(),axis:guideAxis,position:guidePosition}]});}}>Добавить</button></div>{project.guides.map(g=><div key={g.id} className="layer-row"><span>{g.axis.toUpperCase()} = {g.position}</span><button aria-label="Удалить направляющую" onClick={()=>commit({...project,guides:project.guides.filter(x=>x.id!==g.id)})}>×</button></div>)}</details><div className="callout"><MousePointer2 size={17}/><p>Выбери модуль или провод на схеме, чтобы изменить его свойства.</p></div>
           </div>}
-        </aside>}
+        </aside>,slots?.inspector)}
       </main> : <main className="worksheet">
         <div className="worksheet-header"><div><h1>Ведомость проекта</h1><p>{project.title}</p></div><button className="button primary" onClick={exportCsv} disabled={routePending}><ArrowDownToLine size={17}/> Скачать CSV</button></div>
         <section className="table-card"><h2>Оборудование</h2><div className="table-scroll"><table><thead><tr><th>Наименование</th><th>Модель</th><th>Количество, шт.</th></tr></thead><tbody>{equipment.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.code}</td><td>{item.count}</td></tr>)}</tbody></table>{!equipment.length && <p>Оборудование ещё не добавлено.</p>}</div></section>
@@ -862,7 +1009,10 @@ function App({initial,embeddedRoutingCatalog}:{initial:Project|null;embeddedRout
 }
 
 async function boot(){
-  const root=document.getElementById('root')!;
+  const root=document.getElementById('root');
+  // Оболочка импортирует этот модуль ради компонента и монтируется в тот же
+  // #root: автозапуск нужен только автономной HTML-сборке без data-din-shell.
+  if(!root||root.hasAttribute('data-din-shell'))return;
   const embedded=document.getElementById('din-embedded-library');
   let embeddedRoutingCatalog:string|undefined;
   try{

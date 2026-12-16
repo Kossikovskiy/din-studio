@@ -140,7 +140,33 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .status-message { color: var(--secondary); overflow: hidden; text-overflow: ellipsis; }
 .status-dirty { color: var(--warning); }
 
+/* Alpha 8 · пакет D: редактор Щитовой в слотах оболочки. Собственная шапка
+   редактора не рендерится: остаются только его рабочие панели. */
+.shell-app [hidden] { display: none !important; }
+.panel-embedded-root, .panel-embedded-workspace { display: contents; }
+.shell-topbar .project-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: var(--secondary); }
+
+.shell-left .dock-catalog, .shell-right .dock-inspector { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.panel-catalog-slot, .panel-inspector-slot, .panel-board-slot { min-height: 0; min-width: 0; display: flex; flex-direction: column; flex: 1 1 auto; }
+.shell-left .library, .shell-right .inspector {
+  width: 100%; height: 100%; flex: 1 1 auto; min-height: 0;
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+}
+.shell-left .catalog { overflow: auto; }
+.shell-center .workspace-container { display: flex; flex-direction: column; }
+.shell-center .panel-board-slot { width: 100%; height: 100%; flex: 1 1 auto; }
+.shell-center .drawing-area {
+  width: 100%; height: 100%; flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-rows: minmax(0, 1fr);
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+}
+.shell-center .canvas-wrap { min-height: 0; height: 100%; }
+.panel-toolbar-slot { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.panel-toolbar-slot .canvas-toolbar { height: 36px; width: 100%; padding: 0; border: 0; background: transparent; overflow-x: auto; }
+.shell-toolbar .zoom-value { min-width: 48px; justify-content: center; }
+
 @media (max-width: 1100px) {
   .shell-topbar .brand { display: none; }
   .shell-topbar .dirty-indicator { font-size: 11px; }
+  .shell-topbar .project-name { max-width: 140px; }
 }
