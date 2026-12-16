@@ -10,6 +10,15 @@ Two things live in this repository and they must not be confused:
 
 This file is a map of (1) with pointers to (2), not a claim that (2) exists.
 
+> **Desktop-first (2026-12-16, `INFRA-0008`).** Windows Portable is the only
+> mandatory user format; the primary frontend is the integrated Alpha 8 shell
+> (`dist-shell/shell.html`). The standalone `dist/index.html` remains a
+> historical control build. TypeScript/React own UI, workspaces, editing,
+> visualization and UI state; Rust/Tauri own filesystem, dialogs, native ops,
+> portable storage and packaging, and are preferred for new compute modules.
+> Project Core is not implemented; options A/B/C and constraints are in
+> `docs/adr/ADR-Desktop-First.md`.
+
 ## Implemented: the switchboard editor (`src/`, 1,614 lines of TSX/TS total)
 
 | File | Responsibility |

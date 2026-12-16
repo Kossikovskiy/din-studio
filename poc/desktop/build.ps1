@@ -1,4 +1,6 @@
-param([Parameter(Mandatory=$true)][string]$Html, [switch]$PrepareOnly)
+# Desktop-first (INFRA-0008): основной frontend — интегрированная оболочка
+# Alpha 8 (dist-shell/shell.html). Автономный dist/index.html — только контроль.
+param([string]$Html = (Join-Path $PSScriptRoot '../../dist-shell/shell.html'), [switch]$PrepareOnly)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $source = (Resolve-Path -LiteralPath $Html).Path

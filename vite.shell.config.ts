@@ -1,5 +1,6 @@
-// Alpha 8 · пакет C: отдельная сборка оболочки. Основной редактор
-// (index.html / vite.config.ts) этим конфигом не затронут.
+// Desktop-first (INFRA-0008): основной frontend-артефакт для Windows Portable.
+// Alpha 8 · пакет C: отдельная сборка оболочки. Автономный редактор
+// (index.html / vite.config.ts) остаётся исторической контрольной сборкой.
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 

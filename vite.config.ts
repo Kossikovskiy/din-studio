@@ -1,3 +1,5 @@
+// Desktop-first (INFRA-0008): историческая контрольная сборка редактора.
+// Не является пользовательским продуктом и не публикуется отдельно.
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 

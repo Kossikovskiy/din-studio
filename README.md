@@ -9,13 +9,18 @@ reproducible: commands, versions, measured results and limitations are recorded
 in `docs/`, not estimated afterwards.
 
 > **Status.** Active development. One module is implemented today — the
-> switchboard ("Щитовая") editor, current stable release **v0.4.17** (browser,
-> standalone HTML). Architecture import, electrical points, 3D cable routing,
+> switchboard ("Щитовая") editor, stable baseline **v0.4.17**. Since 2026-12-16
+> DIN Studio is a **desktop-first** engineering application: **Windows Portable
+> is the only mandatory user format**; the integrated Alpha 8 shell
+> (`dist-shell/shell.html`) is the primary interface. The standalone HTML editor
+> (`dist/index.html`) is retained only as a historical control implementation
+> during integration, not as a product. React, TypeScript and Vite stay;
+> browser runs and browser tests are development tools, not an architecture
+> constraint. Architecture import, electrical points, 3D cable routing,
 > circuit/schematic views, output documentation and procurement are **planned**
-> (see [ROADMAP.md](ROADMAP.md)), not implemented. A Windows desktop shell
-> exists only as an **isolated proof of concept** (`poc/desktop`, v0.5-alpha.1),
-> not a release. Nothing in this repository performs electrical safety
-> verification.
+> (see [ROADMAP.md](ROADMAP.md)), not implemented. Nothing in this repository
+> performs electrical safety verification. Desktop boundaries and the
+> Project Core options are recorded in [ADR-Desktop-First.md](docs/adr/ADR-Desktop-First.md).
 
 ## What works today (verified in the code and tests)
 
@@ -75,14 +80,15 @@ See [BUILD.md](BUILD.md) for the verified build/test commands and sizes,
 - Engineering calculations and normative checks — explicitly out of scope for
   the near-term MVP and never presented as certified.
 
-## Experimental prototypes (not releases, not integrated)
+## Experimental prototypes and the desktop host (PoC origin)
 
-- `poc/desktop` — isolated Tauri 2.13.0 + Rust MSVC host of the unchanged
-  v0.4.17 HTML editor (v0.5-alpha.1). Five narrowly scoped native project
-  commands (open/save/save-as/recent files/atomic write), no generic file
-  plugin, no shell or network permissions, bundled frontend assets only. ADR
-  pending; the browser build remains supported. No JavaScript or Rust changes
-  to the main editor.
+- `poc/desktop` — Tauri 2.13.0 + Rust MSVC host, now the packaging path for the
+  primary Windows Portable artifact. It loads the integrated Alpha 8 shell
+  (`dist-shell/shell.html`) and keeps narrowly scoped native project commands
+  (open/save/save-as/recent files/atomic write), no generic file plugin, no
+  shell or network permissions. Portable data stays next to the EXE
+  (`DINStudioPortable\`), not in AppData. NSIS remains an optional local
+  installer build, not a release artifact. No Project Core is implemented.
 - Research branches, none merged into `main` and none part of the editor:
   portable Windows storage (`gigachat/dev`), large-board SVG/performance
   research (`perf/large-boards`), `.dinproj` container (`deepseek/dinproj-format`),
@@ -111,13 +117,18 @@ development; measurements are kept, estimates are not presented as results.
 npm ci
 npm test
 npm run dev        # Vite dev server on 127.0.0.1
-npm run build      # standalone dist/index.html
+npm run dev:shell  # integrated Alpha 8 shell on 127.0.0.1:5174
+npm run build:shell # primary frontend: dist-shell/shell.html
+npm run build      # shell + historical control editor (dist/index.html)
 ```
 
-Node.js 24 is required. `npm run build` produces a single-file standalone HTML
-(`dist/index.html`). Without `DIN_STUDIO_LIBRARY` the build embeds the base
-catalog only and warns; the full library is a private local file, not part of
-the repository.
+Node.js 24 or 26 is supported; Node.js 26.14.0 is the agreed environment and the
+absence of Node 24 is not a limitation. `npm run build:shell` produces the
+frontend artifact used by Windows Portable. `npm run build` additionally builds
+the historical standalone control editor; it is not published as a product.
+Without `DIN_STUDIO_LIBRARY` the control build embeds the base catalog only and
+warns; the full library is a private local file, not part of the repository.
+See [BUILD.md](BUILD.md) for the Portable packaging commands.
 
 ## Security and privacy
 
@@ -137,8 +148,12 @@ the repository.
 | --- | --- |
 | `README.md` / `README.ru.md` | Project overview (EN / RU) |
 | `ROADMAP.md` | Development plan: implemented, planned, experimental |
-| `BUILD.md` | Verified build, test and packaging instructions |
+| `BUILD.md` | Build, test and Windows Portable packaging instructions (primary release path) |
 | `ARCHITECTURE.md` | Implemented structure and planned direction |
+| `docs/adr/ADR-Desktop-First.md` | Desktop-first decision, TS/Rust boundaries, Project Core options A/B/C |
+| `docs/alpha8/desktop-first-transition.md` | Build scenario inventory (kept/changed/excluded) and open visual remarks |
+| `docs/alpha8/acceptance-criteria.md` | Acceptance criteria Alpha 8–11 after desktop-first |
+| `docs/alpha8/packages-f-l-requirements.md` | Requirements for future packages F–L |
 | `CONTRIBUTING.md` | How to contribute |
 | `SECURITY.md` | Security policy and reporting |
 | `CODE_OF_CONDUCT.md` | Expected behaviour |
