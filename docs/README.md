@@ -29,6 +29,8 @@
 | [editor-history.md](editor-history.md) | RU | история | Подробная история v0.1–v0.4.17 (архив прежнего README, обезличенный) |
 | [architecture.md](architecture.md) | RU | план | Предлагаемые модули, форматы, desktop-first направление |
 | [project-core.md](project-core.md) | RU | план | Требования к предметной модели и ADR |
+| [specs/DINPROJ-v2.md](specs/DINPROJ-v2.md) | RU | проект | Спецификация контейнера v2, матрица совместимости, миграция и контракт хранения (пакет F) |
+| [fixtures/dinproj-v2/README.md](fixtures/dinproj-v2/README.md) | RU | фикстуры | Синтетические контейнеры и ожидаемые диагностики |
 | [catalog.md](catalog.md) | RU | план | Расширение каталога, приоритеты брендов, правила импорта |
 | [figure-package.md](figure-package.md) | RU | реализовано | Формат пакета фигур v2 и пример |
 | [terminal-catalog-audit.md](terminal-catalog-audit.md) | RU | реализовано | Аудит каталога клемм EKF/DKC, матрица охвата |
