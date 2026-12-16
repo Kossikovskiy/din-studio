@@ -1,3 +1,5 @@
+import type { CoreOpenResult, CoreSessionState, SaveV2Report } from './dinproj-v2.ts';
+
 export type RecentProject={index:number;name:string;path:string};
 
 /**
@@ -14,7 +16,7 @@ export type DataInfo={mode:'portable'|'standard';root:string;writable:boolean;re
 export type MigrateItem={file:string;status:string;bytes:number|null;sha256:string|null};
 export type MigrateReport={mode:string;source:string;dest:string;items:MigrateItem[];deleted:boolean};
 type Opened={text:string;name:string};
-type OpenedBinary={data:string;name:string};
+type OpenedBinary={data:string;name:string;v2?:boolean};
 type Invoke=<T>(command:string,args?:Record<string,unknown>)=>Promise<T>;
 const invoke:Invoke|undefined=(window as Window&{__TAURI__?:{core?:{invoke?:Invoke}}}).__TAURI__?.core?.invoke;
 export const nativeFiles=invoke?{
@@ -37,7 +39,15 @@ export const nativeFiles=invoke?{
  libraryExport:(name:string)=>invoke<string>('library_export',{name}),
  /** Copy-only migration; sources are never deleted. */
  portableMigrate:()=>invoke<MigrateReport>('portable_migrate'),
- /** Binary `.dinproj` container: `data` is base64 of the ZIP archive. */
+ /** Binary `.dinproj` container: `data` is base64 of the ZIP archive, `v2` — открывать через core. */
  openDinproj:(recent?:number)=>invoke<OpenedBinary|null>('project_open_dinproj',{recent:recent??null}),
- saveDinproj:(data:string,suggested:string,saveAs:boolean)=>invoke<string|null>('project_save_dinproj',{data,suggested,saveAs})
+ saveDinproj:(data:string,suggested:string,saveAs:boolean)=>invoke<string|null>('project_save_dinproj',{data,suggested,saveAs}),
+ /** Открыть выбранный v2-контейнер как сессию Rust Project Core. */
+ coreOpen:()=>invoke<CoreOpenResult>('core_open'),
+ /** Подтвердить снимок проекта и записать новую ревизию v2. */
+ coreSave:(project:unknown,electrical:unknown,commandId:string,saveAs:boolean)=>invoke<SaveV2Report|null>('core_save',{project,electrical,commandId,saveAs}),
+ /** Создать v2-копию из текущего контейнера v1; исходник не изменяется. */
+ coreCreateV2:(container:string,suggested:string)=>invoke<CoreOpenResult|null>('core_create_v2',{container,suggested}),
+ coreClose:()=>invoke<void>('core_close'),
+ coreState:()=>invoke<CoreSessionState|null>('core_state')
 }:null;

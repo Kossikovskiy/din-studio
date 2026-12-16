@@ -211,6 +211,7 @@ export function App() {
       save: () => { const handle = getEditorHandle(); if (!handle) return false; handle.save(); return true; },
       saveCopy: () => { const handle = getEditorHandle(); if (!handle) return false; handle.save(true); return true; },
       saveDinproj: () => { const handle = getEditorHandle(); if (!handle) return false; handle.saveDinproj(); return true; },
+      saveV2: () => { const handle = getEditorHandle(); if (!handle) return false; handle.saveV2(); return true; },
     },
     history: {
       undo: () => { const handle = getEditorHandle(); if (!handle?.canUndo()) return false; handle.undo(); return true; },
@@ -443,6 +444,7 @@ export function App() {
         onSave={() => run('file.save')}
         onSaveCopy={() => run('file.saveCopy')}
         onSaveDinproj={() => run('file.saveDinproj')}
+        onSaveV2={() => run('file.saveV2')}
         onSearch={() => run('command.palette')}
         onToggleLeft={() => run('panel.toggleLeft')}
         onToggleRight={() => run('panel.toggleRight')}

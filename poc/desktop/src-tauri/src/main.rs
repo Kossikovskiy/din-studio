@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod core_session;
 mod portable;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -12,10 +13,14 @@ fn err(e:impl std::fmt::Display)->String { e.to_string() }
 
 #[derive(Default)]
 struct Files { current: Option<PathBuf>, pending: Option<PathBuf>, recent: Vec<PathBuf> }
+/// Одна активная v2-сессия Project Core: реестр и ревизии принадлежат Rust,
+/// путь и отпечаток открытого файла — хранилищу.
+#[derive(Default)]
+struct CoreState { session: Option<core_session::CoreSession> }
 #[derive(Serialize)]
 struct Opened { text: String, name: String }
 #[derive(Serialize)]
-struct OpenedBinary { data: String, name: String }
+struct OpenedBinary { data: String, name: String, v2: bool }
 #[derive(Serialize)]
 struct Recent { index: usize, name: String, path: String }
 #[derive(Serialize,Deserialize)]
@@ -46,6 +51,25 @@ fn validate_dinproj(bytes:&[u8])->Res<()> {
     if bytes.len()>DINPROJ_LIMIT{return Err("DINPROJ archive exceeds 200 MB".into())}
     // ZIP local header or empty-archive EOCD signature.
     if !(bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06")) {return Err("Not a DINPROJ (ZIP) archive".into())}
+    Ok(())
+}
+/// Предварительное определение контейнера v2 по manifest. Служит только для
+/// маршрутизации открытия: полную проверку и открытие выполняет din-storage.
+fn is_v2_container(bytes:&[u8])->bool {
+    matches!(
+        din_storage::probe(bytes),
+        Ok(probe) if probe.format.as_deref()==Some(din_storage::FORMAT_ID)
+            && probe.version==Some(din_storage::CONTAINER_VERSION)
+    )
+}
+/// Активный v2-проект нельзя сохранять старым писателем: это была бы потеря
+/// формата. Проверка выполняется до любой записи.
+fn ensure_no_v2_session(app:&AppHandle)->Res<()> {
+    let store=app.state::<Mutex<CoreState>>();
+    let state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+    if state.session.is_some(){
+        return Err("Активный проект открыт в DINPROJ v2. Сохранение в JSON или DINPROJ v1 заблокировано: используйте «Сохранить копию в DINPROJ v2».".into());
+    }
     Ok(())
 }
 fn read_dinproj(path:&Path)->Res<Vec<u8>> {
@@ -101,6 +125,7 @@ fn project_accept(app:AppHandle)->Res<()>{
 #[tauri::command]
 async fn project_save(app:AppHandle,text:String,suggested:String,save_as:bool)->Res<Option<String>>{
     tauri::async_runtime::spawn_blocking(move || {
+        ensure_no_v2_session(&app)?;
         validate(&text)?;
         let store=app.state::<Mutex<Files>>();
         let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
@@ -128,7 +153,9 @@ async fn project_open_dinproj(app:AppHandle,recent:Option<usize>)->Res<Option<Op
         };
         let Some(path)=path else{return Ok(None)};
         let bytes=read_dinproj(&path)?;
-        let result=OpenedBinary{data:base64_encode(&bytes),name:name(&path)};
+        let v2=is_v2_container(&bytes);
+        // Для v2 байты не копируются через IPC: сессию открывает core_open.
+        let result=OpenedBinary{data:if v2{String::new()}else{base64_encode(&bytes)},name:name(&path),v2};
         state.pending=Some(path);
         Ok(Some(result))
     }).await.map_err(err)?
@@ -136,6 +163,7 @@ async fn project_open_dinproj(app:AppHandle,recent:Option<usize>)->Res<Option<Op
 #[tauri::command]
 async fn project_save_dinproj(app:AppHandle,data:String,suggested:String,save_as:bool)->Res<Option<String>>{
     tauri::async_runtime::spawn_blocking(move || {
+        ensure_no_v2_session(&app)?;
         let bytes=base64_decode(&data)?;
         validate_dinproj(&bytes)?;
         let store=app.state::<Mutex<Files>>();
@@ -151,6 +179,161 @@ async fn project_save_dinproj(app:AppHandle,data:String,suggested:String,save_as
         state.current=Some(path.clone()); let result=name(&path);
         record(&app,&mut state,path)?; Ok(Some(result))
     }).await.map_err(err)?
+}
+fn safe_file_name(suggested:&str,extension:&str)->String {
+    let safe:String=suggested.chars().filter(|c|!c.is_control()&&!"<>:\"/\\|?*".contains(*c)).take(120).collect();
+    format!("{}.{}",if safe.trim().is_empty(){"Project"}else{safe.trim()},extension)
+}
+/// Открыть выбранный файл как v2-сессию Project Core. Путь берётся из
+/// `project_open_dinproj` (pending), поэтому диалог не дублируется.
+#[tauri::command]
+async fn core_open(app:AppHandle)->Res<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pending={
+            let store=app.state::<Mutex<Files>>();
+            let state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+            state.pending.clone()
+        };
+        let Some(path)=pending else{return Err("Файл проекта не выбран.".to_string())};
+        let bytes=read_dinproj(&path)?;
+        if !is_v2_container(&bytes){
+            return Ok(serde_json::json!({
+                "kind":"notV2",
+                "code":"NOT_V2",
+                "message":"Контейнер не является DINPROJ v2.",
+            }));
+        }
+        let (session,opened)=core_session::CoreSession::open(&path,1).map_err(err)?;
+        let mut value=serde_json::to_value(&opened).map_err(err)?;
+        if let Some(map)=value.as_object_mut(){map.insert("kind".into(),serde_json::json!("opened"));}
+        {
+            let store=app.state::<Mutex<Files>>();
+            let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
+            state.pending=None;
+            // JSON/v1-писатели не должны перепривязаться к v2-файлу.
+            state.current=None;
+            record(&app,&mut state,path)?;
+        }
+        let store=app.state::<Mutex<CoreState>>();
+        let mut state=store.lock().map_err(|_|"Project Core state is unavailable".to_string())?;
+        if let Some(mut previous)=state.session.take(){previous.close();}
+        state.session=Some(session);
+        Ok(value)
+    }).await.map_err(err)?
+}
+/// Подтвердить снимок проекта Щитовой и записать новую ревизию v2.
+#[tauri::command]
+async fn core_save(
+    app:AppHandle,
+    project:serde_json::Value,
+    electrical:Option<serde_json::Value>,
+    command_id:String,
+    save_as:bool,
+    suggested:String,
+)->Result<Option<core_session::SaveReport>,core_session::SessionError>{
+    tauri::async_runtime::spawn_blocking(move || {
+        let target=if save_as {
+            let picked=rfd::FileDialog::new()
+                .set_title("Сохранить копию DINPROJ v2")
+                .add_filter("DIN Studio DINPROJ v2",&["dinproj"])
+                .set_file_name(safe_file_name(&suggested,"dinproj"))
+                .save_file();
+            let Some(mut path)=picked else{return Ok(None)};
+            if path.extension().is_none(){path.set_extension("dinproj");}
+            if !path.extension().is_some_and(|x|x.eq_ignore_ascii_case("dinproj")){
+                return Err(core_session::SessionError::new("invalid-arguments","Выберите файл .dinproj."));
+            }
+            core_session::SaveTarget::SaveAs(path)
+        } else {
+            core_session::SaveTarget::InPlace
+        };
+        let store=app.state::<Mutex<CoreState>>();
+        let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
+        let session=state.session.as_mut().ok_or_else(||core_session::SessionError::new("not-available","Проект DINPROJ v2 не открыт."))?;
+        session.save(project,electrical,&command_id,target).map(Some)
+    }).await.map_err(|error|core_session::SessionError::new("transport",error.to_string()))?
+}
+/// Создать новую v2-копию из текущего проекта: вход — v1-контейнер, собранный
+/// действующим редактором (проект + electrical + IFC). Исходник не изменяется.
+#[tauri::command]
+async fn core_create_v2(
+    app:AppHandle,
+    container:String,
+    suggested:String,
+)->Result<Option<serde_json::Value>,core_session::SessionError>{
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes=base64_decode(&container).map_err(|message|core_session::SessionError::new("invalid-arguments",message))?;
+        let options=din_storage::MigrateOptions{
+            project_id:core_session::generated_project_id(),
+            board_id:"board-1".into(),
+            building_id:"building-1".into(),
+            created_at:core_session::now_iso(),
+            ..din_storage::MigrateOptions::default()
+        };
+        let (migrated,report)=din_storage::migrate_v1(&bytes,&options).map_err(core_session::SessionError::from)?;
+        if !report.preserved{
+            return Err(core_session::SessionError::new("MIGRATION_INCOMPLETE","Инвентарь v2-копии не совпадает с исходным проектом."));
+        }
+        let picked=rfd::FileDialog::new()
+            .set_title("Сохранить копию в DINPROJ v2")
+            .add_filter("DIN Studio DINPROJ v2",&["dinproj"])
+            .set_file_name(safe_file_name(&suggested,"dinproj"))
+            .save_file();
+        let Some(mut path)=picked else{return Ok(None)};
+        if path.extension().is_none(){path.set_extension("dinproj");}
+        if !path.extension().is_some_and(|x|x.eq_ignore_ascii_case("dinproj")){
+            return Err(core_session::SessionError::new("invalid-arguments","Выберите файл .dinproj."));
+        }
+        // Существующий файл не перезаписывается: создаётся новая копия рядом.
+        if path.exists(){
+            let stem=path.file_stem().map(|s|s.to_string_lossy().into_owned()).unwrap_or_else(||"project".into());
+            let parent=path.parent().map(Path::to_path_buf).unwrap_or_default();
+            let mut index=2;
+            loop{
+                let candidate=parent.join(format!("{stem}-{index}.dinproj"));
+                if !candidate.exists(){path=candidate;break}
+                index+=1;
+                if index>1000{
+                    return Err(core_session::SessionError::new("CONFLICT","Не удалось выбрать имя новой копии."));
+                }
+            }
+        }
+        match din_storage::save(&path,&migrated,&din_storage::SaveOptions{owner:"din-studio-core".into(),..din_storage::SaveOptions::default()}){
+            din_storage::SaveOutcome::Saved{..}=>{}
+            din_storage::SaveOutcome::IoError(message)=>return Err(core_session::SessionError::new("IO_ERROR",message)),
+            other=>return Err(core_session::SessionError::new("CONFLICT",format!("Не удалось записать v2-копию: {other:?}."))),
+        }
+        let (session,opened)=core_session::CoreSession::open(&path,1)?;
+        let mut value=serde_json::to_value(&opened).map_err(|error|core_session::SessionError::new("transport",error.to_string()))?;
+        if let Some(map)=value.as_object_mut(){map.insert("kind".into(),serde_json::json!("opened"));}
+        {
+            let store=app.state::<Mutex<Files>>();
+            let mut state=store.try_lock().map_err(|_|core_session::SessionError::new("not-available","Файловая операция уже выполняется."))?;
+            state.pending=None;
+            state.current=None;
+            record(&app,&mut state,path).map_err(|message|core_session::SessionError::new("IO_ERROR",message))?;
+        }
+        let store=app.state::<Mutex<CoreState>>();
+        let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
+        if let Some(mut previous)=state.session.take(){previous.close();}
+        state.session=Some(session);
+        Ok(Some(value))
+    }).await.map_err(|error|core_session::SessionError::new("transport",error.to_string()))?
+}
+/// Закрыть v2-сессию (смена проекта, возврат на стартовый экран).
+#[tauri::command]
+fn core_close(app:AppHandle)->Res<()> {
+    let store=app.state::<Mutex<CoreState>>();
+    let mut state=store.lock().map_err(|_|"Project Core state is unavailable".to_string())?;
+    if let Some(mut session)=state.session.take(){session.close();}
+    Ok(())
+}
+/// Текущее состояние v2-сессии для UI и проверок.
+#[tauri::command]
+fn core_state(app:AppHandle)->Res<Option<core_session::SessionState>> {
+    let store=app.state::<Mutex<CoreState>>();
+    let state=store.lock().map_err(|_|"Project Core state is unavailable".to_string())?;
+    Ok(state.session.as_ref().map(|session|session.state()))
 }
 /// Изолированный read-only мост к Project Core (пакет H): проверяет контейнер
 /// DINPROJ v2 и открывает headless-ядро с неизменяемыми снимками документов.
@@ -191,7 +374,12 @@ fn dinproj_v2_inspect(data:String)->Res<serde_json::Value> {
 #[tauri::command]
 fn project_clear(app:AppHandle)->Res<()> {
     let store=app.state::<Mutex<Files>>();let mut state=store.try_lock().map_err(|_|"File operation already running".to_string())?;
-    state.current=None;state.pending=None;Ok(())
+    state.current=None;state.pending=None;
+    drop(state);
+    let core=app.state::<Mutex<CoreState>>();
+    let mut core=core.lock().map_err(|_|"Project Core state is unavailable".to_string())?;
+    if let Some(mut session)=core.session.take(){session.close();}
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -320,6 +508,7 @@ fn main() {
     };
     let result=tauri::Builder::default()
         .manage(Mutex::new(Files::default()))
+        .manage(Mutex::new(CoreState::default()))
         .setup(move |app|{
             // The AppData pin is diagnostic only: it cannot turn an installed
             // copy into a portable one without a flag or an existing store.
@@ -347,7 +536,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_open_dinproj,project_save_dinproj,dinproj_v2_inspect,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
+        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_open_dinproj,project_save_dinproj,dinproj_v2_inspect,core_open,core_save,core_create_v2,core_close,core_state,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
         .run(tauri::generate_context!());
     if let Err(error)=result {
         portable::show_fatal(&format!(
@@ -404,5 +593,25 @@ mod tests {
         let bytes:Vec<u8>=(0..=255u8).cycle().take(1000).collect();
         let encoded=base64_encode(&bytes);
         assert_eq!(base64_decode(&encoded).unwrap(),bytes);
+    }
+    #[test]
+    fn v1_container_is_not_routed_to_project_core() {
+        let manifest=br#"{"schema":"dinproj.manifest","format":"din-studio-dinproj","version":1,"projectId":"proj-1","projectRevision":1}"#.to_vec();
+        let entries:Vec<(&str,Vec<u8>)>=vec![("manifest.json",manifest),("project.json",b"{}".to_vec())];
+        let archive=din_storage::zip::write_zip(&entries).unwrap();
+        assert!(!is_v2_container(&archive));
+        assert!(!is_v2_container(b"not a zip"));
+    }
+    #[test]
+    fn v2_container_is_detected_by_manifest() {
+        let seed=br#"{"format":"panel-workbench","version":4,"title":"v2","devices":[],"wires":[]}"#;
+        let (bytes,_)=din_storage::migrate_json(seed,&din_storage::MigrateOptions{project_id:"proj-test".into(),board_id:"board-1".into(),..din_storage::MigrateOptions::default()}).unwrap();
+        assert!(is_v2_container(&bytes));
+    }
+    #[test]
+    fn suggested_names_are_sanitised() {
+        assert_eq!(safe_file_name("Щит 1", "dinproj"), "Щит 1.dinproj");
+        assert_eq!(safe_file_name("a/b:c*", "dinproj"), "abc.dinproj");
+        assert_eq!(safe_file_name("   ", "dinproj"), "Project.dinproj");
     }
 }

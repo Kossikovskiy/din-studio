@@ -20,6 +20,7 @@ export interface CommandActions {
     save(): boolean;
     saveCopy(): boolean;
     saveDinproj(): boolean;
+    saveV2(): boolean;
   };
   readonly history: { undo(): boolean; redo(): boolean };
   readonly editor: { run(action: EditorAction, target?: EditorTarget): boolean };
@@ -84,6 +85,8 @@ export function buildDefinitions(input: DefinitionInput): readonly CommandDefini
   file('file.saveCopy', 'Сохранить копию', 'Сохранить копию проекта', ['save as', 'копия', 'сохранить'], actions.file.saveCopy,
     { shortcut: 'Ctrl+Shift+S', capability: 'hasDocument', reason: 'Активный документ не открыт' });
   file('file.saveDinproj', 'Сохранить DINPROJ', 'Сохранить проект в формате DINPROJ', ['dinproj', 'save', 'сохранить'], actions.file.saveDinproj,
+    { capability: 'hasDocument', reason: 'Активный документ не открыт' });
+  file('file.saveV2', 'Сохранить копию в DINPROJ v2', 'Создать копию проекта в формате DINPROJ v2', ['dinproj v2', 'v2', 'копия', 'сохранить'], actions.file.saveV2,
     { capability: 'hasDocument', reason: 'Активный документ не открыт' });
 
   const edit = (

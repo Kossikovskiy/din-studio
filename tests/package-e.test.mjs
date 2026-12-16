@@ -44,7 +44,7 @@ function stubActions(calls) {
   return {
     file: {
       newProject: hit('new'), open: hit('open'), openDinproj: hit('openDinproj'),
-      save: hit('save'), saveCopy: hit('saveCopy'), saveDinproj: hit('saveDinproj'),
+      save: hit('save'), saveCopy: hit('saveCopy'), saveDinproj: hit('saveDinproj'), saveV2: hit('saveV2'),
     },
     history: { undo: hit('undo'), redo: hit('redo') },
     editor: {

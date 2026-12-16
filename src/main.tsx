@@ -25,6 +25,8 @@ import IfcWorkspace from './IfcWorkspace';
 import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
 import {adoptProject, beginProjectSwitch, getSession, isSaveCurrent, setPanel} from './session';
 import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
+import type {CoreSessionState, OpenedV2} from './dinproj-v2';
+import {coreErrorMessage, electricalOf, isOpenedV2, saveCommandId} from './dinproj-v2';
 import { useRouteSnapshot } from './useRouteSnapshot';
 import { createCommandLedger } from './adapter/guards';
 import type { TreeNode } from './adapter/contract';
@@ -142,6 +144,10 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const ledger=useMemo(()=>createCommandLedger(),[]);
   const [recovery,setRecovery]=useState<Project|null>(initial);
   const [nativeFile,setNativeFile]=useState<string|null>(null);
+  // Активная v2-сессия Project Core. Пока она открыта, JSON/DINPROJ v1-писатели
+  // не используются: сохранение идёт через Rust, а путь v2 не перепривязывается.
+  const [v2Session,setV2Session]=useState<CoreSessionState|null>(null);
+  const v2Ref=useRef<CoreSessionState|null>(null);v2Ref.current=v2Session;
   const [recents,setRecents]=useState<RecentProject[]>([]);
   const [fileBusy,setFileBusy]=useState(false);
   const busyRef=useRef(false);
@@ -620,11 +626,13 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     adoptProject({panel:next,electrical:ifc?.electrical??null,ifcBytes:ifc?.ifcBytes??null,ifcName:ifc?.ifcName??null});
     setProjectKey(key=>key+1);
     setClipboard(null);pointer.current=null;
-    setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();setLocalReady(true);
+    setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();setLocalReady(true);setV2Session(null);
   }
   function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
   function saveFile(saveAs=false){
     if(home)return;
+    // После открытия v2 старый JSON-писатель не должен касаться v2-файла.
+    if(v2Ref.current){saveV2Session(saveAs);return;}
     const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
     const snapshot=title===project.title?project:{...project,title};
     if(!nativeFiles){download(filename(snapshot.title)+'.json',JSON.stringify(snapshot,null,2),'application/json;charset=utf-8');if(snapshot!==project)setProject(snapshot);dirty.current=false;setNotice('Файл проекта скачан');return;}
@@ -642,11 +650,11 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     if(recent!==undefined){const item=recents[recent];if(item&&/\.dinproj$/i.test(item.path)){chooseOpenDinproj(recent);return;}}
     if(!nativeFiles){fileInput.current?.click();return;}
     if(!mayReplace())return;
-    void fileOperation(async()=>{const result=await nativeFiles!.open(recent);if(!result)return;const next=parseProject(result.text);await nativeFiles!.accept();installProject(next,result.name);setNotice('Открыт проект «'+next.title+'»');refreshRecents();});
+    void fileOperation(async()=>{const result=await nativeFiles!.open(recent);if(!result)return;const next=parseProject(result.text);await nativeFiles!.coreClose();await nativeFiles!.accept();installProject(next,result.name);setNotice('Открыт проект «'+next.title+'»');refreshRecents();});
   }
   async function openFile(event:ChangeEvent<HTMLInputElement>){
     const file=event.target.files?.[0];event.target.value='';if(!file||!mayReplace())return;
-    await fileOperation(async()=>{if(file.size>150_000_000)throw Error('Файл превышает лимит 150 МБ.');const next=parseProject(await file.text());installProject(next);setNotice('Открыт проект «'+next.title+'»');});
+    await fileOperation(async()=>{if(file.size>150_000_000)throw Error('Файл превышает лимит 150 МБ.');const next=parseProject(await file.text());await nativeFiles?.coreClose();installProject(next);setNotice('Открыт проект «'+next.title+'»');});
   }
   function ifcSnapshot():IfcSnapshot{
     if(ifcRef.current)return ifcRef.current.getSnapshot();
@@ -654,6 +662,10 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   }
   function saveDinproj(saveAs=false){
     if(home)return;
+    if(v2Ref.current){
+      setError('Активный проект открыт в DINPROJ v2. Запись в DINPROJ v1 заблокирована: используйте «Сохранить» (v2).');
+      return;
+    }
     const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
@@ -670,14 +682,101 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       setNativeFile(result);dirty.current=false;setNotice('Проект DINPROJ сохранён: '+result);refreshRecents();
     });
   }
+  function saveV2Session(saveAs=false){
+    const state=v2Ref.current;
+    if(!nativeFiles||!state){setError('Проект DINPROJ v2 не открыт.');return;}
+    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
+    const snapshot=title===project.title?project:{...project,title};
+    const snap=ifcSnapshot();
+    void fileOperation(async()=>{
+      const savedProject=projectRef.current, savedRevision=revisionRef.current;
+      // Тот же ID и то же содержимое => повторная доставка идемпотентна.
+      const commandId=saveCommandId(getSession().generation,savedRevision,JSON.stringify(snapshot)+JSON.stringify(snap.electrical??null));
+      let report;
+      try{
+        report=await nativeFiles!.coreSave(snapshot,snap.electrical,commandId,saveAs);
+      }catch(reason){
+        setV2Session(current=>current?{...current,dirty:true}:current);
+        throw new Error(coreErrorMessage(reason));
+      }
+      if(!report)return;
+      if(snapshot!==project)setProject(snapshot);
+      const current=isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current);
+      const stillDirty=report.dirty||!current;
+      dirty.current=stillDirty;
+      setNativeFile(report.path);
+      setV2Session(prev=>prev?{...prev,path:report.path,name:report.name,projectRevision:report.projectRevision,documentRevision:report.documentRevision,dirty:stillDirty}:prev);
+      const prefix=report.warning?report.warning+' ':'';
+      setNotice(prefix+(stillDirty?'Файл v2 записан, но во время сохранения были правки — сохраните ещё раз.':'DINPROJ v2 сохранён: '+report.path));
+      refreshRecents();
+    });
+  }
+  function createV2Copy(){
+    if(home)return;
+    // Уже открытый v2 сохраняется в свой файл, повторная миграция не нужна.
+    if(v2Ref.current){saveV2Session(false);return;}
+    if(!nativeFiles){setError('Создание DINPROJ v2 доступно только в приложении Windows.');return;}
+    const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
+    const snapshot=title===project.title?project:{...project,title};
+    const snap=ifcSnapshot();
+    void fileOperation(async()=>{
+      const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName},{parseProject});
+      let opened;
+      try{
+        opened=await nativeFiles!.coreCreateV2(bytesToBase64(bytes),filename(snapshot.title));
+      }catch(reason){
+        throw new Error('Не удалось создать копию v2: '+coreErrorMessage(reason));
+      }
+      if(!opened)return;
+      if(!isOpenedV2(opened))throw new Error('Контейнер не является DINPROJ v2.');
+      if(snapshot!==project)setProject(snapshot);
+      const next=applyV2(opened);
+      dirty.current=false;
+      setNotice('Создана копия DINPROJ v2 «'+next.title+'»: '+opened.state.path);
+      refreshRecents();
+    });
+  }
+  /** Одна точка входа для пакета H2: v2-сессия сохраняется, иначе создаётся копия v2. */
+  function saveV2(saveAs=false){
+    if(home)return;
+    if(v2Ref.current)saveV2Session(saveAs);else createV2Copy();
+  }
+  function applyV2(opened:OpenedV2):Project{
+    // Документ Щитовой приходит из Rust целиком; редактор берёт из него только
+    // проект, а электрика/IFC остаются в существующем хранилище сессии.
+    const next=parseProject(JSON.stringify(opened.document.project));
+    installProject(next,opened.state.path,false,{
+      electrical:electricalOf(opened.document) as IfcSnapshot['electrical'],
+      ifcBytes:opened.ifc?base64ToBytes(opened.ifc):null,
+      ifcName:opened.ifcName,
+    });
+    setV2Session(opened.state);
+    return next;
+  }
+  function applyV2Error(reason:unknown){
+    setError('Не удалось открыть DINPROJ v2: '+coreErrorMessage(reason));
+  }
   function chooseOpenDinproj(recent?:number){
     if(!nativeFiles){dinprojInput.current?.click();return;}
     if(!mayReplace())return;
     void fileOperation(async()=>{
       const result=await nativeFiles!.openDinproj(recent);
       if(!result)return;
+      if(result.v2){
+        try{
+          const opened=await nativeFiles!.coreOpen();
+          if(!opened)return;
+          if(!isOpenedV2(opened))throw new Error(opened.message||'Контейнер не является DINPROJ v2.');
+          const next=applyV2(opened);
+          const warn=opened.state.warnings.filter(Boolean).join(' ');
+          setNotice('Открыт проект DINPROJ v2 «'+next.title+'»'+(warn?' '+warn:''));
+          refreshRecents();
+        }catch(reason){applyV2Error(reason);}
+        return;
+      }
       const bytes=base64ToBytes(result.data);
       const {project:next,electrical,ifcBytes,ifcName}=await unpackUnifiedDinproj(bytes,{parseProject});
+      await nativeFiles!.coreClose();
       await nativeFiles!.accept();
       // Adopt the container's IFC data only after a successful open: a cancelled
       // or failed open leaves the current project and its model untouched.
@@ -691,6 +790,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       if(file.size>200_000_000)throw Error('Файл превышает лимит 200 МБ.');
       const bytes=new Uint8Array(await file.arrayBuffer());
       const {project:next,electrical,ifcBytes,ifcName}=await unpackUnifiedDinproj(bytes,{parseProject});
+      await nativeFiles?.coreClose();
       installProject(next as Project,null,false,{electrical,ifcBytes,ifcName});
       setNotice('Открыт проект DINPROJ «'+next.title+'»');
     });
@@ -832,6 +932,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       openDinproj:()=>chooseOpenDinproj(),
       save:(as)=>saveFile(as),
       saveDinproj:(as)=>saveDinproj(as),
+      saveV2:(as)=>saveV2(as),
       setTitle:(title)=>commit({...project,title}),
     };
     setEditorHandle(handle);
@@ -995,7 +1096,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
           <button className="button primary" aria-label={nativeFiles?"Сохранить":"Скачать проект"} onClick={()=>saveFile()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary file-rare" onClick={()=>saveFile(true)} disabled={fileBusy}>Сохранить как</button>}
           <button className="button secondary file-rare" onClick={()=>saveDinproj(false)} disabled={fileBusy}>Сохранить DINPROJ</button>
           <div className="file-more-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setFileMenu(false);}}><button ref={fileMoreRef} className="button secondary" title="Другие действия с файлом" aria-label="Другие действия с файлом" aria-expanded={fileMenu} onClick={()=>setFileMenu(!fileMenu)}>Ещё</button>
-            {fileMenu && <div className="menu"><button onClick={()=>{setFileMenu(false);chooseOpenDinproj();}} disabled={fileBusy}>Открыть DINPROJ</button>{nativeFiles&&<button onClick={()=>{setFileMenu(false);saveFile(true);}} disabled={fileBusy}>Сохранить как</button>}<button onClick={()=>{setFileMenu(false);saveDinproj(false);}} disabled={fileBusy}>Сохранить DINPROJ</button></div>}
+            {fileMenu && <div className="menu"><button onClick={()=>{setFileMenu(false);chooseOpenDinproj();}} disabled={fileBusy}>Открыть DINPROJ</button>{nativeFiles&&<button onClick={()=>{setFileMenu(false);saveFile(true);}} disabled={fileBusy}>Сохранить как</button>}<button onClick={()=>{setFileMenu(false);saveDinproj(false);}} disabled={fileBusy}>Сохранить DINPROJ</button><button onClick={()=>{setFileMenu(false);saveV2(false);}} disabled={fileBusy}>Сохранить копию в DINPROJ v2</button></div>}
           </div>
         </div>
         <input ref={fileInput} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />

@@ -101,6 +101,8 @@ export interface PanelEditorHandle {
   openDinproj(): void;
   save(saveAs?: boolean): void;
   saveDinproj(saveAs?: boolean): void;
+  /** Активный v2-проект сохраняется, иначе создаётся v2-копия текущего. */
+  saveV2(saveAs?: boolean): void;
   setTitle(title: string): void;
 }
 
