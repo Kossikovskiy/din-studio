@@ -25,8 +25,9 @@ import IfcWorkspace from './IfcWorkspace';
 import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
 import {adoptProject, beginProjectSwitch, getSession, isSaveCurrent, setPanel} from './session';
 import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
-import type {CoreSessionState, OpenedProject, OpenedV2, ProjectFormat} from './dinproj-v2';
+import type {CoreDocumentInfo, CoreSessionState, OpenedDocument, OpenedProject, OpenedV2, ProjectFormat} from './dinproj-v2';
 import {coreErrorMessage, electricalOf, isOpenedV2, isZipBytes, saveCommandId, saveRoute} from './dinproj-v2';
+import {buildProjectTree} from './shell/project-tree';
 import { useRouteSnapshot } from './useRouteSnapshot';
 import { createCommandLedger } from './adapter/guards';
 import type { TreeNode } from './adapter/contract';
@@ -35,6 +36,24 @@ import {
   type EditorAction, type EditorCapabilities, type EditorTarget,
   type PanelEditorHandle, type PanelEditorInfo, type PanelEditorSlots,
 } from './panel/editor-bridge';
+
+/**
+ * Снимок независимого документа проекта: содержимое щита, его собственная
+ * история Undo/Redo и состояние вида. Активный документ живёт в обычном
+ * состоянии редактора, остальные хранятся здесь и восстанавливаются при
+ * переключении. Второй экземпляр редактора не создаётся.
+ */
+interface DocumentSnapshot {
+  readonly kind: string;
+  project: Project;
+  past: Project[];
+  future: Project[];
+  dirty: boolean;
+  view: View;
+  /** Сырое содержимое документа из контейнера: сохраняется при переименовании. */
+  content: unknown;
+  name: string;
+}
 
 const storageKey = 'panel-workbench-v4';
 const defaultsKey='din-studio-wire-defaults';
@@ -152,6 +171,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   // не используются: сохранение идёт через Rust, а путь v2 не перепривязывается.
   const [v2Session,setV2Session]=useState<CoreSessionState|null>(null);
   const v2Ref=useRef<CoreSessionState|null>(null);v2Ref.current=v2Session;
+  // Многодокументная структура v2: реестр зданий/щитов и содержимое неактивных
+  // документов. Переключение щита не теряет правки и историю Undo/Redo.
+  const [documents,setDocuments]=useState<readonly CoreDocumentInfo[]>([]);
+  const [activeDocumentId,setActiveDocumentId]=useState<string|null>(null);
+  const activeDocumentRef=useRef<string|null>(null);
+  const documentsRef=useRef<Map<string,DocumentSnapshot>>(new Map());
   const [recents,setRecents]=useState<RecentProject[]>([]);
   const [fileBusy,setFileBusy]=useState(false);
   const busyRef=useRef(false);
@@ -164,6 +189,8 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const [importPlan,setImportPlan]=useState<ImportPlan|null>(null);const [importBusy,setImportBusy]=useState(false);
   const [past, setPast] = useState<Project[]>([]);
   const [future, setFuture] = useState<Project[]>([]);
+  const pastRef=useRef(past);pastRef.current=past;
+  const futureRef=useRef(future);futureRef.current=future;
   const [selection, setSelectionBase] = useState<Selection>(null);
   const [selectedIds,setSelectedIds]=useState<string[]>([]);
   const [showContacts,setShowContacts]=useState(false);
@@ -186,6 +213,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const [snap, setSnap] = useState(true);
   const [edge, setEdge]=useState(true); const [guideX,setGuideX]=useState(5);const [guideY,setGuideY]=useState(5);
   const [view, setView] = useState<View>(initialView);
+  const viewRef=useRef(view);viewRef.current=view;
   const [search, setSearch] = useState('');
   const [library, setLibrary] = useState('Все');
   const [category,setCategory]=useState('Все категории');
@@ -628,6 +656,9 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     setProjectKey(key=>key+1);
     setClipboard(null);pointer.current=null;
     setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();setLocalReady(true);setV2Session(null);
+    // Реестр документов принадлежит открытому контейнеру: новый проект/файл
+    // начинается без прежних зданий и щитов.
+    documentsRef.current=new Map();setDocuments([]);activeDocumentRef.current=null;setActiveDocumentId(null);
     formatRef.current=file?format:null;
   }
   function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
@@ -753,19 +784,172 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     if(ifcRef.current)return ifcRef.current.getSnapshot();
     const s=getSession();return {electrical:s.electrical,ifcBytes:s.ifcBytes,ifcName:s.ifcName};
   }
+  /** Содержимое активного щита: проект редактора + неизвестные поля документа. */
+  function activeDocumentContent(projectValue:Project,electrical:unknown):unknown{
+    const id=activeDocumentRef.current;
+    const raw=id?documentsRef.current.get(id)?.content:null;
+    const base=raw&&typeof raw==='object'?{...(raw as Record<string,unknown>)}:{};
+    const extensions=base.extensions&&typeof base.extensions==='object'
+      ?{...(base.extensions as Record<string,unknown>)}:{};
+    if(electrical!==undefined&&electrical!==null)extensions.electrical=electrical;
+    return {...base,project:projectValue,extensions};
+  }
+  /**
+   * Изменённые документы для одной транзакции сохранения: активный щит берёт
+   * живой проект редактора, остальные — своё сохранённое содержимое.
+   */
+  function collectSaveDocuments(snapshot:Project,electrical:unknown){
+    const list:{documentId:string;content:unknown}[]=[];
+    for(const meta of documents){
+      const stored=documentsRef.current.get(meta.documentId);
+      if(activeDocumentRef.current===meta.documentId){
+        if(dirty.current||stored?.dirty)list.push({documentId:meta.documentId,content:activeDocumentContent(snapshot,electrical)});
+        continue;
+      }
+      if(stored?.dirty)list.push({documentId:meta.documentId,content:stored.content});
+    }
+    return list;
+  }
+  /** Запомнить текущее состояние активного документа перед переключением. */
+  function stashActiveDocument(){
+    const id=activeDocumentRef.current;
+    if(!id)return;
+    const stored=documentsRef.current.get(id);
+    const title=currentTitle();
+    const live=title===projectRef.current.title?projectRef.current:{...projectRef.current,title};
+    documentsRef.current.set(id,{
+      kind:stored?.kind??'board',
+      project:live,
+      past:pastRef.current,
+      future:futureRef.current,
+      dirty:dirty.current,
+      view:viewRef.current,
+      // Правки выгружаются в снимок сразу: сохранение с другого щита не должно
+      // записать устаревшее содержимое этого документа.
+      content:dirty.current?activeDocumentContent(live,ifcSnapshot().electrical):(stored?.content??null),
+      name:stored?.name??id,
+    });
+  }
+  /** Переключить активный щит: правки и история текущего документа сохраняются. */
+  function selectDocument(documentId:string){
+    const stored=documentsRef.current.get(documentId);
+    if(!stored||stored.kind!=='board')return;
+    if(activeDocumentRef.current===documentId)return;
+    stashActiveDocument();
+    setProjectKey(key=>key+1);
+    setProject(stored.project);setWireDraft(loadWireDefaults(stored.project));
+    // История принадлежит документу: переключение её не сбрасывает.
+    setPast(stored.past);setFuture(stored.future);setView(stored.view);dirty.current=stored.dirty;
+    revisionRef.current=0;ledger.clear();setSelectedIds([]);setError('');
+    resetTemporary();setActiveLayer('base');
+    activeDocumentRef.current=documentId;setActiveDocumentId(documentId);
+    void nativeFiles?.coreSelectDocument(documentId)
+      .then(state=>setV2Session(state))
+      .catch(reason=>setError(coreErrorMessage(reason)));
+  }
+  /**
+   * Реестр после структурной операции: несохранённые переименования остаются
+   * в UI. Core отдаёт имя из содержимого файла, а правка ещё не записана.
+   */
+  function mergeDocuments(incoming:readonly CoreDocumentInfo[]){
+    return incoming.map(item=>{
+      const stored=documentsRef.current.get(item.documentId);
+      const pending=stored?.dirty===true||(activeDocumentRef.current===item.documentId&&dirty.current);
+      return stored&&pending&&stored.name?{...item,name:stored.name}:item;
+    });
+  }
+  /**
+   * Новый щит: документ v2 с layout `panel` обязан нести параметры панели,
+   * иначе файл не проходит проверку при следующем открытии.
+   */
+  function newBoardProject(title:string){
+    return {...blankProject(title,'panel'),panel:{...defaultPanel}};
+  }
+  /** Создать здание; имя задаётся в структуре проекта. */
+  function createBuilding(){
+    if(!nativeFiles||!v2Ref.current)return;
+    void fileOperation(async()=>{
+      const result=await nativeFiles!.coreCreateBuilding('Новое здание',`building-${Date.now().toString(36)}`);
+      const created=result.document;
+      if(created)documentsRef.current.set(created.documentId,{kind:created.kind,project:blankProject(created.name,'free'),past:[],future:[],dirty:false,view:initialView,content:created.content,name:created.name});
+      setDocuments(mergeDocuments(result.state.documents??[]));setV2Session(result.state);
+      setNotice('Здание создано. Переименуйте его в структуре проекта.');
+    });
+  }
+  /** Создать независимый щит и сразу открыть его. */
+  function createBoard(buildingId:string|null){
+    if(!nativeFiles||!v2Ref.current)return;
+    void fileOperation(async()=>{
+      const nextProject=newBoardProject('Новый щит');
+      const result=await nativeFiles!.coreCreateBoard(buildingId,nextProject,`board-${Date.now().toString(36)}`);
+      const id=result.documentId;
+      if(!id)return;
+      const created=result.document;
+      documentsRef.current.set(id,{kind:'board',project:nextProject,past:[],future:[],dirty:false,view:initialView,content:created?.content??null,name:created?.name??nextProject.title});
+      setDocuments(mergeDocuments(result.state.documents??[]));setV2Session(result.state);
+      selectDocument(id);
+      setNotice('Щит создан и открыт.');
+    });
+  }
+  /** Переименовать документ реестра; правка входит в следующее сохранение. */
+  function renameDocument(documentId:string,title:string){
+    const clean=title.trim();
+    if(!clean)return;
+    if(activeDocumentRef.current===documentId){
+      // Имя активного щита хранится в его содержимом: сначала фиксируем снимок,
+      // чтобы структурная операция не вернула старое имя из реестра.
+      stashActiveDocument();
+      const current=documentsRef.current.get(documentId);
+      if(current)documentsRef.current.set(documentId,{...current,name:clean,dirty:true});
+      commit({...project,title:clean});
+      setDocuments(list=>list.map(item=>item.documentId===documentId?{...item,name:clean}:item));
+      return;
+    }
+    const stored=documentsRef.current.get(documentId);
+    if(!stored)return;
+    const raw=stored.content&&typeof stored.content==='object'?{...(stored.content as Record<string,unknown>)}:{};
+    const content=raw.project&&typeof raw.project==='object'
+      ?{...raw,project:{...(raw.project as Record<string,unknown>),title:clean}}
+      :{...raw,title:clean};
+    documentsRef.current.set(documentId,{...stored,content,dirty:true,name:clean});
+    setDocuments(list=>list.map(item=>item.documentId===documentId?{...item,name:clean}:item));
+  }
+  /** Удалить документ. Здание удаляется без щитов, связи не остаются висячими. */
+  function deleteDocument(documentId:string){
+    if(!nativeFiles||!v2Ref.current)return;
+    const stored=documentsRef.current.get(documentId);
+    if(!stored)return;
+    void fileOperation(async()=>{
+      const state=await nativeFiles!.coreDeleteDocument(documentId,`delete-${Date.now().toString(36)}`);
+      documentsRef.current.delete(documentId);
+      setDocuments(mergeDocuments(state.documents??[]));setV2Session(state);
+      if(activeDocumentRef.current===documentId){
+        const nextBoard=(state.documents??[]).find(item=>item.kind==='board');
+        if(nextBoard){activeDocumentRef.current=null;selectDocument(nextBoard.documentId);}
+        else{
+          activeDocumentRef.current=null;setActiveDocumentId(null);
+          setProject(newBoardProject('Новый щит'));setPast([]);setFuture([]);setView(initialView);
+          dirty.current=false;revisionRef.current=0;ledger.clear();resetTemporary();
+          setProjectKey(key=>key+1);
+        }
+      }
+      setNotice(stored.kind==='building'?'Здание удалено; его щиты остались в проекте.':'Документ удалён.');
+    });
+  }
   function saveV2Session(saveAs=false){
     const state=v2Ref.current;
     if(!nativeFiles||!state){setError('Проект DINPROJ v2 не открыт.');return;}
     const title=currentTitle();
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
+    const payload=collectSaveDocuments(snapshot,snap.electrical);
     void fileOperation(async()=>{
       const savedProject=projectRef.current, savedRevision=revisionRef.current;
       // Тот же ID и то же содержимое => повторная доставка идемпотентна.
-      const commandId=saveCommandId(getSession().generation,savedRevision,JSON.stringify(snapshot)+JSON.stringify(snap.electrical??null));
+      const commandId=saveCommandId(getSession().generation,savedRevision,JSON.stringify(payload));
       let report;
       try{
-        report=await nativeFiles!.coreSave(snapshot,snap.electrical,commandId,saveAs,snapshot.title);
+        report=await nativeFiles!.coreSave(payload,commandId,saveAs,snapshot.title);
       }catch(reason){
         setV2Session(current=>current?{...current,dirty:true}:current);
         throw new Error(coreErrorMessage(reason));
@@ -777,7 +961,15 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       dirty.current=stillDirty;
       setNativeFile(report.path);
       formatRef.current='v2';
-      setV2Session(prev=>prev?{...prev,path:report.path,name:report.name,projectRevision:report.projectRevision,documentRevision:report.documentRevision,dirty:stillDirty}:prev);
+      setV2Session(report.state);
+      setDocuments(report.state.documents??[]);
+      // Записанные документы чистые; активный щит получает новое содержимое.
+      for(const meta of report.state.documents??[]){
+        const stored=documentsRef.current.get(meta.documentId);
+        if(!stored)continue;
+        const active=activeDocumentRef.current===meta.documentId;
+        documentsRef.current.set(meta.documentId,{...stored,name:meta.name,dirty:false,...(active?{content:activeDocumentContent(snapshot,snap.electrical),project:snapshot}:{})});
+      }
       const prefix=report.warning?report.warning+' ':'';
       setNotice(prefix+(stillDirty?'Файл v2 записан, но во время сохранения были правки — сохраните ещё раз.':'DINPROJ v2 сохранён: '+report.path));
       refreshRecents();
@@ -809,14 +1001,30 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     });
   }
   function applyV2(opened:OpenedV2):Project{
-    // Документ Щитовой приходит из Rust целиком; редактор берёт из него только
-    // проект, а электрика/IFC остаются в существующем хранилище сессии.
-    const next=parseProject(JSON.stringify(opened.document.project));
+    // Документы приходят из Rust целиком; редактор берёт из активного щита
+    // только проект, а остальные документы хранит для переключения и
+    // переименования. Электрика/IFC остаются в существующем хранилище сессии.
+    const map=new Map<string,DocumentSnapshot>();
+    for(const document of opened.documents??[]){
+      const project=document.kind==='board'
+        ?parseProject(JSON.stringify((document.content as {project?:unknown}|null)?.project??newBoardProject(document.name)))
+        :blankProject(document.name,'free');
+      map.set(document.documentId,{kind:document.kind,project,past:[],future:[],dirty:false,view:initialView,content:document.content,name:document.name});
+    }
+    const active=opened.state.activeDocumentId??opened.documentId;
+    const activeSnapshot=map.get(active);
+    const next=activeSnapshot?activeSnapshot.project:parseProject(JSON.stringify(opened.document.project));
+    // installProject сбрасывает многодокументное состояние, поэтому карта и
+    // активный документ восстанавливаются после него.
     installProject(next,opened.state.path,false,{
       electrical:electricalOf(opened.document) as IfcSnapshot['electrical'],
       ifcBytes:opened.ifc?base64ToBytes(opened.ifc):null,
       ifcName:opened.ifcName,
     },'v2');
+    documentsRef.current=map;
+    setDocuments(opened.state.documents??[]);
+    activeDocumentRef.current=activeSnapshot?active:null;
+    setActiveDocumentId(activeSnapshot?active:null);
     setV2Session(opened.state);
     return next;
   }
@@ -906,14 +1114,22 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
         if(routeState==='failed')warnings.push('Ошибка расчёта маршрутов');
         if(cabinetOverflowDevices.length)warnings.push(`Вне корпуса: ${cabinetOverflowDevices.length}`);
         if(mounts.some(m=>mountOverflow(project,m).length))warnings.push('Оборудование за границами монтажных элементов');
-        const tree:TreeNode[]=[treeNode('project','active',project.title||'Проект',[
+        const panelChildren:TreeNode[]=[
           treeNode('document','panel','Монтажная панель',[
             treeNode('document','mounts',`Монтажные элементы (${mounts.length})`,mounts.map(m=>treeNode('mount',m.id,m.name))),
             treeNode('document','devices',`Оборудование (${project.devices.length})`,project.devices.map(d=>treeNode('device',d.id,`${d.label||deviceModel(d)?.name||d.model}${d.notes?` · ${d.notes}`:''}`))),
             treeNode('document','wires',`Провода (${project.wires.length})`,project.wires.map(w=>treeNode('wire',w.id,`Провод ${wireIndex(project.wires,w)}`))),
             treeNode('document','layers',`Слои (${project.layers.length})`,project.layers.map(l=>treeNode('document',l.id,l.name))),
           ]),
-        ])];
+        ];
+        // Дерево проекта: здания → щиты. Содержимое раскрывает активный щит.
+        const tree=buildProjectTree({
+          projectTitle:project.title||'Проект',
+          documents,
+          activeDocumentId,
+          panelChildren,
+        });
+        const hasActiveDocument=documents.length===0||Boolean(activeDocumentId);
         return {
           generation:getSession().generation,
           title:project.title||'Без названия',
@@ -925,8 +1141,10 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
           warnings,
           coords:selected?`X ${millimeters(selected.x)} · Y ${millimeters(selected.y)} мм`:`X ${millimeters(view.x)} · Y ${millimeters(view.y)}`,
           tree,
+          activeDocumentId,
+          structureEnabled:Boolean(v2Session),
           capabilities: {
-            hasDocument: !home && workspace === 'panel',
+            hasDocument: !home && workspace === 'panel' && hasActiveDocument,
             canUndo: past.length > 0,
             canRedo: future.length > 0,
             hasSelection: Boolean(selection) || selectedIds.length > 0,
@@ -934,7 +1152,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
             hasClipboard: Boolean(clipboard),
             canGroup: selectedIds.length > 1 && !singleGroup,
             canUngroup: hasGroups,
-            canAddEquipment: !home && workspace === 'panel'
+            canAddEquipment: !home && workspace === 'panel' && hasActiveDocument
               && !layerFlag(project, deviceLayer, 'locked') && !layerFlag(project, deviceLayer, 'hidden'),
           } satisfies EditorCapabilities,
           deviceCount:project.devices.length,
@@ -961,6 +1179,11 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       redo:()=>{if(!future.length)return null;redo();return revisionRef.current;},
       newProject:()=>newProject('blank'),
       openProject:()=>chooseOpen(),
+      selectDocument,
+      createBuilding,
+      createBoard,
+      renameDocument,
+      deleteDocument,
       save:(as)=>saveCurrent(as),
       setTitle:(title)=>commit({...project,title}),
     };
@@ -969,7 +1192,8 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     // Регистрация только при изменении состояния редактора: подписчики
     // оболочки не должны вызывать новый цикл registration → setState.
   }, [embedded, project, selection, selectedIds, view, past.length, future.length,
-    error, notice, mode, wireStarts.length, wireEnds.length, routePending, routeState, ledger]);
+    error, notice, mode, wireStarts.length, wireEnds.length, routePending, routeState, ledger,
+    documents, activeDocumentId, v2Session]);
 
   const filteredCatalog=catalog.filter(model=>preferredCatalogModel(model)&&(library==='Все'||(library==='Мои'?!!model.customId:library==='Оборудование'?!!model.artwork&&!model.customId:false)));
   const sortRu=(a:string,b:string)=>a.localeCompare(b,'ru');

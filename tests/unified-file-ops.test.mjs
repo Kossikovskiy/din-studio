@@ -58,7 +58,7 @@ test('сохранение сохраняет формат, а "Сохранит
   const main = read('src/main.tsx');
   assert.match(main, /result=await nativeFiles!\.save\(JSON\.stringify\(snapshot,null,2\),filename\(snapshot\.title\),false\)/);
   assert.match(main, /result=await nativeFiles!\.saveDinproj\(bytesToBase64\(bytes\),filename\(snapshot\.title\),false\)/);
-  assert.match(main, /report=await nativeFiles!\.coreSave\(snapshot,snap\.electrical,commandId,saveAs,snapshot\.title\)/);
+  assert.match(main, /report=await nativeFiles!\.coreSave\(payload,commandId,saveAs,snapshot\.title\)/);
   assert.match(main, /if\(route==='json-in-place'\)\{saveLegacy\('json'\);return;\}/);
   assert.match(main, /if\(route==='dinproj-in-place'\)\{saveLegacy\('dinproj'\);return;\}/);
 });
@@ -66,8 +66,8 @@ test('сохранение сохраняет формат, а "Сохранит
 test('core_save получает обязательный suggested, иначе v2 не сохраняется', () => {
   const ts = read('src/nativeFiles.ts');
   const rust = read('poc/desktop/src-tauri/src/main.rs');
-  assert.match(ts, /coreSave:\(project:unknown,electrical:unknown,commandId:string,saveAs:boolean,suggested:string\)/);
-  assert.match(ts, /invoke<SaveV2Report\|null>\('core_save',\{project,electrical,commandId,saveAs,suggested\}\)/);
+  assert.match(ts, /coreSave:\(documents:readonly SaveDocumentPayload\[\],commandId:string,saveAs:boolean,suggested:string\)/);
+  assert.match(ts, /invoke<SaveV2Report\|null>\('core_save',\{documents,commandId,saveAs,suggested\}\)/);
   assert.match(rust, /save_as:bool,\s*suggested:String,/);
 });
 

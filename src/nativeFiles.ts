@@ -1,4 +1,4 @@
-import type { CoreOpenResult, CoreSessionState, OpenedProject, SaveV2Report } from './dinproj-v2.ts';
+import type { CoreOpenResult, CoreSessionState, OpenedProject, SaveDocumentPayload, SaveV2Report, StructureResult } from './dinproj-v2.ts';
 
 export type RecentProject={index:number;name:string;path:string};
 
@@ -48,12 +48,20 @@ export const nativeFiles=invoke?{
   /** Открыть выбранный v2-контейнер как сессию Rust Project Core. */
   coreOpen:()=>invoke<CoreOpenResult>('core_open'),
   /**
-   * Подтвердить снимок проекта и записать новую ревизию v2. `suggested` нужен
-   * команде всегда: Rust использует его для имени копии при `saveAs`.
+   * Подтвердить снимки изменённых документов и записать новую ревизию v2.
+   * `suggested` нужен команде всегда: Rust использует его для имени копии.
    */
-  coreSave:(project:unknown,electrical:unknown,commandId:string,saveAs:boolean,suggested:string)=>invoke<SaveV2Report|null>('core_save',{project,electrical,commandId,saveAs,suggested}),
+  coreSave:(documents:readonly SaveDocumentPayload[],commandId:string,saveAs:boolean,suggested:string)=>invoke<SaveV2Report|null>('core_save',{documents,commandId,saveAs,suggested}),
   /** Создать v2-копию из текущего проекта; исходный файл не изменяется. */
   coreCreateV2:(container:string,suggested:string)=>invoke<CoreOpenResult|null>('core_create_v2',{container,suggested}),
   coreClose:()=>invoke<void>('core_close'),
-  coreState:()=>invoke<CoreSessionState|null>('core_state')
+  coreState:()=>invoke<CoreSessionState|null>('core_state'),
+  /** Переключить активный документ (щит) открытой v2-сессии. */
+  coreSelectDocument:(documentId:string)=>invoke<CoreSessionState>('core_select_document',{documentId}),
+  /** Создать здание в реестре открытого проекта. */
+  coreCreateBuilding:(title:string,commandId:string)=>invoke<StructureResult>('core_create_building',{title,commandId}),
+  /** Создать независимый щит; содержимое проекта приходит от редактора. */
+  coreCreateBoard:(buildingId:string|null,project:unknown,commandId:string)=>invoke<StructureResult>('core_create_board',{buildingId,project,commandId}),
+  /** Удалить документ вместе со ссылками на него. */
+  coreDeleteDocument:(documentId:string,commandId:string)=>invoke<CoreSessionState>('core_delete_document',{documentId,commandId})
 }:null;

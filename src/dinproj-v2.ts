@@ -2,6 +2,15 @@
 // Модуль не владеет предметной моделью: документ Щитовой приходит из Rust,
 // редактор отдаёт только проект и электрику, Undo остаётся в TS.
 
+/** Описание документа в реестре проекта (без содержимого). */
+export interface CoreDocumentInfo {
+  readonly documentId: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly buildingId: string | null;
+  readonly documentRevision: number;
+}
+
 /** Состояние открытой v2-сессии; источник — команда `core_state`/`core_open`. */
 export interface CoreSessionState {
   readonly format: 'dinproj-v2';
@@ -11,6 +20,8 @@ export interface CoreSessionState {
   readonly projectRevision: number;
   readonly documentId: string;
   readonly documentRevision: number;
+  readonly activeDocumentId: string | null;
+  readonly documents: readonly CoreDocumentInfo[];
   readonly generation: number;
   readonly dirty: boolean;
   readonly warnings: readonly string[];
@@ -26,9 +37,20 @@ export interface CoreDocument {
   readonly extensions?: Record<string, unknown>;
 }
 
+/** Документ, отданный редактору при открытии: содержимое целиком, без второй
+ *  предметной модели. Здание тоже документ, его содержимое — заголовок. */
+export interface OpenedDocument {
+  readonly documentId: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly buildingId: string | null;
+  readonly content: unknown;
+}
+
 export interface OpenedV2 {
   readonly kind?: 'opened';
   readonly document: CoreDocument;
+  readonly documents: readonly OpenedDocument[];
   readonly ifc: string | null;
   readonly ifcName: string | null;
   readonly documentId: string;
@@ -54,6 +76,20 @@ export interface SaveV2Report {
   readonly backup: string | null;
   readonly warning: string | null;
   readonly dirty: boolean;
+  readonly state: CoreSessionState;
+}
+
+/** Изменяемый документ для сохранения: содержимое принадлежит редактору. */
+export interface SaveDocumentPayload {
+  readonly documentId: string;
+  readonly content: unknown;
+}
+
+/** Результат структурной операции Core (создание здания или щита). */
+export interface StructureResult {
+  readonly documentId: string | null;
+  readonly document: OpenedDocument | null;
+  readonly state: CoreSessionState;
 }
 
 export interface CoreError {

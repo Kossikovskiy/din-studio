@@ -234,12 +234,11 @@ async fn core_open(app:AppHandle)->Res<serde_json::Value> {
         Ok(value)
     }).await.map_err(err)?
 }
-/// Подтвердить снимок проекта Щитовой и записать новую ревизию v2.
+/// Подтвердить снимки изменённых документов и записать новую ревизию v2.
 #[tauri::command]
 async fn core_save(
     app:AppHandle,
-    project:serde_json::Value,
-    electrical:Option<serde_json::Value>,
+    documents:Vec<core_session::SaveDocument>,
     command_id:String,
     save_as:bool,
     suggested:String,
@@ -263,7 +262,7 @@ async fn core_save(
         let store=app.state::<Mutex<CoreState>>();
         let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
         let session=state.session.as_mut().ok_or_else(||core_session::SessionError::new("not-available","Проект DINPROJ v2 не открыт."))?;
-        session.save(project,electrical,&command_id,target).map(Some)
+        session.save(documents,&command_id,target).map(Some)
     }).await.map_err(|error|core_session::SessionError::new("transport",error.to_string()))?
 }
 /// Создать новую v2-копию из текущего проекта: вход — v1-контейнер, собранный
@@ -347,6 +346,39 @@ fn core_state(app:AppHandle)->Res<Option<core_session::SessionState>> {
     let store=app.state::<Mutex<CoreState>>();
     let state=store.lock().map_err(|_|"Project Core state is unavailable".to_string())?;
     Ok(state.session.as_ref().map(|session|session.state()))
+}
+/// Переключить активный документ v2-сессии (редактируются только щиты).
+#[tauri::command]
+fn core_select_document(app:AppHandle,document_id:String)->Result<core_session::SessionState,core_session::SessionError>{
+    let store=app.state::<Mutex<CoreState>>();
+    let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
+    let session=state.session.as_mut().ok_or_else(||core_session::SessionError::new("not-available","Проект DINPROJ v2 не открыт."))?;
+    session.select_document(&document_id)
+}
+/// Создать здание в реестре открытого проекта.
+#[tauri::command]
+fn core_create_building(app:AppHandle,title:String,command_id:String)->Result<core_session::StructureResult,core_session::SessionError>{
+    let store=app.state::<Mutex<CoreState>>();
+    let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
+    let session=state.session.as_mut().ok_or_else(||core_session::SessionError::new("not-available","Проект DINPROJ v2 не открыт."))?;
+    session.create_document(din_core::DocumentKind::Building,&title,None,None,&command_id)
+}
+/// Создать щит (новый независимый документ) и при необходимости связать его
+/// со зданием. Содержимое проекта приходит от действующего редактора.
+#[tauri::command]
+fn core_create_board(app:AppHandle,building_id:Option<String>,project:serde_json::Value,command_id:String)->Result<core_session::StructureResult,core_session::SessionError>{
+    let store=app.state::<Mutex<CoreState>>();
+    let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
+    let session=state.session.as_mut().ok_or_else(||core_session::SessionError::new("not-available","Проект DINPROJ v2 не открыт."))?;
+    session.create_document(din_core::DocumentKind::Board,"",building_id.as_deref(),Some(project),&command_id)
+}
+/// Удалить документ вместе со ссылками на него.
+#[tauri::command]
+fn core_delete_document(app:AppHandle,document_id:String,command_id:String)->Result<core_session::SessionState,core_session::SessionError>{
+    let store=app.state::<Mutex<CoreState>>();
+    let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
+    let session=state.session.as_mut().ok_or_else(||core_session::SessionError::new("not-available","Проект DINPROJ v2 не открыт."))?;
+    session.delete_documents(&[document_id],&command_id)
 }
 /// Изолированный read-only мост к Project Core (пакет H): проверяет контейнер
 /// DINPROJ v2 и открывает headless-ядро с неизменяемыми снимками документов.
@@ -549,7 +581,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_save_dinproj,dinproj_v2_inspect,core_open,core_save,core_create_v2,core_close,core_state,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
+        .invoke_handler(tauri::generate_handler![project_open,project_accept,project_save,project_recent,project_clear,project_save_dinproj,dinproj_v2_inspect,core_open,core_save,core_create_v2,core_close,core_state,core_select_document,core_create_building,core_create_board,core_delete_document,data_info,portable_enable,settings_get,settings_set,backup_list,backup_create,backup_restore,library_list,library_import,library_export,portable_migrate])
         .run(tauri::generate_context!());
     if let Err(error)=result {
         portable::show_fatal(&format!(

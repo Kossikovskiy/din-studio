@@ -4,7 +4,10 @@
 //! неизменяемые байты документов. Хранилище не знает о предметной модели.
 
 use crate::zip::write_zip;
-use crate::{sha256_hex, Container, Diagnostic, MANIFEST_PATH, RELATIONS_PATH};
+use crate::{
+    sha256_hex, Container, Diagnostic, DocumentKind, DocumentRecord, Manifest, RelationsRef,
+    MANIFEST_PATH, RELATIONS_PATH,
+};
 use std::collections::BTreeMap;
 
 fn err(message: impl Into<String>) -> Diagnostic {
@@ -53,6 +56,82 @@ pub fn rebase(
             .or_else(|| container.entries.get(&record.path).cloned())
             .ok_or_else(|| err(format!("Нет байт документа: {}.", record.path)))?;
         files.push((record.path.clone(), data));
+    }
+    for record in &manifest.attachments {
+        let data = container
+            .entries
+            .get(&record.path)
+            .cloned()
+            .ok_or_else(|| err(format!("Нет байт вложения: {}.", record.path)))?;
+        files.push((record.path.clone(), data));
+    }
+    let borrowed: Vec<(&str, Vec<u8>)> = files
+        .iter()
+        .map(|(name, data)| (name.as_str(), data.clone()))
+        .collect();
+    let bytes = write_zip(&borrowed)?;
+    crate::verify::verify(&bytes)?;
+    Ok(bytes)
+}
+
+/// Полный документ для пересборки: реестр и байты приходят от владельца
+/// контейнера. Хранилище проверяет пути/уникальность и собирает новую ревизию.
+#[derive(Clone, Debug)]
+pub struct RebuildDocument {
+    pub id: String,
+    pub kind: DocumentKind,
+    pub schema_version: u64,
+    pub bytes: Vec<u8>,
+}
+
+/// Пересобрать контейнер по полному реестру документов и связям.
+///
+/// В отличие от `rebase`, позволяет добавлять и удалять документы и обновлять
+/// `relations.json`. Ревизия проекта повышается ровно на единицу; результат
+/// проходит полную проверку.
+pub fn rebuild(
+    container: &Container,
+    expected_revision: u64,
+    documents: &[RebuildDocument],
+    relations: &[u8],
+) -> Result<Vec<u8>, Diagnostic> {
+    if container.manifest.project_revision != expected_revision {
+        return Err(err("Ревизия контейнера не совпадает с ожидаемой."));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut records = Vec::with_capacity(documents.len());
+    for document in documents {
+        let path = Manifest::expected_document_path(document.kind, &document.id);
+        if !seen.insert(document.id.clone()) || !seen.insert(path.clone()) {
+            return Err(err(format!("Повтор документа: {}.", document.id)));
+        }
+        records.push(DocumentRecord {
+            id: document.id.clone(),
+            kind: document.kind,
+            schema_version: document.schema_version,
+            path,
+            sha256: sha256_hex(&document.bytes),
+            size: document.bytes.len() as u64,
+        });
+    }
+    let mut manifest = container.manifest.clone();
+    manifest.project_revision = expected_revision + 1;
+    manifest.documents = records;
+    manifest.relations = RelationsRef {
+        path: RELATIONS_PATH.into(),
+        schema_version: 1,
+        sha256: sha256_hex(relations),
+        size: relations.len() as u64,
+    };
+    let manifest_bytes = serde_json::to_vec(&manifest)
+        .map_err(|_| err("Не удалось сериализовать manifest."))?;
+
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        (MANIFEST_PATH.into(), manifest_bytes),
+        (RELATIONS_PATH.into(), relations.to_vec()),
+    ];
+    for (record, document) in manifest.documents.iter().zip(documents) {
+        files.push((record.path.clone(), document.bytes.clone()));
     }
     for record in &manifest.attachments {
         let data = container

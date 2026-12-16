@@ -39,6 +39,10 @@ export interface PanelEditorInfo {
   readonly warnings: readonly string[];
   readonly coords: string;
   readonly tree: readonly TreeNode[];
+  /** Активный щит открытой v2-сессии (null — одиночный проект или нет щита). */
+  readonly activeDocumentId: string | null;
+  /** Доступна ли структура проекта: реестр зданий и щитов. */
+  readonly structureEnabled: boolean;
   readonly capabilities: EditorCapabilities;
   readonly deviceCount: number;
   readonly wireCount: number;
@@ -98,6 +102,12 @@ export interface PanelEditorHandle {
   redo(): number | null;
   newProject(): void;
   openProject(): void;
+  /** Структура проекта: выбор щита и операции над реестром документов. */
+  selectDocument(documentId: string): void;
+  createBuilding(): void;
+  createBoard(buildingId: string | null): void;
+  renameDocument(documentId: string, title: string): void;
+  deleteDocument(documentId: string): void;
   /** Единое сохранение: v2 — ревизией, JSON/DINPROJ v1 — на месте; «как» — копия v2. */
   save(saveAs?: boolean): void;
   setTitle(title: string): void;

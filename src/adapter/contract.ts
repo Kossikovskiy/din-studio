@@ -297,7 +297,11 @@ export interface PanelSnapshot<TProject = unknown> {
 export interface TreeNode {
   readonly id: string;
   readonly label: string;
-  readonly kind: 'project' | 'document' | ObjectKind;
+  /**
+   * `building` и `board` — узлы реестра документов (дерево проекта),
+   * `document` — группы содержимого активного щита.
+   */
+  readonly kind: 'project' | 'building' | 'board' | 'document' | ObjectKind;
   readonly children?: readonly TreeNode[];
 }
 

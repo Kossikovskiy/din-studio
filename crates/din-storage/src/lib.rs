@@ -11,7 +11,7 @@ pub mod zip;
 
 pub use fileops::{open, recover, recover_from_backup, save, FileFingerprint, Opened, Recovery, SaveOptions, SaveOutcome};
 pub use migrate::{migrate_json, migrate_v1, MigrateOptions, MigrationReport};
-pub use rebase::rebase;
+pub use rebase::{rebuild, rebase, RebuildDocument};
 pub use verify::{inventory, probe, verify, Inventory, Probe};
 
 use serde::{Deserialize, Serialize};

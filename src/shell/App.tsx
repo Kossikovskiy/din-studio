@@ -456,6 +456,8 @@ export function App() {
           width={layout.leftDockWidth}
           tree={info?.tree ?? []}
           selectedId={info?.selection.id ?? null}
+          activeDocumentId={info?.activeDocumentId ?? null}
+          structureEnabled={Boolean(info?.structureEnabled)}
           expanded={expanded}
           search={search}
           catalogSlot={slotRefs.catalog}
@@ -463,6 +465,11 @@ export function App() {
           onSearchChange={setSearch}
           onToggleExpanded={(key, open) => setExpanded((prev) => ({ ...prev, [key]: open }))}
           onSelect={(kind, id) => selectObject(kind, id, 'tree')}
+          onSelectDocument={(id) => getEditorHandle()?.selectDocument(id)}
+          onCreateBuilding={() => getEditorHandle()?.createBuilding()}
+          onCreateBoard={(buildingId) => getEditorHandle()?.createBoard(buildingId)}
+          onRenameDocument={(id, title) => getEditorHandle()?.renameDocument(id, title)}
+          onDeleteDocument={(id) => getEditorHandle()?.deleteDocument(id)}
           onResize={(width) => patchLayout({ leftDockWidth: width })}
           onHide={() => run('panel.toggleLeft')}
           hidden={!layout.leftDockVisible}

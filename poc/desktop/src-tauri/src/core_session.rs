@@ -10,10 +10,11 @@
 use base64::Engine as _;
 use din_core::{
     Command, CommandId, CommandOutcome, DocumentId, DocumentKind as CoreKind, DocumentRevision,
-    Generation, ProjectCore, ProjectId, ProjectRevision, Query, QueryResult, SaveGuard,
+    Generation, Link, LocalId, ProjectCore, ProjectId, ProjectRevision, Query, QueryResult,
+    RefTarget, SaveGuard,
 };
 use din_storage::{Diagnostic, SaveOptions, SaveOutcome};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -72,21 +73,65 @@ pub struct SessionState {
     pub project_revision: u64,
     pub document_id: String,
     pub document_revision: u64,
+    pub active_document_id: Option<String>,
+    pub documents: Vec<DocumentInfo>,
     pub generation: u64,
     pub dirty: bool,
     pub warnings: Vec<String>,
 }
 
-/// Результат открытия v2: документ щита целиком (сохраняет неизвестные данные)
-/// и вложение IFC, если оно есть в контейнере.
+/// Описание документа в реестре (без содержимого).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentInfo {
+    pub document_id: String,
+    pub kind: String,
+    pub name: String,
+    pub building_id: Option<String>,
+    pub document_revision: u64,
+}
+
+/// Документ, отданный редактору при открытии. Содержимое сохраняет неизвестные
+/// поля и не является второй предметной моделью.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedDocument {
+    pub document_id: String,
+    pub kind: String,
+    pub name: String,
+    pub building_id: Option<String>,
+    pub content: Value,
+}
+
+/// Результат открытия v2: активный документ, полный реестр и вложение IFC.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedV2 {
     pub document: Value,
+    pub documents: Vec<OpenedDocument>,
     pub ifc: Option<String>,
     pub ifc_name: Option<String>,
     pub document_id: String,
     pub project_id: String,
+    pub state: SessionState,
+}
+
+/// Изменяемый документ для сохранения: содержимое целиком принадлежит
+/// TS-редактору, Core подтверждает ревизию и пишет контейнер.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDocument {
+    pub document_id: String,
+    pub content: Value,
+}
+
+/// Результат структурной операции: новый реестр, ID и содержимое созданного
+/// документа (чтобы редактор мог его переименовать до сохранения).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StructureResult {
+    pub document_id: Option<String>,
+    pub document: Option<OpenedDocument>,
     pub state: SessionState,
 }
 
@@ -108,6 +153,7 @@ pub struct SaveReport {
     pub backup: Option<String>,
     pub warning: Option<String>,
     pub dirty: bool,
+    pub state: SessionState,
 }
 
 /// Последнее подтверждение: позволяет повторить доставку той же команды без
@@ -115,8 +161,7 @@ pub struct SaveReport {
 #[derive(Clone, Debug)]
 struct Confirmation {
     command_id: String,
-    expected: DocumentRevision,
-    content: Value,
+    content: String,
     written: Option<SaveReport>,
 }
 
@@ -125,10 +170,13 @@ struct Confirmation {
 #[derive(Debug)]
 pub struct CoreSession {
     core: ProjectCore,
-    document: DocumentId,
+    active: Option<DocumentId>,
     generation: Generation,
     opened: din_storage::Opened,
     warnings: Vec<String>,
+    /// Отображаемые имена документов (title/project.title), чтобы `state()`
+    /// не клонировал содержимое всех документов.
+    names: BTreeMap<String, String>,
     confirmation: Option<Confirmation>,
 }
 
@@ -143,6 +191,9 @@ impl CoreSession {
             .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
 
         let mut documents = Vec::new();
+        let mut contents: BTreeMap<String, Value> = BTreeMap::new();
+        let mut kinds: BTreeMap<String, CoreKind> = BTreeMap::new();
+        let mut names: BTreeMap<String, String> = BTreeMap::new();
         for record in &container.manifest.documents {
             let bytes = container
                 .entries
@@ -159,6 +210,9 @@ impl CoreSession {
             };
             let revision = DocumentRevision::new(1)
                 .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+            names.insert(record.id.clone(), document_name(&content, &record.id));
+            contents.insert(record.id.clone(), content.clone());
+            kinds.insert(record.id.clone(), kind);
             documents.push((id, kind, revision, content));
         }
 
@@ -173,46 +227,75 @@ impl CoreSession {
                     "В контейнере нет документа Щитовой (board). Эта версия редактора открывает только контейнеры со щитом.",
                 )
             })?;
-        let document = DocumentId::new(board.id.clone())
+        let active = DocumentId::new(board.id.clone())
             .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
-        let document_content = container
-            .entries
-            .get(&board.path)
-            .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
-            .ok_or_else(|| SessionError::new("DOCUMENT_SCHEMA_INVALID", "Документ щита не читается."))?;
 
+        let links = match container.entries.get(din_storage::RELATIONS_PATH) {
+            Some(bytes) => links_from_json(bytes, &project_id)?,
+            None => Vec::new(),
+        };
+        let building_of = building_membership(&links);
         let generation = Generation::new(generation);
         let core = ProjectCore::open(
             project_id.clone(),
             generation,
             project_revision,
             documents,
-            Vec::new(),
+            links,
         )
         .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
 
         let mut warnings: Vec<String> = container.warnings.iter().map(|warning| warning.message.clone()).collect();
-        let others = container.manifest.documents.len().saturating_sub(1);
-        if others > 0 {
+        let points = container
+            .manifest
+            .documents
+            .iter()
+            .filter(|record| record.kind == din_storage::DocumentKind::Points)
+            .count();
+        if points > 0 {
             warnings.push(format!(
-                "В контейнере ещё {others} документ(ов). Эта версия редактирует только щит; остальные документы сохраняются без изменений."
+                "Документы точек ({points}) не редактируются этой версией и сохраняются без изменений."
             ));
         }
 
         let (ifc, ifc_name) = read_ifc(&container);
         let session = Self {
             core,
-            document,
+            active: Some(active),
             generation,
             opened,
             warnings,
+            names,
             confirmation: None,
         };
         let state = session.state();
+        let document_content = contents
+            .get(&state.document_id)
+            .cloned()
+            .unwrap_or(Value::Null);
+        let opened_documents = contents
+            .iter()
+            .map(|(id, content)| OpenedDocument {
+                document_id: id.clone(),
+                kind: kinds
+                    .get(id)
+                    .map(|kind| kind_name(*kind))
+                    .unwrap_or("board")
+                    .to_string(),
+                name: session
+                    .names
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| id.clone()),
+                building_id: building_of.get(id).cloned(),
+                content: content.clone(),
+            })
+            .collect();
         Ok((
             session,
             OpenedV2 {
                 document: document_content,
+                documents: opened_documents,
                 ifc,
                 ifc_name,
                 document_id: state.document_id.clone(),
@@ -222,70 +305,150 @@ impl CoreSession {
         ))
     }
 
-    fn guard(&self) -> Result<SaveGuard, SessionError> {
-        match self.core.query(Query::SaveGuard(self.document.clone())) {
-            QueryResult::SaveGuard(guard) => Ok(guard),
-            QueryResult::Unavailable(error) => Err(SessionError::new(error.code(), error.to_string())),
-            _ => Err(SessionError::new("not-available", "Токен сохранения недоступен.")),
+    fn describe(&self) -> Result<din_core::ProjectDescription, SessionError> {
+        match self.core.query(Query::Describe) {
+            QueryResult::Description(description) => Ok(description),
+            QueryResult::Unavailable(error) => {
+                Err(SessionError::new(error.code(), error.to_string()))
+            }
+            _ => Err(SessionError::new("not-available", "Описание проекта недоступно.")),
         }
     }
 
-    fn snapshot(&self) -> Result<Value, SessionError> {
-        match self.core.query(Query::Snapshot(self.document.clone())) {
+    fn snapshot_of(&self, document: &DocumentId) -> Result<Value, SessionError> {
+        match self.core.query(Query::Snapshot(document.clone())) {
             QueryResult::Snapshot(snapshot) => Ok(snapshot.content),
-            QueryResult::Unavailable(error) => Err(SessionError::new(error.code(), error.to_string())),
+            QueryResult::Unavailable(error) => {
+                Err(SessionError::new(error.code(), error.to_string()))
+            }
             _ => Err(SessionError::new("not-available", "Снимок документа недоступен.")),
         }
     }
 
+    fn links(&self) -> Vec<Link> {
+        match self.core.query(Query::Links) {
+            QueryResult::Links(links) => links,
+            _ => Vec::new(),
+        }
+    }
+
     pub fn state(&self) -> SessionState {
-        let (project_revision, dirty, document_revision) = match self.core.query(Query::Describe) {
-            QueryResult::Description(description) => {
-                let document_revision = description
+        let description = self.describe().ok();
+        let project_revision = description
+            .as_ref()
+            .map(|description| description.project_revision.value())
+            .unwrap_or(0);
+        let dirty = description.as_ref().map(|description| description.dirty).unwrap_or(true);
+        let links = self.links();
+        let building_of = building_membership(&links);
+        let documents: Vec<DocumentInfo> = description
+            .as_ref()
+            .map(|description| {
+                description
                     .documents
                     .iter()
-                    .find(|meta| meta.document_id == self.document)
-                    .map(|meta| meta.document_revision.value())
-                    .unwrap_or(1);
-                (description.project_revision.value(), description.dirty, document_revision)
-            }
-            _ => (0, true, 1),
-        };
+                    .map(|meta| {
+                        let id = meta.document_id.to_string();
+                        DocumentInfo {
+                            document_id: id.clone(),
+                            kind: kind_name(meta.kind).to_string(),
+                            name: self
+                                .names
+                                .get(&id)
+                                .cloned()
+                                .unwrap_or_else(|| id.clone()),
+                            building_id: building_of.get(&id).cloned(),
+                            document_revision: meta.document_revision.value(),
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let active = self.active.as_ref().map(ToString::to_string);
+        let document_revision = documents
+            .iter()
+            .find(|document| Some(&document.document_id) == active.as_ref())
+            .map(|document| document.document_revision)
+            .unwrap_or(1);
         SessionState {
             format: FORMAT_V2,
             path: self.opened.path.to_string_lossy().into_owned(),
             name: file_name(&self.opened.path),
             project_id: self.opened.container.manifest.project_id.clone(),
             project_revision,
-            document_id: self.document.to_string(),
+            document_id: active.clone().unwrap_or_default(),
             document_revision,
+            active_document_id: active,
+            documents,
             generation: self.generation.value(),
             dirty,
             warnings: self.warnings.clone(),
         }
     }
 
-    /// Подтвердить неизменяемый снимок проекта и записать новую ревизию.
+    /// Подтвердить снимки изменённых документов и записать новую ревизию.
     ///
-    /// Порядок: подтверждение в Core → пересборка контейнера → запись →
-    /// повторное открытие → `mark_saved`. Проект не считается сохранённым,
-    /// пока запись не подтверждена; при появлении ревизии N+1 `dirty` остаётся.
+    /// Порядок: одна транзакция Core → пересборка контейнера (реестр, связи,
+    /// байты документов) → запись → повторное открытие → `mark_saved`.
+    /// Проект не считается сохранённым, пока запись не подтверждена.
     pub fn save(
         &mut self,
-        project: Value,
-        electrical: Option<Value>,
+        documents: Vec<SaveDocument>,
         command_id: &str,
         target: SaveTarget,
     ) -> Result<SaveReport, SessionError> {
-        if !project.is_object() {
-            return Err(SessionError::new("invalid-arguments", "Проект Щитовой должен быть объектом."));
+        let description_before = self.describe()?;
+        let container_revision = self.opened.container.manifest.project_revision;
+        if description_before.project_revision.value() != container_revision {
+            return Err(SessionError::new(
+                "STALE_REVISION",
+                format!(
+                    "Ревизия ядра {} не совпадает с файлом {}.",
+                    description_before.project_revision.value(),
+                    container_revision
+                ),
+            ));
         }
-        let guard_before = self.guard()?;
-        let content = self.merge_content(project, electrical)?;
+        let mut batch = Vec::with_capacity(documents.len());
+        let mut content_by_id: BTreeMap<String, Value> = BTreeMap::new();
+        for document in &documents {
+            if !document.content.is_object() {
+                return Err(SessionError::new(
+                    "invalid-arguments",
+                    format!("Документ {} должен быть объектом.", document.document_id),
+                ));
+            }
+            let id = DocumentId::new(document.document_id.clone())
+                .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+            let meta = description_before
+                .documents
+                .iter()
+                .find(|meta| meta.document_id == id)
+                .ok_or_else(|| {
+                    SessionError::new(
+                        "not-available",
+                        format!("Документ {} не найден.", document.document_id),
+                    )
+                })?;
+            batch.push((id, meta.document_revision, document.content.clone()));
+            content_by_id.insert(document.document_id.clone(), document.content.clone());
+        }
+
+        let content_fingerprint = documents
+            .iter()
+            .map(|document| {
+                format!(
+                    "{}={}",
+                    document.document_id,
+                    serde_json::to_string(&document.content).unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("|");
         let retry = self
             .confirmation
             .as_ref()
-            .filter(|previous| previous.command_id == command_id && previous.content == content);
+            .filter(|previous| previous.command_id == command_id && previous.content == content_fingerprint);
         // Повторная доставка уже записанной команды не пишет второй файл.
         if let Some(report) = retry.and_then(|previous| previous.written.as_ref()) {
             let still_there = din_storage::open(Path::new(&report.path))
@@ -295,25 +458,17 @@ impl CoreSession {
                 return Ok(report.clone());
             }
         }
-        // Прерванная попытка повторяется с исходным состоянием ревизии, чтобы
-        // дедупликация Core вернула сохранённый результат, а не конфликт.
-        let expected_revision = retry
-            .map(|previous| previous.expected)
-            .unwrap_or(guard_before.document_revision);
         let confirmation = Confirmation {
             command_id: command_id.to_string(),
-            expected: expected_revision,
-            content: content.clone(),
+            content: content_fingerprint,
             written: None,
         };
         let command_id = CommandId::new(command_id)
             .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
-        let outcome = self.core.execute_void(Command::ConfirmSnapshot {
+        let outcome = self.core.execute_void(Command::ConfirmBatch {
             command_id,
-            document_id: self.document.clone(),
             generation: self.generation,
-            expected_revision,
-            content: content.clone(),
+            documents: batch,
         });
         match outcome {
             CommandOutcome::Applied(_) => {}
@@ -329,16 +484,60 @@ impl CoreSession {
                 })
             }
         }
-        let guard_after = self.guard()?;
+        let description_after = self.describe()?;
+        let guard_after = SaveGuard {
+            project_revision: description_after.project_revision,
+            document_revision: description_after
+                .documents
+                .iter()
+                .map(|meta| meta.document_revision)
+                .max()
+                .unwrap_or_else(|| DocumentRevision::new(1).unwrap()),
+            structure_dirty: description_after.structure_dirty,
+        };
 
-        let mut updates = BTreeMap::new();
-        updates.insert(
-            self.document.to_string(),
-            serde_json::to_vec(&content)
-                .map_err(|error| SessionError::new("invalid-content", error.to_string()))?,
-        );
-        let container_revision = self.opened.container.manifest.project_revision;
-        let bytes = din_storage::rebase(&self.opened.container, container_revision, &updates)
+        // Имена обновляются до state(): переименование входит в содержимое.
+        for (id, content) in &content_by_id {
+            self.names.insert(id.clone(), document_name(content, id));
+        }
+
+        let links = self.links();
+        let relations = links_to_json(&self.opened.container.manifest.project_id, &links)?;
+        let mut records = Vec::with_capacity(description_after.documents.len());
+        for meta in &description_after.documents {
+            let id = meta.document_id.to_string();
+            let bytes = if let Some(content) = content_by_id.get(&id) {
+                serde_json::to_vec(content)
+                    .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
+            } else if let Some(record) = self
+                .opened
+                .container
+                .manifest
+                .documents
+                .iter()
+                .find(|record| record.id == id)
+            {
+                self.opened
+                    .container
+                    .entries
+                    .get(&record.path)
+                    .cloned()
+                    .ok_or_else(|| {
+                        SessionError::new("MANIFEST_INVALID", format!("Нет данных документа {id}."))
+                    })?
+            } else {
+                let content = self.snapshot_of(&meta.document_id)?;
+                serde_json::to_vec(&content)
+                    .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
+            };
+            records.push(din_storage::RebuildDocument {
+                id,
+                kind: storage_kind(meta.kind),
+                schema_version: 1,
+                bytes,
+            });
+        }
+        let bytes = din_storage::rebuild(&self.opened.container, container_revision, &records, &relations)
             .map_err(SessionError::from_diagnostic)?;
 
         match target {
@@ -407,21 +606,6 @@ impl CoreSession {
         }
     }
 
-    fn merge_content(&self, project: Value, electrical: Option<Value>) -> Result<Value, SessionError> {
-        let mut content = self.snapshot()?;
-        let object = content
-            .as_object_mut()
-            .ok_or_else(|| SessionError::new("invalid-content", "Документ щита не является объектом."))?;
-        object.insert("project".into(), project);
-        if let Some(electrical) = electrical {
-            let extensions = object.entry("extensions").or_insert_with(|| json!({}));
-            if let Some(map) = extensions.as_object_mut() {
-                map.insert("electrical".into(), electrical);
-            }
-        }
-        Ok(content)
-    }
-
     fn file_has_bytes(&self, path: &Path, bytes: &[u8]) -> bool {
         din_storage::open(path)
             .map(|opened| opened.fingerprint.sha256 == din_storage::sha256_hex(bytes))
@@ -476,8 +660,8 @@ impl CoreSession {
         let _ = self.core.mark_saved(guard);
         let state = self.state();
         let report = SaveReport {
-            path: state.path,
-            name: state.name,
+            path: state.path.clone(),
+            name: state.name.clone(),
             project_revision: state.project_revision,
             document_revision: state.document_revision,
             replaced,
@@ -485,12 +669,216 @@ impl CoreSession {
             backup: backup.map(|path| path.to_string_lossy().into_owned()),
             warning,
             dirty: state.dirty,
+            state: state.clone(),
         };
         self.confirmation = Some(Confirmation {
             written: Some(report.clone()),
             ..confirmation
         });
         Ok(report)
+    }
+
+    /// Переключить активный документ. Редактируются только щиты.
+    pub fn select_document(&mut self, document_id: &str) -> Result<SessionState, SessionError> {
+        let id = DocumentId::new(document_id.to_string())
+            .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+        let description = self.describe()?;
+        let meta = description
+            .documents
+            .iter()
+            .find(|meta| meta.document_id == id)
+            .ok_or_else(|| SessionError::new("not-available", "Документ не найден."))?;
+        if meta.kind != CoreKind::Board {
+            return Err(SessionError::new(
+                "invalid-arguments",
+                "Редактируется только документ щита.",
+            ));
+        }
+        self.active = Some(id);
+        Ok(self.state())
+    }
+
+    /// Создать здание или щит. ID стабилен и генерируется один раз.
+    pub fn create_document(
+        &mut self,
+        kind: CoreKind,
+        title: &str,
+        building_id: Option<&str>,
+        project: Option<Value>,
+        command_id: &str,
+    ) -> Result<StructureResult, SessionError> {
+        if !matches!(kind, CoreKind::Board | CoreKind::Building) {
+            return Err(SessionError::new(
+                "invalid-arguments",
+                "Создаются только здания и щиты.",
+            ));
+        }
+        let project_id = self.opened.container.manifest.project_id.clone();
+        if let Some(building_id) = building_id {
+            let building = DocumentId::new(building_id.to_string())
+                .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+            let description = self.describe()?;
+            if !description
+                .documents
+                .iter()
+                .any(|meta| meta.document_id == building && meta.kind == CoreKind::Building)
+            {
+                return Err(SessionError::new("not-available", "Здание не найдено."));
+            }
+        }
+        let id = unique_document_id(&self.opened.container, kind);
+        let document_id = DocumentId::new(id.clone())
+            .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+        let content = match kind {
+            CoreKind::Building => json!({
+                "schema": "dinproj.building",
+                "schemaVersion": 1,
+                "documentId": id,
+                "projectId": project_id,
+                "title": title,
+                "storeys": [],
+            }),
+            CoreKind::Board => {
+                let project = project.ok_or_else(|| {
+                    SessionError::new("invalid-arguments", "Не передано содержимое щита.")
+                })?;
+                json!({
+                    "schema": "dinproj.board",
+                    "schemaVersion": 1,
+                    "documentId": id,
+                    "projectId": project_id,
+                    "project": project,
+                    "extensions": {},
+                })
+            }
+            CoreKind::Points => unreachable!(),
+        };
+        let command = CommandId::new(command_id.to_string())
+            .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+        match self.core.execute_void(Command::CreateDocument {
+            command_id: command,
+            document_id: document_id.clone(),
+            kind,
+            content: content.clone(),
+        }) {
+            CommandOutcome::Applied(_) => {}
+            CommandOutcome::Rejected {
+                error,
+                current_revision,
+                ..
+            } => {
+                return Err(SessionError {
+                    code: error.code().to_string(),
+                    message: error.to_string(),
+                    current_revision: current_revision.map(|revision| revision.value()),
+                })
+            }
+        }
+        if kind == CoreKind::Board {
+            if let Some(building_id) = building_id {
+                let link = Link {
+                    id: format!("building-{building_id}-{id}"),
+                    kind: BUILDING_BOARD_LINK.into(),
+                    from: RefTarget::Document(
+                        DocumentId::new(building_id.to_string()).map_err(|error| {
+                            SessionError::new(error.code(), error.to_string())
+                        })?,
+                    ),
+                    to: RefTarget::Document(document_id.clone()),
+                };
+                let link_command = CommandId::new(format!("{command_id}-link"))
+                    .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+                match self.core.execute_void(Command::MutateLink {
+                    command_id: link_command,
+                    link,
+                }) {
+                    CommandOutcome::Applied(_) => {}
+                    CommandOutcome::Rejected {
+                        error,
+                        current_revision,
+                        ..
+                    } => {
+                        return Err(SessionError {
+                            code: error.code().to_string(),
+                            message: error.to_string(),
+                            current_revision: current_revision.map(|revision| revision.value()),
+                        })
+                    }
+                }
+            }
+        }
+        self.names
+            .insert(id.clone(), document_name(&content, &id));
+        let name = document_name(&content, &id);
+        let building_of = building_membership(&self.links());
+        Ok(StructureResult {
+            document_id: Some(id.clone()),
+            document: Some(OpenedDocument {
+                document_id: id.clone(),
+                kind: kind_name(kind).to_string(),
+                name,
+                building_id: building_of.get(&id).cloned(),
+                content,
+            }),
+            state: self.state(),
+        })
+    }
+
+    /// Удалить документы и все ссылки на них. Если активный документ удалён,
+    /// выбирается первый оставшийся щит.
+    pub fn delete_documents(
+        &mut self,
+        document_ids: &[String],
+        command_id: &str,
+    ) -> Result<SessionState, SessionError> {
+        if document_ids.is_empty() {
+            return Err(SessionError::new(
+                "invalid-arguments",
+                "Не выбран документ для удаления.",
+            ));
+        }
+        let ids: Vec<DocumentId> = document_ids
+            .iter()
+            .map(|id| {
+                DocumentId::new(id.clone())
+                    .map_err(|error| SessionError::new(error.code(), error.to_string()))
+            })
+            .collect::<Result<_, _>>()?;
+        let deleting_active = self
+            .active
+            .as_ref()
+            .is_some_and(|active| ids.iter().any(|id| id == active));
+        let command = CommandId::new(command_id.to_string())
+            .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+        match self.core.execute_void(Command::DeleteDocuments {
+            command_id: command,
+            document_ids: ids.clone(),
+        }) {
+            CommandOutcome::Applied(_) => {}
+            CommandOutcome::Rejected {
+                error,
+                current_revision,
+                ..
+            } => {
+                return Err(SessionError {
+                    code: error.code().to_string(),
+                    message: error.to_string(),
+                    current_revision: current_revision.map(|revision| revision.value()),
+                })
+            }
+        }
+        for id in &ids {
+            self.names.remove(&id.to_string());
+        }
+        if deleting_active {
+            let description = self.describe()?;
+            self.active = description
+                .documents
+                .iter()
+                .find(|meta| meta.kind == CoreKind::Board)
+                .map(|meta| meta.document_id.clone());
+        }
+        Ok(self.state())
     }
 
     pub fn close(&mut self) {
@@ -505,6 +893,181 @@ fn file_name(path: &Path) -> String {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
+
+const BUILDING_BOARD_LINK: &str = "building-board";
+
+fn kind_name(kind: CoreKind) -> &'static str {
+    match kind {
+        CoreKind::Board => "board",
+        CoreKind::Building => "building",
+        CoreKind::Points => "points",
+    }
+}
+
+fn storage_kind(kind: CoreKind) -> din_storage::DocumentKind {
+    match kind {
+        CoreKind::Board => din_storage::DocumentKind::Board,
+        CoreKind::Building => din_storage::DocumentKind::Building,
+        CoreKind::Points => din_storage::DocumentKind::Points,
+    }
+}
+
+fn document_name(content: &Value, fallback: &str) -> String {
+    content
+        .get("title")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            content
+                .get("project")
+                .and_then(|project| project.get("title"))
+                .and_then(Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+/// Принадлежность щитов зданиям выводится из связей, а не дублируется в
+/// содержимом документа.
+fn building_membership(links: &[Link]) -> BTreeMap<String, String> {
+    links
+        .iter()
+        .filter(|link| link.kind == BUILDING_BOARD_LINK)
+        .filter_map(|link| match (&link.from, &link.to) {
+            (RefTarget::Document(building), RefTarget::Document(board)) => {
+                Some((board.to_string(), building.to_string()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn links_from_json(bytes: &[u8], project_id: &ProjectId) -> Result<Vec<Link>, SessionError> {
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|_| SessionError::new("DOCUMENT_SCHEMA_INVALID", "relations.json повреждён."))?;
+    let relations = value
+        .get("relations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| SessionError::new("DOCUMENT_SCHEMA_INVALID", "Некорректная схема relations.json."))?;
+    let mut links = Vec::with_capacity(relations.len());
+    for relation in relations {
+        let id = relation
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| SessionError::new("RELATION_INVALID", "Некорректная связь."))?;
+        let kind = relation
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or_else(|| SessionError::new("RELATION_INVALID", "Некорректная связь."))?;
+        links.push(Link {
+            id: id.to_string(),
+            kind: kind.to_string(),
+            from: relation_target(relation.get("from"), project_id)?,
+            to: relation_target(relation.get("to"), project_id)?,
+        });
+    }
+    Ok(links)
+}
+
+fn relation_target(
+    value: Option<&Value>,
+    project_id: &ProjectId,
+) -> Result<RefTarget, SessionError> {
+    let object = value
+        .and_then(Value::as_object)
+        .ok_or_else(|| SessionError::new("RELATION_INVALID", "Ссылка на неизвестный документ."))?;
+    let document = object
+        .get("documentId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| SessionError::new("RELATION_INVALID", "Ссылка на неизвестный документ."))?;
+    let document_id = DocumentId::new(document.to_string())
+        .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+    let _ = project_id;
+    match object.get("localId").and_then(Value::as_str) {
+        Some(local) => {
+            let local_id = LocalId::new(local.to_string())
+                .map_err(|error| SessionError::new(error.code(), error.to_string()))?;
+            Ok(RefTarget::Local {
+                document_id,
+                local_id,
+                version: object.get("version").and_then(Value::as_u64),
+            })
+        }
+        None => Ok(RefTarget::Document(document_id)),
+    }
+}
+
+fn links_to_json(project_id: &str, links: &[Link]) -> Result<Vec<u8>, SessionError> {
+    let relations: Vec<Value> = links
+        .iter()
+        .map(|link| {
+            json!({
+                "id": link.id,
+                "kind": link.kind,
+                "from": target_json(&link.from),
+                "to": target_json(&link.to),
+            })
+        })
+        .collect();
+    let _ = project_id;
+    serde_json::to_vec(&json!({
+        "schema": "dinproj.relations",
+        "schemaVersion": 1,
+        "relations": relations,
+    }))
+    .map_err(|error| SessionError::new("invalid-content", error.to_string()))
+}
+
+fn target_json(target: &RefTarget) -> Value {
+    match target {
+        RefTarget::Document(document) => json!({ "documentId": document.to_string() }),
+        RefTarget::Object(reference) => json!({
+            "documentId": reference.document_id.to_string(),
+            "localId": reference.local_id.as_str(),
+        }),
+        RefTarget::Local {
+            document_id,
+            local_id,
+            version,
+        } => match version {
+            Some(version) => json!({
+                "documentId": document_id.to_string(),
+                "localId": local_id.as_str(),
+                "version": version,
+            }),
+            None => json!({
+                "documentId": document_id.to_string(),
+                "localId": local_id.as_str(),
+            }),
+        },
+    }
+}
+
+fn unique_document_id(container: &din_storage::Container, kind: CoreKind) -> String {
+    let prefix = if kind == CoreKind::Building { "building" } else { "board" };
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    for index in 0..1000 {
+        let candidate = if index == 0 {
+            format!("{prefix}-{millis:x}")
+        } else {
+            format!("{prefix}-{millis:x}-{index}")
+        };
+        if !container
+            .manifest
+            .documents
+            .iter()
+            .any(|record| record.id == candidate)
+        {
+            return candidate;
+        }
+    }
+    format!("{prefix}-{}", std::process::id())
+}
+
 
 fn read_ifc(container: &din_storage::Container) -> (Option<String>, Option<String>) {
     let Some(record) = container
@@ -655,15 +1218,85 @@ mod tests {
     }
 
     #[test]
+    fn multi_document_structure_round_trip() {
+        let (_dir, path) = fixture();
+        let (mut session, _opened) = open(&path);
+        let building = session
+            .create_document(CoreKind::Building, "Здание A", None, None, "cmd-building")
+            .unwrap();
+        let building_id = building.document_id.clone().unwrap();
+        assert!(building.document.is_some(), "созданный документ возвращается редактору");
+        let board = session
+            .create_document(
+                CoreKind::Board,
+                "Щит B",
+                Some(&building_id),
+                Some(editor_project("Щит B")),
+                "cmd-board",
+            )
+            .unwrap();
+        let board_id = board.document_id.clone().unwrap();
+        assert_eq!(session.state().documents.len(), 3);
+
+        // Активным может быть только щит; здание — контейнер структуры.
+        let state = session.select_document(&board_id).unwrap();
+        assert_eq!(state.active_document_id.as_deref(), Some(board_id.as_str()));
+        assert_eq!(
+            session.select_document(&building_id).unwrap_err().code,
+            "invalid-arguments"
+        );
+
+        // Реестр и содержимое пишутся одной ревизией проекта.
+        let report = session
+            .save(Vec::new(), "cmd-save-structure", SaveTarget::InPlace)
+            .unwrap();
+        assert_eq!(report.project_revision, 2);
+        assert!(!report.dirty);
+        assert_eq!(report.state.documents.len(), 3);
+
+        // Повторное открытие восстанавливает документы и связи.
+        let (mut session, opened) = open(&path);
+        assert_eq!(opened.documents.len(), 3);
+        assert_eq!(opened.state.documents.len(), 3);
+        let board_doc = opened
+            .documents
+            .iter()
+            .find(|document| document.document_id == board_id)
+            .unwrap();
+        assert_eq!(board_doc.building_id.as_deref(), Some(building_id.as_str()));
+        assert_eq!(board_doc.content["project"]["title"], "Щит B");
+
+        // Удаление здания сохраняет щиты и не оставляет висячих ссылок.
+        let state = session
+            .delete_documents(&[building_id.clone()], "cmd-delete-building")
+            .unwrap();
+        assert!(state.documents.iter().all(|document| document.building_id.is_none()));
+        session
+            .save(Vec::new(), "cmd-save-delete", SaveTarget::InPlace)
+            .unwrap();
+        let reopened = din_storage::open(&path).unwrap();
+        assert_eq!(reopened.container.manifest.documents.len(), 2);
+        let relations: Value = serde_json::from_slice(
+            &reopened.container.entries[din_storage::RELATIONS_PATH],
+        )
+        .unwrap();
+        assert_eq!(relations["relations"], json!([]));
+    }
+
+    #[test]
     fn confirm_and_save_replaces_own_file_and_keeps_unknown_data() {
         let (_dir, path) = fixture();
         let (mut session, opened) = open(&path);
-        // Неизвестные данные из открытого документа остаются в Core: редактор
-        // присылает только проект, остальное содержимое не пересобирается.
-        let mut payload = opened.document["project"].clone();
-        payload["title"] = json!("Изменено");
+        // Редактор присылает документ целиком: неизвестные поля сохраняются,
+        // меняется только проект Щитовой.
+        let mut content = opened.document.clone();
+        content["project"]["title"] = json!("Изменено");
         let report = session
-            .save(payload, None, "cmd-1", SaveTarget::InPlace)
+            .save(
+                vec![SaveDocument { document_id: "board-1".into(), content }],
+                "cmd-1",
+                SaveTarget::InPlace,
+            )
             .unwrap();
         assert!(report.replaced);
         assert!(!report.copy);
@@ -686,13 +1319,14 @@ mod tests {
     fn duplicate_delivery_of_same_command_is_idempotent() {
         let (_dir, path) = fixture();
         let (mut session, opened) = open(&path);
-        let project = opened.document["project"].clone();
+        let content = opened.document.clone();
+        let documents = || vec![SaveDocument { document_id: "board-1".into(), content: content.clone() }];
         let first = session
-            .save(project.clone(), None, "cmd-dup", SaveTarget::InPlace)
+            .save(documents(), "cmd-dup", SaveTarget::InPlace)
             .unwrap();
         // Повторная доставка той же команды и того же содержимого.
         let second = session
-            .save(project, None, "cmd-dup", SaveTarget::InPlace)
+            .save(documents(), "cmd-dup", SaveTarget::InPlace)
             .unwrap();
         assert_eq!(first.project_revision, 2);
         assert_eq!(second.project_revision, 2);
@@ -704,12 +1338,16 @@ mod tests {
     fn same_command_id_with_new_content_is_a_conflict() {
         let (_dir, path) = fixture();
         let (mut session, opened) = open(&path);
-        let mut changed = opened.document["project"].clone();
-        changed["title"] = json!("A");
-        session.save(changed, None, "cmd-reuse", SaveTarget::InPlace).unwrap();
-        let mut other = opened.document["project"].clone();
-        other["title"] = json!("B");
-        let error = session.save(other, None, "cmd-reuse", SaveTarget::InPlace).unwrap_err();
+        let mut changed = opened.document.clone();
+        changed["project"]["title"] = json!("A");
+        session
+            .save(vec![SaveDocument { document_id: "board-1".into(), content: changed }], "cmd-reuse", SaveTarget::InPlace)
+            .unwrap();
+        let mut other = opened.document.clone();
+        other["project"]["title"] = json!("B");
+        let error = session
+            .save(vec![SaveDocument { document_id: "board-1".into(), content: other }], "cmd-reuse", SaveTarget::InPlace)
+            .unwrap_err();
         assert_eq!(error.code, "command-id-reused");
     }
 
@@ -729,7 +1367,11 @@ mod tests {
         assert!(matches!(seeded, SaveOutcome::Saved { .. }), "копия открытого файла: {seeded:?}");
         let before = std::fs::read(&occupied).unwrap();
         let report = session
-            .save(opened.document["project"].clone(), None, "cmd-as", SaveTarget::SaveAs(occupied.clone()))
+            .save(
+                vec![SaveDocument { document_id: "board-1".into(), content: opened.document.clone() }],
+                "cmd-as",
+                SaveTarget::SaveAs(occupied.clone()),
+            )
             .unwrap();
         assert!(report.copy);
         assert_ne!(Path::new(&report.path), occupied.as_path());
@@ -765,7 +1407,11 @@ mod tests {
         assert!(matches!(saved, SaveOutcome::Saved { .. }), "{saved:?}");
 
         let report = session
-            .save(opened.document["project"].clone(), None, "cmd-ext", SaveTarget::InPlace)
+            .save(
+                vec![SaveDocument { document_id: "board-1".into(), content: opened.document.clone() }],
+                "cmd-ext",
+                SaveTarget::InPlace,
+            )
             .unwrap();
         assert!(report.copy, "внешнее изменение должно приводить к новой копии");
         assert!(report.warning.is_some());

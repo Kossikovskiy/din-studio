@@ -10,7 +10,7 @@
 //! операций сохраняет согласованный контракт пакета B (`src/adapter/contract.ts`).
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 // ---------------------------------------------------------------------------
 // Идентификаторы и ревизии
@@ -196,6 +196,13 @@ pub struct ObjectRef {
 pub enum RefTarget {
     Document(DocumentId),
     Object(ObjectRef),
+    /// Ссылка на объект без kind: формат `relations.json` хранит только
+    /// `documentId` + `localId` (+ версию). Kind не выдумывается.
+    Local {
+        document_id: DocumentId,
+        local_id: LocalId,
+        version: Option<u64>,
+    },
 }
 
 impl RefTarget {
@@ -203,6 +210,7 @@ impl RefTarget {
         match self {
             RefTarget::Document(id) => id,
             RefTarget::Object(reference) => &reference.document_id,
+            RefTarget::Local { document_id, .. } => document_id,
         }
     }
 }
@@ -368,6 +376,9 @@ struct OpenProject {
     /// Ревизия, подтверждённая как сохранённая. Отличается от текущей, если
     /// после старта сохранения пришла новая ревизия (защита от R-03).
     last_saved_revision: ProjectRevision,
+    /// Реестр/связи изменены, но ещё не записаны в контейнер. Не повышает
+    /// ревизию: одна запись файла соответствует ровно одному шагу ревизии.
+    structure_dirty: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -404,6 +415,9 @@ pub struct DocumentSnapshot {
 pub struct SaveGuard {
     pub project_revision: ProjectRevision,
     pub document_revision: DocumentRevision,
+    /// На момент выдачи токена в реестре были несохранённые структурные
+    /// изменения. Токен перестаёт быть актуальным, если это состояние изменилось.
+    pub structure_dirty: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -414,6 +428,7 @@ pub struct ProjectDescription {
     pub documents: Vec<DocumentMeta>,
     pub link_count: usize,
     pub dirty: bool,
+    pub structure_dirty: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -449,15 +464,39 @@ pub enum Command {
         expected_revision: DocumentRevision,
         content: serde_json::Value,
     },
+    /// Подтвердить несколько документов одной транзакцией: одна ревизия
+    /// проекта на всю пачку, все проверки до мутации.
+    ConfirmBatch {
+        command_id: CommandId,
+        generation: Generation,
+        documents: Vec<(DocumentId, DocumentRevision, serde_json::Value)>,
+    },
+    /// Зарегистрировать новый документ (здание или щит) без записи файла.
+    CreateDocument {
+        command_id: CommandId,
+        document_id: DocumentId,
+        kind: DocumentKind,
+        content: serde_json::Value,
+    },
+    /// Удалить документы и все ссылки на них. Ревизия не меняется до записи.
+    DeleteDocuments {
+        command_id: CommandId,
+        document_ids: Vec<DocumentId>,
+    },
+    /// Вставить или обновить междокументную связь по её ID.
+    MutateLink {
+        command_id: CommandId,
+        link: Link,
+    },
+    /// Удалить связь по ID (идемпотентно).
+    RemoveLink {
+        command_id: CommandId,
+        link_id: String,
+    },
     /// Смена поколения при переключении проекта в сессии.
     SwitchGeneration {
         command_id: CommandId,
         generation: Generation,
-    },
-    /// Междокументная мутация заблокирована до транзакционного контракта (пакет I).
-    MutateLink {
-        command_id: CommandId,
-        link: Link,
     },
     /// Закрыть проект.
     Close {
@@ -505,6 +544,7 @@ impl ProjectCore {
                 project_revision,
                 documents: map,
                 links,
+                structure_dirty: false,
             }),
             commands: HashMap::new(),
         })
@@ -537,7 +577,9 @@ impl ProjectCore {
                     })
                     .collect(),
                 link_count: state.links.len(),
-                dirty: state.project_revision != state.last_saved_revision,
+                dirty: state.project_revision != state.last_saved_revision
+                    || state.structure_dirty,
+                structure_dirty: state.structure_dirty,
             }),
             Query::ListDocuments => QueryResult::Documents(
                 state
@@ -567,6 +609,7 @@ impl ProjectCore {
                 Some(doc) => QueryResult::SaveGuard(SaveGuard {
                     project_revision: state.project_revision,
                     document_revision: doc.revision,
+                    structure_dirty: state.structure_dirty,
                 }),
                 None => QueryResult::Unavailable(CoreError::DocumentNotFound(id)),
             },
@@ -577,37 +620,34 @@ impl ProjectCore {
     /// при отказе состояние остаётся прежним (откат без частичных изменений).
     pub fn execute<T>(&mut self, command: Command, apply: impl FnOnce(Command) -> T) -> CommandOutcome<T> {
         let current = self.open.as_ref().map(|s| s.project_revision);
-        let Some(_state) = &self.open else {
+        if self.open.is_none() {
             return CommandOutcome::reject(RejectStatus::Unavailable, CoreError::NotOpen, None);
-        };
+        }
 
-        //Дедупликация: повтор с тем же commandId и тем же содержимым возвращает
-        //сохранённый результат без повторной мутации и без новых событий.
-        if let Command::ConfirmSnapshot {
-            ref command_id,
-            ref document_id,
-            generation,
-            expected_revision,
-            ref content,
-        } = command
-        {
-            if let Some(record) = self.commands.get(&command_id) {
-                let fingerprint = confirm_fingerprint(&document_id, generation, expected_revision, content);
-                if record.fingerprint != fingerprint {
-                    return CommandOutcome::reject(
-                        RejectStatus::Conflict,
-                        CoreError::CommandIdReused,
-                        current,
-                    );
-                }
-                let applied = Applied {
-                    value: apply(command),
-                    project_revision: record.project_revision,
-                    document_revision: record.document_revision,
-                    events: Vec::new(),
-                };
-                return CommandOutcome::Applied(applied);
+        // Дедупликация: повтор с тем же commandId и тем же содержимым возвращает
+        // сохранённый результат без повторной мутации и без новых событий.
+        let replay_id = command_id_of(&command).clone();
+        if let Some(record) = self.commands.get(&replay_id) {
+            if record.fingerprint != command_fingerprint(&command) {
+                return CommandOutcome::reject(
+                    RejectStatus::Conflict,
+                    CoreError::CommandIdReused,
+                    current,
+                );
             }
+            return CommandOutcome::Applied(Applied {
+                value: apply(command),
+                project_revision: record.project_revision,
+                document_revision: record.document_revision,
+                events: Vec::new(),
+            });
+        }
+        if self.commands.len() >= DEDUP_LIMIT {
+            return CommandOutcome::reject(
+                RejectStatus::Forbidden,
+                CoreError::DedupWindowExhausted,
+                current,
+            );
         }
 
         match command {
@@ -647,13 +687,6 @@ impl ProjectCore {
                     );
                 }
                 let fingerprint = confirm_fingerprint(&document_id, generation, expected_revision, &content);
-                if self.commands.len() >= DEDUP_LIMIT {
-                    return CommandOutcome::reject(
-                        RejectStatus::Forbidden,
-                        CoreError::DedupWindowExhausted,
-                        current,
-                    );
-                }
 
                 // Копируем состояние и мутируем копию: при любой ошибке ниже
                 // оригинал остаётся нетронутым.
@@ -695,8 +728,282 @@ impl ProjectCore {
                     events: vec![event],
                 })
             }
+            Command::ConfirmBatch {
+                command_id,
+                generation,
+                documents,
+            } => {
+                let state = self.open.as_ref().unwrap();
+                if generation != state.generation {
+                    return CommandOutcome::reject(
+                        RejectStatus::Conflict,
+                        CoreError::StaleGeneration {
+                            expected: generation.value(),
+                            current: state.generation.value(),
+                        },
+                        current,
+                    );
+                }
+                let mut seen = HashSet::new();
+                for (id, revision, _) in &documents {
+                    if !seen.insert(id) {
+                        return CommandOutcome::reject(
+                            RejectStatus::Forbidden,
+                            CoreError::InvalidContent,
+                            current,
+                        );
+                    }
+                    let Some(doc) = state.documents.get(id) else {
+                        return CommandOutcome::reject(
+                            RejectStatus::Forbidden,
+                            CoreError::DocumentNotFound(id.clone()),
+                            current,
+                        );
+                    };
+                    if revision != &doc.revision {
+                        return CommandOutcome::reject(
+                            RejectStatus::Conflict,
+                            CoreError::StaleRevision {
+                                expected: revision.value(),
+                                current: doc.revision.value(),
+                            },
+                            current,
+                        );
+                    }
+                }
+
+                let fingerprint = batch_fingerprint(generation, &documents);
+                let mut next = self.open.clone().unwrap();
+                let new_project_revision = next.project_revision.next();
+                let mut events = Vec::with_capacity(documents.len());
+                let mut max_document_revision = max_document_revision(&next);
+                for (id, _, content) in &documents {
+                    let target = next.documents.get_mut(id).unwrap();
+                    target.content = content.clone();
+                    target.revision = target.revision.next();
+                    max_document_revision = max_document_revision.max(target.revision);
+                    events.push(Event::DocumentCommitted {
+                        document_id: id.clone(),
+                        command_id: command_id.clone(),
+                        document_revision: target.revision,
+                        project_revision: new_project_revision,
+                    });
+                }
+                next.project_revision = new_project_revision;
+                // Запись файла фиксирует и реестр, и содержимое: структурный
+                // признак сбрасывается только вместе с ревизией.
+                next.structure_dirty = false;
+                let value = apply(Command::ConfirmBatch {
+                    command_id: command_id.clone(),
+                    generation,
+                    documents,
+                });
+                self.commands.insert(
+                    command_id,
+                    CommandRecord {
+                        fingerprint,
+                        document_revision: max_document_revision,
+                        project_revision: new_project_revision,
+                    },
+                );
+                self.open = Some(next);
+                CommandOutcome::Applied(Applied {
+                    value,
+                    project_revision: new_project_revision,
+                    document_revision: max_document_revision,
+                    events,
+                })
+            }
+            Command::CreateDocument {
+                command_id,
+                document_id,
+                kind,
+                content,
+            } => {
+                if !content.is_object() {
+                    return CommandOutcome::reject(
+                        RejectStatus::Forbidden,
+                        CoreError::InvalidContent,
+                        current,
+                    );
+                }
+                let state = self.open.as_ref().unwrap();
+                if state.documents.contains_key(&document_id) {
+                    return CommandOutcome::reject(
+                        RejectStatus::Forbidden,
+                        CoreError::InvalidId(document_id.to_string()),
+                        current,
+                    );
+                }
+                let fingerprint = format!(
+                    "create|{}|{:?}|{}",
+                    document_id,
+                    kind,
+                    serde_json::to_string(&content).unwrap_or_default()
+                );
+                let mut next = self.open.clone().unwrap();
+                next.documents.insert(
+                    document_id.clone(),
+                    DocumentState {
+                        kind,
+                        revision: DocumentRevision::new(1).unwrap(),
+                        content: content.clone(),
+                    },
+                );
+                next.structure_dirty = true;
+                let value = apply(Command::CreateDocument {
+                    command_id: command_id.clone(),
+                    document_id,
+                    kind,
+                    content,
+                });
+                let revision = max_document_revision(&next);
+                self.commands.insert(
+                    command_id,
+                    CommandRecord {
+                        fingerprint,
+                        document_revision: revision,
+                        project_revision: current.unwrap(),
+                    },
+                );
+                self.open = Some(next);
+                CommandOutcome::Applied(Applied {
+                    value,
+                    project_revision: current.unwrap(),
+                    document_revision: revision,
+                    events: Vec::new(),
+                })
+            }
+            Command::DeleteDocuments {
+                command_id,
+                document_ids,
+            } => {
+                if document_ids.is_empty() {
+                    return CommandOutcome::reject(
+                        RejectStatus::Forbidden,
+                        CoreError::InvalidContent,
+                        current,
+                    );
+                }
+                let state = self.open.as_ref().unwrap();
+                let mut unique = HashSet::new();
+                for id in &document_ids {
+                    if !unique.insert(id) || !state.documents.contains_key(id) {
+                        return CommandOutcome::reject(
+                            RejectStatus::Forbidden,
+                            CoreError::DocumentNotFound(id.clone()),
+                            current,
+                        );
+                    }
+                }
+                let fingerprint = format!(
+                    "delete|{}",
+                    document_ids.iter().map(ToString::to_string).collect::<Vec<_>>().join("|")
+                );
+                let mut next = self.open.clone().unwrap();
+                for id in &document_ids {
+                    next.documents.remove(id);
+                }
+                // Ссылки на удалённые документы не остаются висячими.
+                next.links.retain(|link| {
+                    !document_ids.iter().any(|id| {
+                        link.from.document_id() == id || link.to.document_id() == id
+                    })
+                });
+                next.structure_dirty = true;
+                let value = apply(Command::DeleteDocuments {
+                    command_id: command_id.clone(),
+                    document_ids,
+                });
+                let revision = max_document_revision(&next);
+                self.commands.insert(
+                    command_id,
+                    CommandRecord {
+                        fingerprint,
+                        document_revision: revision,
+                        project_revision: current.unwrap(),
+                    },
+                );
+                self.open = Some(next);
+                CommandOutcome::Applied(Applied {
+                    value,
+                    project_revision: current.unwrap(),
+                    document_revision: revision,
+                    events: Vec::new(),
+                })
+            }
+            Command::MutateLink { command_id, link } => {
+                if link.id.is_empty() {
+                    return CommandOutcome::reject(
+                        RejectStatus::Forbidden,
+                        CoreError::InvalidContent,
+                        current,
+                    );
+                }
+                let state = self.open.as_ref().unwrap();
+                if !state.documents.contains_key(link.from.document_id())
+                    || !state.documents.contains_key(link.to.document_id())
+                {
+                    return CommandOutcome::reject(
+                        RejectStatus::Forbidden,
+                        CoreError::InvalidContent,
+                        current,
+                    );
+                }
+                let fingerprint = format!("link|{link:?}");
+                let mut next = self.open.clone().unwrap();
+                next.links.retain(|existing| existing.id != link.id);
+                next.links.push(link.clone());
+                next.structure_dirty = true;
+                let value = apply(Command::MutateLink {
+                    command_id: command_id.clone(),
+                    link,
+                });
+                let revision = max_document_revision(&next);
+                self.commands.insert(
+                    command_id,
+                    CommandRecord {
+                        fingerprint,
+                        document_revision: revision,
+                        project_revision: current.unwrap(),
+                    },
+                );
+                self.open = Some(next);
+                CommandOutcome::Applied(Applied {
+                    value,
+                    project_revision: current.unwrap(),
+                    document_revision: revision,
+                    events: Vec::new(),
+                })
+            }
+            Command::RemoveLink { command_id, link_id } => {
+                let fingerprint = format!("unlink|{link_id}");
+                let mut next = self.open.clone().unwrap();
+                next.links.retain(|existing| existing.id != link_id);
+                next.structure_dirty = true;
+                let value = apply(Command::RemoveLink {
+                    command_id: command_id.clone(),
+                    link_id,
+                });
+                let revision = max_document_revision(&next);
+                self.commands.insert(
+                    command_id,
+                    CommandRecord {
+                        fingerprint,
+                        document_revision: revision,
+                        project_revision: current.unwrap(),
+                    },
+                );
+                self.open = Some(next);
+                CommandOutcome::Applied(Applied {
+                    value,
+                    project_revision: current.unwrap(),
+                    document_revision: revision,
+                    events: Vec::new(),
+                })
+            }
             Command::SwitchGeneration {
-                command_id: _,
+                command_id,
                 generation,
             } => {
                 let state = self.open.as_ref().unwrap();
@@ -710,48 +1017,49 @@ impl ProjectCore {
                         current,
                     );
                 }
+                let fingerprint = format!("generation|{}", generation.value());
                 let mut next = self.open.clone().unwrap();
                 next.generation = generation;
                 let value = apply(Command::SwitchGeneration {
-                    command_id: CommandId::new("switch-generation").unwrap(),
+                    command_id: command_id.clone(),
                     generation,
                 });
+                let revision = max_document_revision(&next);
+                self.commands.insert(
+                    command_id,
+                    CommandRecord {
+                        fingerprint,
+                        document_revision: revision,
+                        project_revision: current.unwrap(),
+                    },
+                );
                 self.open = Some(next);
                 CommandOutcome::Applied(Applied {
                     value,
                     project_revision: current.unwrap(),
-                    document_revision: self
-                        .open
-                        .as_ref()
-                        .unwrap()
-                        .documents
-                        .values()
-                        .map(|d| d.revision)
-                        .max()
-                        .unwrap_or(DocumentRevision::new(1).unwrap()),
+                    document_revision: revision,
                     events: vec![Event::GenerationSwitched { generation }],
                 })
             }
-            Command::MutateLink { .. } => CommandOutcome::reject(
-                RejectStatus::Forbidden,
-                CoreError::CrossDocumentForbidden,
-                current,
-            ),
-            Command::Close { command_id: _ } => {
+            Command::Close { command_id } => {
                 let state = self.open.clone().unwrap();
                 let value = apply(Command::Close {
-                    command_id: CommandId::new("close-project").unwrap(),
+                    command_id: command_id.clone(),
                 });
+                let revision = max_document_revision(&state);
+                self.commands.insert(
+                    command_id,
+                    CommandRecord {
+                        fingerprint: "close".into(),
+                        document_revision: revision,
+                        project_revision: state.project_revision,
+                    },
+                );
                 self.open = None;
                 CommandOutcome::Applied(Applied {
                     value,
                     project_revision: state.project_revision,
-                    document_revision: state
-                        .documents
-                        .values()
-                        .map(|d| d.revision)
-                        .max()
-                        .unwrap_or(DocumentRevision::new(1).unwrap()),
+                    document_revision: revision,
                     events: vec![Event::ProjectClosed {
                         project_id: state.project_id,
                     }],
@@ -770,6 +1078,7 @@ impl ProjectCore {
         match &self.open {
             Some(state) => {
                 state.project_revision == guard.project_revision
+                    && state.structure_dirty == guard.structure_dirty
                     && state
                         .documents
                         .values()
@@ -786,10 +1095,89 @@ impl ProjectCore {
         }
         if let Some(state) = &mut self.open {
             state.last_saved_revision = guard.project_revision;
+            state.structure_dirty = false;
             return true;
         }
         false
     }
+}
+
+fn command_id_of(command: &Command) -> &CommandId {
+    match command {
+        Command::ConfirmSnapshot { command_id, .. }
+        | Command::ConfirmBatch { command_id, .. }
+        | Command::CreateDocument { command_id, .. }
+        | Command::DeleteDocuments { command_id, .. }
+        | Command::MutateLink { command_id, .. }
+        | Command::RemoveLink { command_id, .. }
+        | Command::SwitchGeneration { command_id, .. }
+        | Command::Close { command_id } => command_id,
+    }
+}
+
+fn command_fingerprint(command: &Command) -> String {
+    match command {
+        Command::ConfirmSnapshot {
+            document_id,
+            generation,
+            expected_revision,
+            content,
+            ..
+        } => confirm_fingerprint(document_id, *generation, *expected_revision, content),
+        Command::ConfirmBatch {
+            generation,
+            documents,
+            ..
+        } => batch_fingerprint(*generation, documents),
+        Command::CreateDocument {
+            document_id,
+            kind,
+            content,
+            ..
+        } => format!(
+            "create|{}|{:?}|{}",
+            document_id,
+            kind,
+            serde_json::to_string(content).unwrap_or_default()
+        ),
+        Command::DeleteDocuments { document_ids, .. } => format!(
+            "delete|{}",
+            document_ids.iter().map(ToString::to_string).collect::<Vec<_>>().join("|")
+        ),
+        Command::MutateLink { link, .. } => format!("link|{link:?}"),
+        Command::RemoveLink { link_id, .. } => format!("unlink|{link_id}"),
+        Command::SwitchGeneration { generation, .. } => {
+            format!("generation|{}", generation.value())
+        }
+        Command::Close { .. } => "close".into(),
+    }
+}
+
+fn batch_fingerprint(
+    generation: Generation,
+    documents: &[(DocumentId, DocumentRevision, serde_json::Value)],
+) -> String {
+    let parts: Vec<String> = documents
+        .iter()
+        .map(|(id, revision, content)| {
+            format!(
+                "{}:{}:{}",
+                id,
+                revision.value(),
+                serde_json::to_string(content).unwrap_or_default()
+            )
+        })
+        .collect();
+    format!("batch|{}|{}", generation.value(), parts.join("|"))
+}
+
+fn max_document_revision(state: &OpenProject) -> DocumentRevision {
+    state
+        .documents
+        .values()
+        .map(|document| document.revision)
+        .max()
+        .unwrap_or(DocumentRevision::new(1).unwrap())
 }
 
 fn confirm_fingerprint(
@@ -1019,25 +1407,107 @@ mod tests {
     }
 
     #[test]
-    fn cross_document_mutation_is_blocked() {
+    fn links_are_transactional_and_removed_with_documents() {
         let mut core = core();
+        let board_b = DocumentId::new("board-b").unwrap();
+        // Новый документ регистрируется без повышения ревизии проекта.
+        assert!(matches!(
+            core.execute_void(Command::CreateDocument {
+                command_id: CommandId::new("create-b").unwrap(),
+                document_id: board_b.clone(),
+                kind: DocumentKind::Board,
+                content: json!({"devices": [], "wires": []}),
+            }),
+            CommandOutcome::Applied(_)
+        ));
         let link = Link {
             id: "link-1".into(),
             kind: "connection".into(),
             from: RefTarget::Document(DocumentId::new("board-a").unwrap()),
-            to: RefTarget::Document(DocumentId::new("board-b").unwrap()),
+            to: RefTarget::Document(board_b.clone()),
         };
         assert!(matches!(
             core.execute_void(Command::MutateLink {
                 command_id: CommandId::new("link").unwrap(),
-                link,
+                link: link.clone(),
             }),
-            CommandOutcome::Rejected {
-                status: RejectStatus::Forbidden,
-                error: CoreError::CrossDocumentForbidden,
-                ..
-            }
+            CommandOutcome::Applied(_)
         ));
+        let QueryResult::Links(links) = core.query(Query::Links) else {
+            panic!("links unavailable")
+        };
+        assert_eq!(links, vec![link]);
+        // Реестр изменён, но файл ещё не записан: проект грязный.
+        let QueryResult::Description(description) = core.query(Query::Describe) else {
+            panic!()
+        };
+        assert!(description.dirty);
+        assert_eq!(description.project_revision.value(), 1);
+
+        // Удаление документа убирает и ссылку на него: висячих ссылок нет.
+        assert!(matches!(
+            core.execute_void(Command::DeleteDocuments {
+                command_id: CommandId::new("delete-b").unwrap(),
+                document_ids: vec![board_b],
+            }),
+            CommandOutcome::Applied(_)
+        ));
+        let QueryResult::Links(links) = core.query(Query::Links) else {
+            panic!("links unavailable")
+        };
+        assert!(links.is_empty());
+    }
+
+    #[test]
+    fn batch_confirmation_bumps_project_revision_once() {
+        let mut core = core();
+        let board_b = DocumentId::new("board-b").unwrap();
+        assert!(matches!(
+            core.execute_void(Command::CreateDocument {
+                command_id: CommandId::new("create-b2").unwrap(),
+                document_id: board_b.clone(),
+                kind: DocumentKind::Board,
+                content: json!({"devices": [], "wires": []}),
+            }),
+            CommandOutcome::Applied(_)
+        ));
+        let outcome = core.execute_void(Command::ConfirmBatch {
+            command_id: CommandId::new("batch-1").unwrap(),
+            generation: Generation::new(1),
+            documents: vec![
+                (
+                    DocumentId::new("board-a").unwrap(),
+                    DocumentRevision::new(1).unwrap(),
+                    json!({"devices": [], "wires": [], "title": "A"}),
+                ),
+                (
+                    board_b.clone(),
+                    DocumentRevision::new(1).unwrap(),
+                    json!({"devices": [], "wires": [], "title": "B"}),
+                ),
+            ],
+        });
+        let CommandOutcome::Applied(applied) = outcome else {
+            panic!("batch failed: {outcome:?}")
+        };
+        assert_eq!(applied.project_revision.value(), 2);
+        assert_eq!(applied.document_revision.value(), 2);
+        assert_eq!(applied.events.len(), 2);
+        let QueryResult::Description(description) = core.query(Query::Describe) else {
+            panic!()
+        };
+        assert!(description.dirty, "подтверждение пачки ещё не является записью файла");
+        assert_eq!(description.project_revision.value(), 2);
+        assert_eq!(snapshot(&core).document_revision.value(), 2);
+        let guard = match core.query(Query::SaveGuard(DocumentId::new("board-a").unwrap())) {
+            QueryResult::SaveGuard(guard) => guard,
+            other => panic!("{other:?}"),
+        };
+        assert!(core.mark_saved(guard));
+        let QueryResult::Description(description) = core.query(Query::Describe) else {
+            panic!()
+        };
+        assert!(!description.dirty, "после записи реестр и содержимое чистые");
     }
 
     #[test]
