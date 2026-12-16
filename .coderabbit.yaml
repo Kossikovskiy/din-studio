@@ -1,0 +1,25 @@
+# DIN Studio — review only. No automatic code changes.
+language: "ru-RU"
+
+reviews:
+  profile: "assertive"
+  auto_approvals:
+    enabled: false
+  auto_review:
+    enabled: true
+    drafts: true
+    auto_incremental_review: true
+    base_branches:
+      - "^integration/.*$"
+      - "^alpha[0-9]+/.*$"
+  finishing_touches:
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
