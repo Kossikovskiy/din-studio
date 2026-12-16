@@ -15,7 +15,7 @@ import {
   canonicalArgs,
   commandId,
   createContractGuard,
-  deepFreeze,
+  createSnapshotCopy,
   DEFAULT_COMMAND_DEDUP_LIMIT,
   documentId,
   documentKeyKey,
@@ -945,7 +945,7 @@ test('B-15 (R3): смена поколения (проекта) очищает �
   assert.equal(guard.cachedCommands, 1);
 });
 
-test('B-16 (R3): кэш commandId ограничен по размеру и очищается при dispose', () => {
+test('B-16 (R3): окно commandId ограничено по размеру, не вытесняется и очищается при dispose', () => {
   assert.ok(Number.isSafeInteger(DEFAULT_COMMAND_DEDUP_LIMIT) && DEFAULT_COMMAND_DEDUP_LIMIT > 0);
   assert.throws(
     () => createContractGuard({ projectId: P1, generation: G1, commandCacheLimit: 0 }),
@@ -968,32 +968,49 @@ test('B-16 (R3): кэш commandId ограничен по размеру и оч
   );
 
   let calls = 0;
-  for (let i = 0; i < 50; i += 1) {
+  const apply = () => {
+    calls += 1;
+    return {
+      status: 'applied',
+      value: { id: lid(`dev-${calls}`) },
+      documentRevision: rev(calls),
+      historyRecorded: true,
+    };
+  };
+  for (let i = 0; i < 3; i += 1) {
     const result = guard.execute(
       {
-        commandId: cmd(`cmd-long-${i}`),
+        commandId: cmd(`cmd-window-${i}`),
         name: 'device.add',
         args: { modelId: `m-${i}` },
         document: docRef(),
         expectedRevision: rev(i),
       },
-      () => {
-        calls += 1;
-        return {
-          status: 'applied',
-          value: { id: lid(`dev-${i}`) },
-          documentRevision: rev(i + 1),
-          historyRecorded: true,
-        };
-      },
+      apply,
     );
     assert.equal(result.status, 'applied');
     assert.equal(result.documentRevision, i + 1);
-    assert.ok(guard.cachedCommands <= 3, `cachedCommands=${guard.cachedCommands}`);
   }
-  assert.equal(calls, 50);
+  assert.equal(calls, 3);
   assert.equal(guard.cachedCommands, 3);
-  assert.equal(guard.document.documentRevision, 50);
+  assert.equal(guard.document.documentRevision, 3);
+
+  const overflow = guard.execute(
+    {
+      commandId: cmd('cmd-window-new'),
+      name: 'device.add',
+      args: { modelId: 'm-new' },
+      document: docRef(),
+      expectedRevision: rev(3),
+    },
+    apply,
+  );
+  assert.equal(overflow.status, 'unavailable');
+  assert.equal(overflow.error.code, 'dedup-window-exhausted');
+  assert.equal(overflow.error.retryable, false);
+  assert.equal(calls, 3);
+  assert.equal(guard.cachedCommands, 3);
+  assert.equal(guard.document.documentRevision, 3);
 
   guard.dispose();
   assert.equal(guard.cachedCommands, 0);
@@ -1092,34 +1109,103 @@ test('B-18 (R6): применение без отметки владельца �
   assert.equal(calls, 2);
 });
 
-test('B-19 (R8): deepFreeze защищает вложенные массивы и объекты снимка', () => {
+test('B-19 (R8/M2): createSnapshotCopy создаёт независимую глубоко неизменяемую копию', () => {
   const project = {
     name: 'p',
     devices: [{ id: 'd1', terminals: [{ n: 1 }] }],
     wires: [],
     meta: { nested: { flag: true } },
+    undef: undefined,
+    nul: null,
   };
-  const frozen = deepFreeze(project);
-  assert.equal(Object.isFrozen(frozen), true);
-  assert.equal(Object.isFrozen(frozen.devices), true);
-  assert.equal(Object.isFrozen(frozen.devices[0]), true);
-  assert.equal(Object.isFrozen(frozen.devices[0].terminals), true);
-  assert.equal(Object.isFrozen(frozen.devices[0].terminals[0]), true);
-  assert.equal(Object.isFrozen(frozen.meta.nested), true);
+  const snapshot = createSnapshotCopy(project);
+  assert.notEqual(snapshot, project);
+  assert.notEqual(snapshot.devices, project.devices);
+  assert.notEqual(snapshot.devices[0], project.devices[0]);
+  assert.notEqual(snapshot.devices[0].terminals, project.devices[0].terminals);
+  assert.notEqual(snapshot.devices[0].terminals[0], project.devices[0].terminals[0]);
+
+  // Исходная модель не замораживается и остаётся изменяемой.
+  assert.equal(Object.isFrozen(project), false);
+  assert.equal(Object.isFrozen(project.devices), false);
+  assert.equal(Object.isFrozen(project.devices[0]), false);
+  assert.equal(Object.isFrozen(project.meta), false);
+
+  // Снимок рекурсивно заморожен.
+  assert.equal(Object.isFrozen(snapshot), true);
+  assert.equal(Object.isFrozen(snapshot.devices), true);
+  assert.equal(Object.isFrozen(snapshot.devices[0]), true);
+  assert.equal(Object.isFrozen(snapshot.devices[0].terminals), true);
+  assert.equal(Object.isFrozen(snapshot.devices[0].terminals[0]), true);
+  assert.equal(Object.isFrozen(snapshot.meta), true);
+  assert.equal(Object.isFrozen(snapshot.meta.nested), true);
+  assert.equal(snapshot.undef, undefined);
+  assert.equal(snapshot.nul, null);
   assert.throws(() => {
-    frozen.devices.push({});
+    snapshot.devices.push({});
   }, TypeError);
   assert.throws(() => {
-    frozen.devices[0].terminals[0].n = 2;
+    snapshot.devices[0].terminals[0].n = 2;
   }, TypeError);
   assert.throws(() => {
-    frozen.meta.nested.flag = false;
+    snapshot.meta.nested.flag = false;
   }, TypeError);
 
-  const cyclic = { name: 'c' };
+  // Изменение исходного объекта не влияет на ранее созданный снимок.
+  project.name = 'changed';
+  project.devices.push({ id: 'd2', terminals: [] });
+  project.devices[0].terminals[0].n = 99;
+  project.meta.nested.flag = false;
+  assert.equal(snapshot.name, 'p');
+  assert.equal(snapshot.devices.length, 1);
+  assert.equal(snapshot.devices[0].terminals[0].n, 1);
+  assert.equal(snapshot.meta.nested.flag, true);
+
+  // Поддерживается plain-объект с null-прототипом.
+  const nullProto = Object.create(null);
+  nullProto.x = 1;
+  const nullProtoSnapshot = createSnapshotCopy(nullProto);
+  assert.equal(nullProtoSnapshot.x, 1);
+  assert.equal(Object.isFrozen(nullProtoSnapshot), true);
+  assert.equal(Object.getPrototypeOf(nullProtoSnapshot), null);
+
+  // Неподдерживаемые типы и некорректные данные отклоняются без побочных эффектов.
+  const cyclic = {};
   cyclic.self = cyclic;
-  deepFreeze(cyclic);
-  assert.equal(Object.isFrozen(cyclic), true);
+  let getterCalls = 0;
+  const accessor = {};
+  Object.defineProperty(accessor, 'x', {
+    enumerable: true,
+    get() {
+      getterCalls += 1;
+      return 1;
+    },
+  });
+  const sparse = [];
+  sparse[2] = 1;
+  class Custom {
+    constructor() {
+      this.id = 'x';
+    }
+  }
+  const unsupported = [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    1n,
+    Symbol('s'),
+    () => 1,
+    new Date(),
+    new Map(),
+    new Set(),
+    cyclic,
+    accessor,
+    sparse,
+    new Custom(),
+  ];
+  for (const value of unsupported) {
+    assert.throws(() => createSnapshotCopy(value), TypeError);
+  }
+  assert.equal(getterCalls, 0);
 });
 
 test('B-20 (R5): запросы выбора/ресайза и события несут generation/документ', () => {
@@ -1129,4 +1215,327 @@ test('B-20 (R5): запросы выбора/ресайза и события н
   assert.match(contractSource, /interface ResizedEvent \{[\s\S]*?readonly generation: Generation;[\s\S]*?\}/);
   assert.match(contractSource, /interface DisposedEvent \{[\s\S]*?readonly generation: Generation \| null;[\s\S]*?\}/);
   assert.match(contractSource, /select\(request: SelectionRequest\): OperationResult<PanelSelection>/);
+});
+
+test('B-21 (M1): недопустимые аргументы дают forbidden/invalid-arguments без побочных эффектов', () => {
+  const guard = activeGuard(emptyHistory(), { project: 1, document: 1 });
+  let calls = 0;
+  const apply = () => {
+    calls += 1;
+    return {
+      status: 'applied',
+      value: { id: lid('dev-1') },
+      documentRevision: rev(2),
+      historyRecorded: true,
+    };
+  };
+
+  const cyclic = {};
+  cyclic.self = cyclic;
+  let getterCalls = 0;
+  const accessor = {};
+  Object.defineProperty(accessor, 'modelId', {
+    enumerable: true,
+    get() {
+      getterCalls += 1;
+      return 'm';
+    },
+  });
+  class Custom {
+    constructor() {
+      this.id = 'x';
+    }
+  }
+  const invalidArgs = [
+    ['NaN', { modelId: 'm', position: { x: Number.NaN, y: 0 } }],
+    ['Infinity', { modelId: 'm', position: { x: Number.POSITIVE_INFINITY, y: 0 } }],
+    ['cycle', cyclic],
+    ['function', { modelId: () => 'm' }],
+    ['symbol', { modelId: Symbol('m') }],
+    ['bigint', { modelId: 1n }],
+    ['Date', { modelId: 'm', position: new Date() }],
+    ['Map', { modelId: 'm', position: new Map() }],
+    ['Set', { modelId: 'm', position: new Set() }],
+    ['class instance', { modelId: 'm', position: new Custom() }],
+    ['accessor', accessor],
+    ['sparse array', { ids: new Array(2) }],
+    ['array extra prop', Object.assign([1], { extra: true })],
+  ];
+
+  for (const [label, args] of invalidArgs) {
+    const result = guard.execute(
+      {
+        commandId: cmd('cmd-invalid'),
+        name: 'device.add',
+        args,
+        document: docRef(),
+        expectedRevision: rev(1),
+      },
+      apply,
+    );
+    assert.equal(result.status, 'forbidden', label);
+    assert.equal(result.commandId, cmd('cmd-invalid'), label);
+    assert.equal(result.error.code, 'invalid-arguments', label);
+    assert.equal(result.error.retryable, false, label);
+  }
+  assert.equal(getterCalls, 0);
+  assert.equal(calls, 0);
+  assert.equal(guard.cachedCommands, 0);
+  assert.equal(guard.document.documentRevision, 1);
+
+  // Неуспешная валидация не израсходовала commandId: корректный запрос проходит.
+  const valid = guard.execute(
+    {
+      commandId: cmd('cmd-invalid'),
+      name: 'device.add',
+      args: { modelId: 'm' },
+      document: docRef(),
+      expectedRevision: rev(1),
+    },
+    apply,
+  );
+  assert.equal(valid.status, 'applied');
+  assert.equal(valid.documentRevision, 2);
+  assert.equal(calls, 1);
+  assert.equal(guard.cachedCommands, 1);
+
+  // Исключение после фактического изменения доменного обработчика не маскируется.
+  const throwGuard = activeGuard(emptyHistory(), { project: 1, document: 1 });
+  assert.throws(
+    () =>
+      throwGuard.execute(
+        {
+          commandId: cmd('cmd-domain-throw'),
+          name: 'device.add',
+          args: { modelId: 'm' },
+          document: docRef(),
+          expectedRevision: rev(1),
+        },
+        () => {
+          throw new Error('domain-write-failed');
+        },
+      ),
+    /domain-write-failed/,
+  );
+  assert.equal(throwGuard.cachedCommands, 0);
+  assert.equal(throwGuard.document.documentRevision, 1);
+});
+
+test('B-22 (I1): исчерпание окна commandId — безопасный отказ и никакого повторного применения', () => {
+  const guard = createContractGuard({ projectId: P1, generation: G1, commandCacheLimit: 3 });
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(0),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+  let calls = 0;
+  const appliedRevisions = [];
+  const apply = () => {
+    calls += 1;
+    appliedRevisions.push(calls);
+    return {
+      status: 'applied',
+      value: { id: lid(`dev-${calls}`) },
+      documentRevision: rev(calls),
+      historyRecorded: true,
+    };
+  };
+  const request = (id, args, expected) => ({
+    commandId: cmd(id),
+    name: 'device.add',
+    args,
+    document: docRef(),
+    expectedRevision: rev(expected),
+  });
+
+  for (let i = 1; i <= 3; i += 1) {
+    const result = guard.execute(request(`cmd-i1-${i}`, { modelId: `m-${i}` }, i - 1), apply);
+    assert.equal(result.status, 'applied');
+    assert.equal(result.documentRevision, i);
+  }
+  assert.equal(calls, 3);
+  assert.equal(guard.cachedCommands, 3);
+  assert.equal(guard.document.documentRevision, 3);
+
+  // 1. Точный повтор исходной команды (прежняя expectedRevision) — из окна, без apply.
+  const exactRepeat = guard.execute(request('cmd-i1-3', { modelId: 'm-3' }, 2), apply);
+  assert.equal(exactRepeat.status, 'applied');
+  assert.equal(exactRepeat.documentRevision, 3);
+  assert.deepEqual(exactRepeat.value, { id: lid('dev-3') });
+  assert.equal(calls, 3);
+
+  // 2. Повтор commandId с изменённой expectedRevision — та же команда, не новая транзакция.
+  const changedExpected = guard.execute(request('cmd-i1-3', { modelId: 'm-3' }, 3), apply);
+  assert.equal(changedExpected.status, 'applied');
+  assert.equal(changedExpected.documentRevision, 3);
+  assert.equal(calls, 3);
+
+  // 3. Повтор commandId с изменёнными аргументами — типизированный конфликт.
+  const changedArgs = guard.execute(request('cmd-i1-3', { modelId: 'm-changed' }, 3), apply);
+  assert.equal(changedArgs.status, 'conflict');
+  assert.equal(changedArgs.error.code, 'command-id-reused');
+  assert.equal(changedArgs.currentRevision, 3);
+  assert.equal(calls, 3);
+
+  // Старая команда c1 остаётся в окне: повтор при актуальной ревизии — конфликт, не apply.
+  const staleOldRepeat = guard.execute(request('cmd-i1-1', { modelId: 'm-1' }, 3), apply);
+  assert.equal(staleOldRepeat.status, 'conflict');
+  assert.equal(staleOldRepeat.error.code, 'stale-revision');
+  assert.equal(staleOldRepeat.currentRevision, 3);
+  assert.equal(calls, 3);
+
+  // 4. Новая самостоятельная команда при полном окне — безопасный отказ.
+  const newCommand = guard.execute(request('cmd-i1-4', { modelId: 'm-4' }, 3), apply);
+  assert.equal(newCommand.status, 'unavailable');
+  assert.equal(newCommand.error.code, 'dedup-window-exhausted');
+  assert.equal(newCommand.error.retryable, false);
+  assert.equal(calls, 3);
+  assert.equal(guard.cachedCommands, 3);
+  assert.equal(guard.document.documentRevision, 3);
+
+  // Повторная активация документа не сбрасывает окно и не открывает повторное применение.
+  guard.deactivate();
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(3),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+  const stillFull = guard.execute(request('cmd-i1-4', { modelId: 'm-4' }, 3), apply);
+  assert.equal(stillFull.status, 'unavailable');
+  assert.equal(stillFull.error.code, 'dedup-window-exhausted');
+  const cachedAfterReactivate = guard.execute(request('cmd-i1-3', { modelId: 'm-3' }, 2), apply);
+  assert.equal(cachedAfterReactivate.status, 'applied');
+  assert.equal(cachedAfterReactivate.documentRevision, 3);
+  assert.equal(calls, 3);
+
+  // Смена поколения очищает окно и начинает новую область дедупликации.
+  assert.equal(guard.switchGeneration(generation(2)), 2);
+  assert.equal(guard.cachedCommands, 0);
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(3),
+      history: emptyHistory(),
+    }).status,
+    'applied',
+  );
+  const inNewGeneration = guard.execute(
+    {
+      commandId: cmd('cmd-i1-4'),
+      name: 'device.add',
+      args: { modelId: 'm-4' },
+      document: docRef(P1, D1, generation(2)),
+      expectedRevision: rev(3),
+    },
+    apply,
+  );
+  assert.equal(inNewGeneration.status, 'applied');
+  assert.equal(inNewGeneration.documentRevision, 4);
+  assert.equal(calls, 4);
+  assert.deepEqual(appliedRevisions, [1, 2, 3, 4]);
+});
+
+test('B-23 (I1): Undo/Redo и повторная активация при малом окне сохраняют монотонность и не дублируют операции', () => {
+  const owner = makeHistoryOwner(3, [1, 2]);
+  const guard = createContractGuard({ projectId: P1, generation: G1, commandCacheLimit: 2 });
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(3),
+      history: owner,
+    }).status,
+    'applied',
+  );
+
+  const undo = guard.undo({
+    commandId: cmd('undo-i1-1'),
+    document: docRef(),
+    expectedRevision: rev(3),
+  });
+  assert.equal(undo.status, 'applied');
+  assert.equal(undo.documentRevision, 2);
+  assert.equal(owner.calls.undo, 1);
+  assert.equal(guard.cachedCommands, 1);
+
+  const redo = guard.redo({
+    commandId: cmd('redo-i1-1'),
+    document: docRef(),
+    expectedRevision: rev(2),
+  });
+  assert.equal(redo.status, 'applied');
+  assert.equal(redo.documentRevision, 3);
+  assert.equal(owner.calls.redo, 1);
+  assert.equal(guard.cachedCommands, 2);
+
+  // Точный повтор redo с прежней expectedRevision — из окна, владелец не вызывается.
+  const redoAgain = guard.redo({
+    commandId: cmd('redo-i1-1'),
+    document: docRef(),
+    expectedRevision: rev(2),
+  });
+  assert.equal(redoAgain.status, 'applied');
+  assert.equal(redoAgain.documentRevision, 3);
+  assert.equal(owner.calls.redo, 1);
+
+  // Новая команда истории при полном окне отклоняется до обращения к владельцу.
+  const blockedUndo = guard.undo({
+    commandId: cmd('undo-i1-2'),
+    document: docRef(),
+    expectedRevision: rev(3),
+  });
+  assert.equal(blockedUndo.status, 'unavailable');
+  assert.equal(blockedUndo.error.code, 'dedup-window-exhausted');
+  assert.equal(owner.calls.undo, 1);
+  assert.equal(guard.document.documentRevision, 3);
+
+  // Повторная активация с совпадающей ревизией отдаёт кэш, с иной — конфликт без вызова владельца.
+  guard.deactivate();
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(3),
+      history: owner,
+    }).status,
+    'applied',
+  );
+  const redoOnSameRevision = guard.redo({
+    commandId: cmd('redo-i1-1'),
+    document: docRef(),
+    expectedRevision: rev(2),
+  });
+  assert.equal(redoOnSameRevision.status, 'applied');
+  assert.equal(redoOnSameRevision.documentRevision, 3);
+  assert.equal(owner.calls.redo, 1);
+
+  guard.deactivate();
+  assert.equal(
+    guard.activate({
+      documentId: D1,
+      projectRevision: projRev(1),
+      documentRevision: rev(2),
+      history: owner,
+    }).status,
+    'applied',
+  );
+  const redoOnOtherRevision = guard.redo({
+    commandId: cmd('redo-i1-1'),
+    document: docRef(),
+    expectedRevision: rev(2),
+  });
+  assert.equal(redoOnOtherRevision.status, 'conflict');
+  assert.equal(redoOnOtherRevision.error.code, 'stale-revision');
+  assert.equal(redoOnOtherRevision.currentRevision, 2);
+  assert.equal(owner.calls.redo, 1);
+  assert.equal(guard.document.documentRevision, 2);
 });

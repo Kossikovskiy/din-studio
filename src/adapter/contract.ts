@@ -146,6 +146,8 @@ export type AdapterErrorCode =
   | 'stale-revision'
   | 'wrong-document'
   | 'command-id-reused'
+  | 'dedup-window-exhausted'
+  | 'invalid-arguments'
   | 'history-empty'
   | 'history-not-recorded'
   | 'invalid-id'
@@ -277,7 +279,7 @@ export interface HistoryRequest {
 
 /**
  * Согласованный снимок документа. `project` — только представление для
- * чтения (`DeepReadonly`, требование глубокой заморозки — `deepFreeze`);
+ * чтения (`DeepReadonly`, независимая копия создаётся `createSnapshotCopy`);
  * существующий формат DINPROJ/JSON v4 не меняется. Устаревший снимок
  * (другой проект/документ/вид или generation/revision) не должен сбрасывать
  * признак правок.
@@ -479,8 +481,10 @@ export interface PanelQueries<TProject = unknown> {
  * экземпляра адаптера. Повтор идентичной команды (имя, документ, цель,
  * канонические аргументы) возвращает сохранённый результат без повторного
  * изменения документа; иное содержимое под тем же `commandId` отклоняется
- * конфликтом `command-id-reused`. Долговременная дедупликация между
- * процессами/перезагрузками — гарантия будущего Project Core, не пакета B.
+ * конфликтом `command-id-reused`. Окно дедупликации ограничено; при его
+ * исчерпании новые `commandId` отклоняются `dedup-window-exhausted`, а не
+ * вытесняются с риском повторного применения. Долговременная дедупликация
+ * между процессами/перезагрузками — гарантия будущего Project Core.
  */
 export interface PanelAdapter<TProject = unknown> extends PanelQueries<TProject> {
   readonly contractVersion: ContractVersion;

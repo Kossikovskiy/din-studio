@@ -12,11 +12,15 @@
 //     commandId не применяет операцию второй раз и не вызывает владельца;
 //   * иное содержимое команды (имя, документ, цель, канонические аргументы)
 //     под уже применённым commandId отклоняется конфликтом command-id-reused;
+//   * несериализуемые/недопустимые аргументы команды дают типизированный
+//     CommandResult forbidden/invalid-arguments без вызова apply, без
+//     изменения документа, истории и commandId;
 //   * собственного журнала Undo/Redo здесь нет — вызовы делегируются
 //     владельцу истории, переданному при активации документа; результат
 //     изменения должен быть подтверждён признаком historyRecorded: true;
 //   * устаревший снимок (другой проект/документ/вид или generation/revision)
-//     не считается актуальным;
+//     не считается актуальным; снимок создаётся независимой глубоко
+//     неизменяемой копией без замораживания исходной модели;
 //   * кэш commandId ограничен по размеру и живёт в пределах generation
 //     экземпляра guard; после смены generation/dispose очищается.
 //
@@ -25,11 +29,14 @@
 //   * записи сохраняются между deactivate/activate документов этой generation,
 //     поэтому повтор после A → B → A не применяет команду заново;
 //   * хранятся последние DEFAULT_COMMAND_DEDUP_LIMIT (или заданные
-//     commandCacheLimit) успешно применённых commandId в порядке LRU;
-//   * запись, вытесненная LRU, находится вне гарантии дедупликации guard;
-//     switchGeneration()/dispose() завершают область гарантии;
+//     commandCacheLimit) успешно применённых commandId; записи НЕ
+//     вытесняются: при исчерпании лимита новый commandId получает
+//     unavailable/dedup-window-exhausted, а Apply не вызывается;
+//   * switchGeneration()/dispose() завершают область гарантии;
 //   * долговременная дедупликация между перезагрузками, процессами и
 //     generation — обязанность будущего Project Core (пакет H), а не guard.
+//   * за пределами указанного окна guard не обещает идемпотентность; пакет D
+//     обязан обеспечить идемпотентность на стороне владельца транзакций.
 //
 // Владелец истории и доменные обработчики остаются в действующем редакторе
 // (main.tsx/Board.tsx/model.ts) до подключения адаптера в пакете D.
@@ -171,24 +178,88 @@ export function snapshotIsCurrent(
 }
 
 /**
- * Глубоко замораживает представление проекта для снимка. Требование к
- * реализации `snapshot()` в пакете D: вложенные массивы и объекты не должны
- * оставаться мутабельными (R8).
+ * Поддерживаемые данные снимка: `null`, `undefined`, строки, булевы значения,
+ * конечные числа, массивы и plain-объекты (прототип `Object.prototype` или
+ * `null`) с собственными перечислимыми строковыми data-свойствами. Функции,
+ * символы, bigint, `NaN`/`Infinity`, Date/Map/Set/классовые экземпляры,
+ * геттеры/сеттеры, символьные и неперечислимые свойства, разреженные массивы
+ * и циклы не поддерживаются и отклоняются TypeError.
+ *
+ * Создаёт независимую рекурсивно замороженную копию для снимка. Исходный
+ * объект не замораживается и может изменяться дальше; ранее созданный снимок
+ * остаётся неизменным. JSON.stringify/parse не используются из-за потери
+ * типов/undefined и отсутствия контроля над объектами.
  */
-export function deepFreeze<T>(value: T, seen: WeakSet<object> = new WeakSet()): DeepReadonly<T> {
-  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
-    return value as DeepReadonly<T>;
+function cloneSnapshotData(value: unknown, seen: Set<object>): unknown {
+  if (value === null) return null;
+  const type = typeof value;
+  if (type === 'undefined' || type === 'string' || type === 'boolean') return value;
+  if (type === 'number') {
+    if (!Number.isFinite(value as number)) {
+      throw new TypeError('Числовые данные снимка должны быть конечными.');
+    }
+    return value;
+  }
+  if (type !== 'object') {
+    throw new TypeError(`Тип данных снимка не поддерживается: ${type}.`);
   }
   const object = value as object;
-  if (seen.has(object)) return value as DeepReadonly<T>;
-  seen.add(object);
-  for (const key of Reflect.ownKeys(object)) {
-    const child = (object as Record<PropertyKey, unknown>)[key];
-    if (child !== null && (typeof child === 'object' || typeof child === 'function')) {
-      deepFreeze(child, seen);
-    }
+  if (seen.has(object)) {
+    throw new TypeError('Циклические ссылки в данных снимка недопустимы.');
   }
-  return Object.freeze(object) as DeepReadonly<T>;
+  seen.add(object);
+  try {
+    if (Array.isArray(value)) {
+      if (Object.getOwnPropertySymbols(value).length > 0) {
+        throw new TypeError('Символьные свойства массива снимка не поддерживаются.');
+      }
+      const extraKeys = Object.keys(value).filter((key) => !/^(0|[1-9]\d*)$/.test(key));
+      if (extraKeys.length > 0) {
+        throw new TypeError('Дополнительные свойства массива снимка не поддерживаются.');
+      }
+      const copy: unknown[] = [];
+      for (let index = 0; index < value.length; index += 1) {
+        if (!Object.prototype.hasOwnProperty.call(value, index)) {
+          throw new TypeError('Разреженные массивы в снимке не поддерживаются.');
+        }
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (!descriptor || !('value' in descriptor)) {
+          throw new TypeError('Свойства-аксессоры в массиве снимка не поддерживаются.');
+        }
+        copy.push(cloneSnapshotData(descriptor.value, seen));
+      }
+      return Object.freeze(copy);
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new TypeError('Поддерживаются только plain-объекты снимка.');
+    }
+    if (Object.getOwnPropertySymbols(value).length > 0) {
+      throw new TypeError('Символьные свойства снимка не поддерживаются.');
+    }
+    const copy: Record<string, unknown> = proto === null ? Object.create(null) : {};
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      const descriptor = Object.getOwnPropertyDescriptor(record, key);
+      if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+        throw new TypeError('Поддерживаются только перечислимые data-свойства снимка.');
+      }
+      copy[key] = cloneSnapshotData(descriptor.value, seen);
+    }
+    for (const key of Reflect.ownKeys(object)) {
+      if (typeof key === 'string' && !Object.prototype.propertyIsEnumerable.call(object, key)) {
+        throw new TypeError('Неперечислимые свойства снимка не поддерживаются.');
+      }
+    }
+    return Object.freeze(copy);
+  } finally {
+    seen.delete(object);
+  }
+}
+
+/** Независимая глубоко неизменяемая копия поддерживаемых данных для снимка. */
+export function createSnapshotCopy<T>(value: T): DeepReadonly<T> {
+  return cloneSnapshotData(value, new Set<object>()) as DeepReadonly<T>;
 }
 
 // ---------------------------------------------------------------------------
@@ -200,8 +271,10 @@ export function deepFreeze<T>(value: T, seen: WeakSet<object> = new WeakSet()): 
  * объекта: ключи сортируются по коду символов, свойства со значением
  * undefined опускаются (необязательное поле, заданное явно, эквивалентно
  * отсутствующему), массивы сохраняют порядок. Поддерживаются только простые
- * данные (примитивы, массивы, plain-объекты); циклы и несериализуемые
- * значения отклоняются TypeError.
+ * данные: null/undefined, строки, булевы, конечные числа, массивы без
+ * дополнительных свойств и plain-объекты с перечислимыми строковыми
+ * data-свойствами. Циклы, символы, bigint, функции, непростые объекты,
+ * геттеры/сеттеры и нефинитные числа отклоняются TypeError.
  */
 function canonicalValue(value: unknown, seen: Set<object>): string {
   if (value === null) return 'null';
@@ -215,9 +288,8 @@ function canonicalValue(value: unknown, seen: Set<object>): string {
     return JSON.stringify(value);
   }
   if (type === 'undefined') return 'undefined';
-  if (type === 'bigint') return `${String(value)}n`;
   if (type !== 'object') {
-    throw new TypeError('Аргументы команды должны быть сериализуемыми данными.');
+    throw new TypeError(`Аргументы команды должны быть сериализуемыми данными (получено: ${type}).`);
   }
   const object = value as object;
   if (seen.has(object)) {
@@ -226,16 +298,48 @@ function canonicalValue(value: unknown, seen: Set<object>): string {
   seen.add(object);
   try {
     if (Array.isArray(value)) {
-      return `[${value.map((item) => canonicalValue(item, seen)).join(',')}]`;
+      if (Object.getOwnPropertySymbols(value).length > 0) {
+        throw new TypeError('Символьные свойства аргументов не поддерживаются.');
+      }
+      const extraKeys = Object.keys(value).filter((key) => !/^(0|[1-9]\d*)$/.test(key));
+      if (extraKeys.length > 0) {
+        throw new TypeError('Дополнительные свойства массива аргументов не поддерживаются.');
+      }
+      const items: string[] = [];
+      for (let index = 0; index < value.length; index += 1) {
+        if (!Object.prototype.hasOwnProperty.call(value, index)) {
+          throw new TypeError('Разреженные массивы аргументов не поддерживаются.');
+        }
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (!descriptor || !('value' in descriptor)) {
+          throw new TypeError('Свойства-аксессоры в аргументах не поддерживаются.');
+        }
+        items.push(canonicalValue(descriptor.value, seen));
+      }
+      return `[${items.join(',')}]`;
     }
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) {
       throw new TypeError('Аргументы команды должны состоять из простых объектов и массивов.');
     }
+    if (Object.getOwnPropertySymbols(value).length > 0) {
+      throw new TypeError('Символьные свойства аргументов не поддерживаются.');
+    }
     const record = value as Record<string, unknown>;
-    const keys = Object.keys(record)
-      .filter((key) => record[key] !== undefined)
-      .sort();
+    const keys: string[] = [];
+    for (const key of Object.keys(record)) {
+      const descriptor = Object.getOwnPropertyDescriptor(record, key);
+      if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+        throw new TypeError('Свойства-аксессоры в аргументах не поддерживаются.');
+      }
+      if (descriptor.value !== undefined) keys.push(key);
+    }
+    for (const key of Reflect.ownKeys(record)) {
+      if (typeof key === 'string' && !Object.prototype.propertyIsEnumerable.call(record, key)) {
+        throw new TypeError('Неперечислимые свойства аргументов не поддерживаются.');
+      }
+    }
+    keys.sort();
     return `{${keys
       .map((key) => `${JSON.stringify(key)}:${canonicalValue(record[key], seen)}`)
       .join(',')}}`;
@@ -350,6 +454,14 @@ function failure(code: AdapterErrorCode, message: string): AdapterError {
   return { code, message, retryable: RETRYABLE_CODES.has(code) };
 }
 
+function invalidArguments(error: unknown): AdapterError {
+  const message =
+    error instanceof Error && error.message.length > 0
+      ? error.message
+      : 'Недопустимые аргументы команды.';
+  return failure('invalid-arguments', message);
+}
+
 function resolveCacheLimit(value: number | undefined): number {
   if (value === undefined) return DEFAULT_COMMAND_DEDUP_LIMIT;
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -385,20 +497,16 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
   // `detached` реализует PanelAdapter в пакете D); до активации — attached.
   let lifecycle: AdapterLifecycle = 'attached';
   let active: { readonly state: DocumentState; readonly history: HistoryOwner } | null = null;
-  // Ограниченный LRU фактов применённых команд в пределах generation:
+  // Ограниченное окно фактов применённых команд в пределах generation:
   // commandId -> сигнатура содержимого команды и результат. Это не журнал
-  // истории и не хранилище модели. Записи переживают deactivate/activate,
-  // но очищаются при смене generation и dispose.
+  // истории и не хранилище модели. Записи переживают deactivate/activate и не
+  // вытесняются; при достижении лимита новые commandId отклоняются
+  // dedup-window-exhausted. Очистка — только switchGeneration()/dispose().
   const applied = new Map<CommandId, AppliedEntry>();
 
   function remember(id: CommandId, entry: AppliedEntry): void {
     applied.delete(id);
     applied.set(id, entry);
-    while (applied.size > cacheLimit) {
-      const oldest = applied.keys().next();
-      if (oldest.done) break;
-      applied.delete(oldest.value);
-    }
   }
 
   function touch(id: CommandId, entry: AppliedEntry): void {
@@ -474,7 +582,16 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       };
     }
 
-    const signature = commandSignature(request.document, request.name, request.args);
+    let signature: string;
+    try {
+      signature = commandSignature(request.document, request.name, request.args);
+    } catch (error) {
+      return {
+        status: 'forbidden',
+        commandId: request.commandId,
+        error: invalidArguments(error),
+      };
+    }
     const previous = applied.get(request.commandId);
     if (previous) {
       if (previous.signature !== signature) {
@@ -495,6 +612,17 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       }
       touch(request.commandId, previous);
       return previous.result as CommandResult<CommandValue<N>>;
+    }
+
+    if (applied.size >= cacheLimit) {
+      return {
+        status: 'unavailable',
+        commandId: request.commandId,
+        error: failure(
+          'dedup-window-exhausted',
+          `Окно дедупликации commandId исчерпано (${cacheLimit}); требуется новое поколение или идемпотентность владельца транзакций.`,
+        ),
+      };
     }
 
     if (request.expectedRevision !== check.state.documentRevision) {
@@ -577,6 +705,17 @@ export function createContractGuard(options: ContractGuardOptions): ContractGuar
       }
       touch(request.commandId, previous);
       return previous.result as CommandResult<DocumentRevision>;
+    }
+
+    if (applied.size >= cacheLimit) {
+      return {
+        status: 'unavailable',
+        commandId: request.commandId,
+        error: failure(
+          'dedup-window-exhausted',
+          `Окно дедупликации commandId исчерпано (${cacheLimit}); требуется новое поколение или идемпотентность владельца транзакций.`,
+        ),
+      };
     }
 
     if (request.expectedRevision !== check.state.documentRevision) {
