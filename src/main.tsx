@@ -30,6 +30,7 @@ import { createCommandLedger } from './adapter/guards';
 import type { TreeNode } from './adapter/contract';
 import {
   setEditorHandle, subscribeEditor,
+  type EditorAction, type EditorCapabilities, type EditorTarget,
   type PanelEditorHandle, type PanelEditorInfo, type PanelEditorSlots,
 } from './panel/editor-bridge';
 
@@ -702,7 +703,10 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
     const treeNode=(kind:TreeNode['kind'],id:string,label:string,children?:readonly TreeNode[]):TreeNode=>({id:`${kind}:${id}`,label,kind,...(children?{children}:{})});
     const mounts=projectMounts(project);
     const selectionLabel=()=>{
-      if(selection?.kind==='device')return project.devices.find(d=>d.id===selection.id)?.label??selection.id;
+      if(selection?.kind==='device'){
+        const device=project.devices.find(d=>d.id===selection.id);
+        return device ? (device.label||deviceModel(device)?.name||device.id) : selection.id;
+      }
       if(selection?.kind==='wire'){const wire=project.wires.find(w=>w.id===selection.id);return wire?`Провод ${wireIndex(project.wires,wire)}`:selection.id;}
       if(selection?.kind==='mount')return mounts.find(m=>m.id===selection.id)?.name??selection.id;
       return '';
@@ -741,6 +745,18 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
           warnings,
           coords:selected?`X ${millimeters(selected.x)} · Y ${millimeters(selected.y)} мм`:`X ${millimeters(view.x)} · Y ${millimeters(view.y)}`,
           tree,
+          capabilities: {
+            hasDocument: !home && workspace === 'panel',
+            canUndo: past.length > 0,
+            canRedo: future.length > 0,
+            hasSelection: Boolean(selection) || selectedIds.length > 0,
+            multipleSelection: selectedIds.length > 1,
+            hasClipboard: Boolean(clipboard),
+            canGroup: selectedIds.length > 1 && !singleGroup,
+            canUngroup: hasGroups,
+            canAddEquipment: !home && workspace === 'panel'
+              && !layerFlag(project, deviceLayer, 'locked') && !layerFlag(project, deviceLayer, 'hidden'),
+          } satisfies EditorCapabilities,
           deviceCount:project.devices.length,
           wireCount:project.wires.length,
           mountCount:mounts.length,
@@ -749,12 +765,15 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
       getProject:()=>project,
       subscribe:subscribeEditor,
       select:(kind,id)=>{
-        if(!kind||!id){setSelection(null);return true;}
+        if(!kind||!id){if(selection)setSelection(null);return true;}
+        // Идентичный выбор не меняет состояние: защита от цикла дерево → холст.
+        if(selection?.kind===kind&&selection.id===id)return true;
         if(kind==='device'&&project.devices.some(d=>d.id===id)){setSelection({kind,id});return true;}
         if(kind==='wire'&&project.wires.some(w=>w.id===id)){setSelection({kind,id});return true;}
         if(kind==='mount'&&mounts.some(m=>m.id===id)){setSelection({kind,id});return true;}
         return false;
       },
+      runAction,
       setView:(next)=>setView({zoom:next.zoom,x:next.x,y:next.y}),
       canUndo:()=>past.length>0,
       canRedo:()=>future.length>0,
@@ -786,6 +805,93 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
   const variants=model&&!selectedDevice?.bus&&!selectedDevice?.cross?equipmentVariants(model):[];
   const railCounts:Record<string,number>={};if(selectedDevice?.frame)for(const id of frameRailAttachments(project,selectedDevice).values())railCounts[id]=(railCounts[id]??0)+1;
   function fitBoard(){if(routePending)return;if(!enclosure.free||!canvasArea.current||!devices.length){setView(initialView);return;}const visible=devices.filter(d=>visibleDevice(project,d));if(!visible.length){setView(initialView);return;}const bounds=visible.flatMap(d=>{const m=deviceModel(d)!;return [{x:d.x,y:d.y},{x:d.x+m.width,y:d.y+m.height}];}).concat(project.wires.filter(w=>includedWire(project,w)).flatMap(w=>routeSnapshot?.get(w.id)??[]));const minX=Math.min(...bounds.map(p=>p.x)),maxX=Math.max(...bounds.map(p=>p.x)),minY=Math.min(...bounds.map(p=>p.y)),maxY=Math.max(...bounds.map(p=>p.y));const {width,height}=canvasArea.current.getBoundingClientRect();const zoom=clamp(Math.min((width-80)/Math.max(1,maxX-minX),(height-70)/Math.max(1,maxY-minY))/.85,.025,maxZoom),scale=zoom*.85;setView({zoom,x:-(minX+maxX)/2*scale,y:-(minY+maxY)/2*scale});}
+  /** Навигация к объекту: меняется только вид, не координаты модели. */
+  function revealObject(target: EditorTarget): boolean {
+    if (home) return false;
+    let center: Point | null = null;
+    if (target.kind === 'device') {
+      const device = project.devices.find((d) => d.id === target.id);
+      const model = device && deviceModel(device);
+      if (!device || !model) return false;
+      center = { x: device.x + model.width / 2, y: device.y + model.height / 2 };
+    } else if (target.kind === 'mount') {
+      const mount = projectMounts(project).find((m) => m.id === target.id);
+      if (!mount) return false;
+      center = { x: mount.x + mount.width / 2, y: mount.y + mount.height / 2 };
+    } else {
+      const wire = project.wires.find((w) => w.id === target.id);
+      if (!wire) return false;
+      const points: Point[] = [...(routeSnapshot?.get(wire.id) ?? [])];
+      if (!points.length) {
+        for (const end of [wire.from, wire.to]) {
+          const device = project.devices.find((d) => d.id === end.device);
+          const model = device && deviceModel(device);
+          if (device && model) points.push({ x: device.x + model.width / 2, y: device.y + model.height / 2 });
+        }
+      }
+      if (!points.length) return false;
+      center = {
+        x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+        y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+      };
+    }
+    const area = canvasArea.current;
+    if (!area || !area.clientWidth || !area.clientHeight) return false;
+    const size = { x: area.clientWidth, y: area.clientHeight };
+    // Те же формулы, что и в Board: fit → origin → offset. Вид меняется,
+    // геометрия и инженерные данные остаются прежними.
+    const fit = enclosure.free ? 0.85 : clamp(Math.min(
+      (size.x - 60) / Math.max(1, enclosure.width),
+      (size.y - 70) / Math.max(1, enclosure.height),
+    ), 0.025, 2.35);
+    const scale = fit * view.zoom;
+    const origin = enclosure.free ? { x: size.x / 2, y: size.y / 2 }
+      : { x: (size.x - enclosure.width * scale) / 2, y: (size.y - enclosure.height * scale) / 2 };
+    const screen = { x: origin.x + view.x + center.x * scale, y: origin.y + view.y + center.y * scale };
+    const marginX = size.x * 0.15, marginY = size.y * 0.15;
+    if (screen.x >= marginX && screen.x <= size.x - marginX && screen.y >= marginY && screen.y <= size.y - marginY) return true;
+    setView({ zoom: view.zoom, x: size.x / 2 - origin.x - center.x * scale, y: size.y / 2 - origin.y - center.y * scale });
+    return true;
+  }
+
+  /** Один вызов существующего обработчика — без второй истории и логики. */
+  function runAction(action: EditorAction, target?: EditorTarget): boolean {
+    switch (action) {
+      case 'delete':
+        if (!selection && !selectedIds.length) return false;
+        removeSelection(); return true;
+      case 'duplicate':
+        if (!selection && !selectedIds.length) return false;
+        duplicateSelected(); return true;
+      case 'group':
+        if (selectedIds.length < 2 || singleGroup) return false;
+        editSelection('group'); return true;
+      case 'ungroup':
+        if (!hasGroups) return false;
+        editSelection('ungroup'); return true;
+      case 'copy':
+      case 'cut':
+        if (!selectedIds.length) return false;
+        editSelection(action); return true;
+      case 'paste':
+        if (!clipboard) return false;
+        editSelection('paste'); return true;
+      case 'selectAll':
+        selectDevices(project.devices.filter((d) => visibleDevice(project, d) && !layerFlag(project, d.layerId, 'locked')).map((d) => d.id), false);
+        return true;
+      case 'fit':
+        fitBoard(); return true;
+      case 'tool.select':
+      case 'tool.wire':
+      case 'tool.pan':
+        changeTool(action.slice(5) as Mode); return true;
+      case 'reveal':
+        return target ? revealObject(target) : false;
+      default:
+        return false;
+    }
+  }
+
   const status = mode === 'wire' ? (wireStarts.length<drawingColors.length?`Начало жилы ${wireStarts.length+1} из ${drawingColors.length}`:`Конец жилы ${wireEnds.length+1} из ${drawingColors.length}`) : mode === 'pan' ? 'Потяни поле, чтобы сместить вид.' : 'Рамка — выделение группы; Ctrl/Shift — добавить или убрать фигуру.';
   const exportWires=useMemo(()=>project.wires.filter(w=>includedWire(project,w)),[project]);
   const equipment=useMemo(()=>equipmentSummary(project),[project]);

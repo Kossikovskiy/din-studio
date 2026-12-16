@@ -39,9 +39,34 @@ export interface PanelEditorInfo {
   readonly warnings: readonly string[];
   readonly coords: string;
   readonly tree: readonly TreeNode[];
+  readonly capabilities: EditorCapabilities;
   readonly deviceCount: number;
   readonly wireCount: number;
   readonly mountCount: number;
+}
+
+/** Действия оболочки, которые делегируются существующим обработчикам редактора. */
+export type EditorAction =
+  | 'delete' | 'duplicate' | 'group' | 'ungroup'
+  | 'copy' | 'cut' | 'paste' | 'selectAll' | 'fit'
+  | 'tool.select' | 'tool.wire' | 'tool.pan' | 'reveal';
+
+export interface EditorTarget {
+  readonly kind: ObjectKind;
+  readonly id: string;
+}
+
+/** Доступность действий сообщает редактор — второй авторитетный store не нужен. */
+export interface EditorCapabilities {
+  readonly hasDocument: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly hasSelection: boolean;
+  readonly multipleSelection: boolean;
+  readonly hasClipboard: boolean;
+  readonly canGroup: boolean;
+  readonly canUngroup: boolean;
+  readonly canAddEquipment: boolean;
 }
 
 export interface PanelEditorCommands {
@@ -64,6 +89,8 @@ export interface PanelEditorHandle {
   getProject(): Project;
   subscribe(listener: () => void): () => void;
   select(kind: ObjectKind | null, id: string | null): boolean;
+  /** Один вызов существующего обработчика редактора; без копирования логики. */
+  runAction(action: EditorAction, target?: EditorTarget): boolean;
   setView(view: View): void;
   canUndo(): boolean;
   canRedo(): boolean;

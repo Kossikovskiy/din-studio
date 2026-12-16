@@ -1,0 +1,89 @@
+/* Alpha 8 · пакет E: временное оформление палитры. Все цвета — токены
+   дизайн-системы пакета C; замена оформления не затрагивает механизма. */
+.cmd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 16px 16px;
+  background: rgba(24, 40, 50, 0.32);
+}
+
+.cmd-dialog {
+  width: min(720px, 100%);
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cmd-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.cmd-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  padding: 0 8px;
+  background: var(--surface);
+}
+
+.cmd-results {
+  flex: 1 1 auto;
+  min-height: 96px;
+  overflow: auto;
+  padding: 4px 8px 8px;
+}
+
+.cmd-group h4 {
+  margin: 12px 4px 4px;
+  font-size: 11px;
+  line-height: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--secondary);
+}
+
+.cmd-row {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  padding: 4px 8px;
+}
+
+.cmd-row:hover { background: var(--workspace); }
+.cmd-row.active { border-color: var(--accent); background: var(--selected); }
+.cmd-row.disabled { background: var(--disabled-bg); color: var(--disabled-ink); }
+.cmd-row-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.cmd-row-main strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-row-main small { color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-row.disabled .cmd-row-main small { color: var(--error); }
+.cmd-empty { color: var(--secondary); padding: 24px 8px; margin: 0; }
+
+.cmd-footer {
+  display: flex;
+  gap: 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--divider);
+  color: var(--secondary);
+  font-size: 12px;
+}
+.cmd-footer span { display: inline-flex; align-items: center; gap: 4px; }
