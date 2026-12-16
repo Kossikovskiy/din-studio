@@ -121,4 +121,3 @@ export function subscribeEditor(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-

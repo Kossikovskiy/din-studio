@@ -23,7 +23,7 @@ import {nativeFiles} from './nativeFiles';
 import type {RecentProject} from './nativeFiles';
 import IfcWorkspace from './IfcWorkspace';
 import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
-import {adoptProject, beginProjectSwitch, getSession, setPanel} from './session';
+import {adoptProject, beginProjectSwitch, getSession, isSaveCurrent, setPanel} from './session';
 import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
 import { useRouteSnapshot } from './useRouteSnapshot';
 import { createCommandLedger } from './adapter/guards';
@@ -68,7 +68,19 @@ function loadInitial() {
 }
 let localDb:Promise<IDBDatabase>|undefined;
 function projectDb(){return localDb??=new Promise((resolve,reject)=>{try{const r=indexedDB.open('din-studio-projects',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('projects'))r.result.createObjectStore('projects');};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(new Error('IndexedDB blocked'));}catch(e){reject(e);}});}
-async function loadProjectLocal():Promise<Project|null>{try{const db=await projectDb();const value=await new Promise<unknown>((resolve,reject)=>{const r=db.transaction('projects','readonly').objectStore('projects').get('current');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});if(value)return parseProject(JSON.stringify(value));}catch{}return loadInitial();}
+async function readLocalProject():Promise<{project:Project|null;corrupted:boolean}>{
+  try{
+    const db=await projectDb();
+    const value=await new Promise<unknown>((resolve,reject)=>{const r=db.transaction('projects','readonly').objectStore('projects').get('current');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    if(value!==undefined&&value!==null){
+      try{return {project:parseProject(JSON.stringify(value)),corrupted:false};}
+      catch{return {project:loadInitial(),corrupted:true};}
+    }
+  }catch{}
+  const legacy=loadInitial();
+  return {project:legacy,corrupted:false};
+}
+async function loadProjectLocal():Promise<Project|null>{return (await readLocalProject()).project;}
 async function saveProjectLocal(project:Project):Promise<boolean>{try{const db=await projectDb();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(project,'current');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});return true;}catch{try{localStorage.setItem(storageKey,JSON.stringify(project));return true;}catch{return false;}}}
 function download(filename: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -113,17 +125,20 @@ export interface PanelEditorProps {
   readonly embeddedRoutingCatalog?: string;
   /** Слоты оболочки Alpha 8; без них редактор работает автономно. */
   readonly slots?: PanelEditorSlots;
-  readonly generation?: number;
 }
 
-export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelEditorProps) {
+export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const embedded = Boolean(slots);
   const [project,setProject]=useState<Project>(()=>initial??blankProject('Новый проект','free'));
   const { routes: routeSnapshot, state: routeState } = useRouteSnapshot(project, embeddedRoutingCatalog);
   const routePending = routeSnapshot === undefined;
   const routeStatus = routeState === 'failed' ? 'Ошибка расчёта маршрутов' : 'Расчёт маршрутов…';
   const [home,setHome]=useState(!embedded);
+  // В оболочке локальная копия читается асинхронно: до её завершения автосохранение
+  // не должно записать пустой проект поверх предыдущей сессии.
+  const [localReady,setLocalReady]=useState(!embedded);
   const revisionRef=useRef(0);
+  const projectRef=useRef(project);projectRef.current=project;
   const ledger=useMemo(()=>createCommandLedger(),[]);
   const [recovery,setRecovery]=useState<Project|null>(initial);
   const [nativeFile,setNativeFile]=useState<string|null>(null);
@@ -248,7 +263,24 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
   const printArt=useMemo(()=><BoardArt devices={project.devices} project={project} routeSnapshot={routeSnapshot} print />,[project,routeSnapshot]);
   const printBox=printPoints.length?(()=>{const x=Math.min(...printPoints.map(p=>p.x))-10,y=Math.min(...printPoints.map(p=>p.y))-10;return `${x} ${y} ${Math.max(...printPoints.map(p=>p.x))-x+10} ${Math.max(...printPoints.map(p=>p.y))-y+10}`;})():`0 0 ${enclosure.width} ${enclosure.height}`;
 
-  useEffect(() => {if(home)return;let active=true;const timer=window.setTimeout(()=>{saveProjectLocal(project).then(ok=>{if(active)setAutosave(ok);});},120);return()=>{active=false;window.clearTimeout(timer);};}, [project,home]);
+  useEffect(() => {if(home||!localReady)return;let active=true;const timer=window.setTimeout(()=>{saveProjectLocal(project).then(ok=>{if(active)setAutosave(ok);});},120);return()=>{active=false;window.clearTimeout(timer);};}, [project,home,localReady]);
+
+  useEffect(() => {
+    if (!embedded || initial !== null) return;
+    let active = true;
+    void readLocalProject().then(({project: saved, corrupted}) => {
+      if (!active) return;
+      if (corrupted) {
+        setError('Локальная копия повреждена и не перезаписана. Откройте файл или создайте новый проект.');
+        return;
+      }
+      if (saved) installProject(saved, null, false);
+      // Чтение завершено: дальше автосохранение безопасно (копии не было —
+      // будет записано текущее состояние, была — уже установлена installProject).
+      setLocalReady(true);
+    });
+    return () => { active = false; };
+  }, [embedded, initial]);
   useEffect(()=>{setCatalogLimit(100);setExpandedGroups({});},[brand,category,search,library,catalogOrder]);
   useEffect(() => {
     if (!notice) return;
@@ -588,7 +620,7 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
     adoptProject({panel:next,electrical:ifc?.electrical??null,ifcBytes:ifc?.ifcBytes??null,ifcName:ifc?.ifcName??null});
     setProjectKey(key=>key+1);
     setClipboard(null);pointer.current=null;
-    setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();
+    setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();setLocalReady(true);
   }
   function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
   function saveFile(saveAs=false){
@@ -596,7 +628,15 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
     const title=(document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;
     const snapshot=title===project.title?project:{...project,title};
     if(!nativeFiles){download(filename(snapshot.title)+'.json',JSON.stringify(snapshot,null,2),'application/json;charset=utf-8');if(snapshot!==project)setProject(snapshot);dirty.current=false;setNotice('Файл проекта скачан');return;}
-    void fileOperation(async()=>{const result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),saveAs||!nativeFile);if(!result)return;if(snapshot!==project)setProject(snapshot);setNativeFile(result);dirty.current=false;setNotice('Проект сохранён: '+result);refreshRecents();});
+    void fileOperation(async()=>{
+      const savedProject=projectRef.current, savedRevision=revisionRef.current;
+      const result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),saveAs||!nativeFile);
+      if(!result)return;
+      if(!isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current)){
+        setNotice('Файл записан, но во время сохранения были правки — сохраните ещё раз.');return;
+      }
+      if(snapshot!==project)setProject(snapshot);setNativeFile(result);dirty.current=false;setNotice('Проект сохранён: '+result);refreshRecents();
+    });
   }
   function chooseOpen(recent?:number){
     if(recent!==undefined){const item=recents[recent];if(item&&/\.dinproj$/i.test(item.path)){chooseOpenDinproj(recent);return;}}
@@ -618,10 +658,14 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
     void fileOperation(async()=>{
+      const savedProject=projectRef.current, savedRevision=revisionRef.current;
       const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName},{parseProject});
       if(!nativeFiles){downloadBinary(filename(snapshot.title)+'.dinproj',bytes,'application/octet-stream');if(snapshot!==project)setProject(snapshot);dirty.current=false;setNotice('Проект DINPROJ скачан');return;}
       const result=await nativeFiles!.saveDinproj(bytesToBase64(bytes),filename(snapshot.title),saveAs||!nativeFile);
       if(!result)return;
+      if(!isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current)){
+        setNotice('Файл DINPROJ записан, но во время сохранения были правки — сохраните ещё раз.');return;
+      }
       if(snapshot!==project)setProject(snapshot);
       setNativeFile(result);dirty.current=false;setNotice('Проект DINPROJ сохранён: '+result);refreshRecents();
     });
@@ -667,6 +711,10 @@ export function App({initial,embeddedRoutingCatalog,slots,generation = 1}:PanelE
         const opener=fileMenu?fileMoreRef.current:newMenuRef.current;
         setFileMenu(false);setNewMenu(false);opener?.focus();return;
       }
+      // Модальный диалог (включая палитру оболочки) перехватывает клавиши:
+      // фоновая команда не должна исполняться за открытым окном. Escape
+      // остаётся доступен для закрытия самого диалога.
+      if(document.querySelector('[role="dialog"], .overlay')&&event.key!=='Escape')return;
       if(busyRef.current){event.preventDefault();return;}
       if(event.ctrlKey||event.metaKey){if(event.code==='KeyO'){event.preventDefault();chooseOpen();return;}if(event.code==='KeyS'){event.preventDefault();saveFile(event.shiftKey);return;}}
       if(home)return;

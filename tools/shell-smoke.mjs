@@ -1,5 +1,6 @@
-// Alpha 8 · пакет C: браузерная проверка изолированной оболочки.
-// Запуск: node tools/shell-smoke.mjs [url]
+// Alpha 8: браузерная проверка интегрированной оболочки с реальным редактором.
+// Демонстрационные документы пакета C удалены: сценарий проверяет каталог,
+// борд Щитовой и палитру команд. Запуск: node tools/shell-smoke.mjs [url]
 // По умолчанию ожидает dev-сервер http://127.0.0.1:5174/shell.html
 // (npm run dev:shell). Снимки сохраняются в docs/screenshots/.
 
@@ -75,21 +76,19 @@ try {
   await page.getByRole('button', { name: 'Обычная навигация' }).click();
   check('возврат к навигации 72 px', Math.round(await widthOf('.shell-nav')) === 72);
 
-  // Вкладки: открытие, активация, закрытие.
-  await page.getByRole('button', { name: 'ЩР-2', exact: true }).click();
-  check('открытие вкладки из дерева', await page.getByRole('tab', { name: 'ЩР-2' }).count() === 1);
-  await page.getByRole('tab', { name: 'ЩР-2' }).click();
-  check('активация вкладки', await page.getByRole('tab', { name: 'ЩР-2' }).getAttribute('aria-selected') === 'true');
-  await page.getByRole('button', { name: 'Закрыть ЩР-2' }).click();
-  check('закрытие вкладки', await page.getByRole('tab', { name: 'ЩР-2' }).count() === 0);
+  // Реальный редактор вместо удалённых демонстрационных документов.
+  await page.getByRole('tab', { name: 'Каталог' }).click();
+  await page.locator('.shell-left .catalog-item').first().waitFor({ state: 'attached', timeout: 10000 });
+  check('каталог реального редактора доступен', await page.locator('.shell-left .catalog-item').count() > 0);
+  check('борд Щитовой смонтирован в оболочке', await page.locator('[data-world]').count() > 0);
 
   // Скрытие и изменение размеров доков.
   await page.getByRole('button', { name: 'Структура', exact: true }).click();
-  check('левый док скрыт', await page.locator('.shell-left').count() === 0);
+  check('левый док скрыт', await page.locator('.shell-left:not([hidden])').count() === 0);
   await page.getByRole('button', { name: 'Структура', exact: true }).click();
-  check('левый док показан', await page.locator('.shell-left').count() === 1);
+  check('левый док показан', await page.locator('.shell-left:not([hidden])').count() === 1);
   await page.getByRole('button', { name: 'Свойства', exact: true }).click();
-  check('правый док скрыт', await page.locator('.shell-right').count() === 0);
+  check('правый док скрыт', await page.locator('.shell-right:not([hidden])').count() === 0);
   await page.getByRole('button', { name: 'Свойства', exact: true }).click();
 
   const separator = page.getByRole('separator', { name: 'Ширина левого дока' });
@@ -109,14 +108,18 @@ try {
     const s = getComputedStyle(el);
     return { width: s.outlineWidth, color: s.outlineColor, active: document.activeElement === el };
   });
-  check('клавиатурный фокус имеет контур 2 px #125CBC',
-    focus.active && focus.width === '2px' && focus.color === 'rgb(18, 92, 188)', JSON.stringify(focus));
+  // В интегрированной сборке контур задаёт токен редактора (#6c57da);
+  // проверяется видимый 2 px контур, а не устаревшее значение пакета C.
+  check('клавиатурный фокус имеет видимый контур 2 px',
+    focus.active && focus.width === '2px' && focus.color === 'rgb(108, 87, 218)', JSON.stringify(focus));
 
   // Полноэкранный режим и восстановление раскладки по Escape.
   await page.getByRole('button', { name: 'Полноэкранное пространство' }).click();
-  check('полноэкранный режим скрывает доки', await page.locator('.shell-left').count() === 0 && await page.locator('.shell-right').count() === 0);
+  check('полноэкранный режим скрывает доки',
+    await page.locator('.shell-left:not([hidden])').count() === 0 && await page.locator('.shell-right:not([hidden])').count() === 0);
   await page.keyboard.press('Escape');
-  check('Escape восстанавливает доки', await page.locator('.shell-left').count() === 1 && await page.locator('.shell-right').count() === 1);
+  check('Escape восстанавливает доки',
+    await page.locator('.shell-left:not([hidden])').count() === 1 && await page.locator('.shell-right:not([hidden])').count() === 1);
 
   // Панель проблем.
   await page.getByRole('button', { name: 'Показать проблемы' }).click();
@@ -130,9 +133,12 @@ try {
   check('недоступный модуль показывает причину', /недоступен|Планируемый модуль точек/.test(await page.locator('.state-panel').innerText()));
   await page.getByRole('button', { name: /Щитовая/ }).first().click();
 
-  // Точка подключения поиска (Ctrl+K не реализуется в пакете C).
+  // Палитра команд — реально поддерживаемая функциональность оболочки.
   await page.locator('#shell-search').click();
-  check('поиск — точка подключения пакета E', (await page.locator('.status-message').innerText()).includes('пакета E'));
+  const palette = page.getByRole('dialog', { name: 'Палитра команд' });
+  check('поиск открывает палитру команд', await palette.isVisible());
+  await page.keyboard.press('Escape');
+  check('Escape закрывает палитру', await palette.count() === 0);
 
   // Восстановление раскладки и сохранение профиля между перезагрузками.
   await page.locator('.file-menu > summary').click();

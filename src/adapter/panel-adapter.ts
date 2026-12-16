@@ -465,4 +465,3 @@ export function createPanelAdapter(options: PanelAdapterOptions = {}): LivePanel
 
   return adapter;
 }
-

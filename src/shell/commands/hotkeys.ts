@@ -60,7 +60,7 @@ export function commandIdForShortcut(shortcut: string): string | null {
   return SHORTCUT_COMMANDS[shortcut] ?? null;
 }
 
-export function routeKey(event: HotkeyEvent, paletteOpen: boolean): KeyRoute {
+export function routeKey(event: HotkeyEvent, paletteOpen: boolean, modalOpen = false): KeyRoute {
   if (paletteOpen) {
     if (event.key === 'ArrowUp') return 'up';
     if (event.key === 'ArrowDown') return 'down';
@@ -68,6 +68,9 @@ export function routeKey(event: HotkeyEvent, paletteOpen: boolean): KeyRoute {
     if (event.key === 'Escape') return 'close';
     return 'none';
   }
+  // Модальный диалог редактора имеет приоритет: только Escape доходит до него,
+  // фоновые команды (Delete, Ctrl+Z/Y/O/S) при открытом диалоге не маршрутизируются.
+  if (modalOpen) return event.key === 'Escape' ? 'escape' : 'none';
   if (isEditableTarget(event.target)) return 'editable';
   if (event.key === 'Escape') return 'escape';
   return shortcutOf(event) ? 'shortcut' : 'none';

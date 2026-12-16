@@ -103,6 +103,23 @@ export function localId(value: string): LocalId {
   return token(value, 'localId') as LocalId;
 }
 
+/**
+ * Идентификатор уже существующего объекта загруженного проекта. Старые проекты
+ * содержат ID с пробелами и кириллицей (например, `QF 1`): перенумеровывать их
+ * нельзя, иначе участятся ссылки проводов. Однозначность составного ключа
+ * дают projectId/documentId/kind и encodeURIComponent в objectKey, поэтому здесь
+ * проверяется только пригодность строки как VALUE ключа, а не её «новизна».
+ */
+export function existingLocalId(value: string): LocalId {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_ID_LENGTH) {
+    throw new Error('localId: недопустимая длина идентификатора.');
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error('localId: недопустимые символы идентификатора.');
+  }
+  return value as LocalId;
+}
+
 export function commandId(value: string): CommandId {
   return token(value, 'commandId') as CommandId;
 }

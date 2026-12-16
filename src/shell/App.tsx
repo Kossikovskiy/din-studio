@@ -10,7 +10,7 @@ import {
   type SelectionOrigin,
 } from '../adapter/contract.ts';
 import {
-  documentId, documentRevision, generation, localId, projectId, projectRevision,
+  documentId, documentRevision, existingLocalId, generation, projectId, projectRevision,
 } from '../adapter/guards.ts';
 import { createPanelAdapter, type LivePanelAdapter } from '../adapter/panel-adapter.ts';
 import {
@@ -121,8 +121,10 @@ export function App() {
   const previousDocks = useRef<{ left: boolean; right: boolean }>({ left: true, right: true });
   const mountedRef = useRef(false);
   const paletteReturnFocus = useRef<HTMLElement | null>(null);
-  const pendingSelection = useRef<SelectionOrigin | null>(null);
+  // Храним ключ запрошенного выбора: эхо подавляем только для того же объекта.
+  const pendingSelection = useRef<string | null>(null);
   const lastSelectionKey = useRef('');
+  const lastGeneration = useRef<number | null>(null);
   const actionsRef = useRef<CommandActions | null>(null);
   const integration = useMemo(() => createShellIntegration(), []);
   const adapter = useMemo<LivePanelAdapter>(() => createPanelAdapter(), []);
@@ -151,9 +153,9 @@ export function App() {
     if (!current) return;
     const ref: ObjectRef = {
       projectId: SHELL_PROJECT, documentId: PANEL_DOCUMENT,
-      kind, localId: localId(id),
+      kind, localId: existingLocalId(id),
     };
-    pendingSelection.current = origin;
+    pendingSelection.current = `${kind}:${id}`;
     if (origin !== 'canvas') focusObject(kind, id);
     void adapter.select({ document: documentRef(generation(current.generation)), ref, origin });
   }
@@ -329,22 +331,33 @@ export function App() {
   // Выбор на холсте публикуется через адаптер один раз; выбор из дерева/палитры
   // помечен origin и не возвращается в контур повторно.
   useEffect(() => {
+    const gen = editorInfo?.generation ?? null;
+    if (lastGeneration.current !== null && lastGeneration.current !== gen) {
+      // Смена документа/поколения: отложенный выбор относился к старой ревизии.
+      pendingSelection.current = null;
+      lastSelectionKey.current = '';
+    }
+    lastGeneration.current = gen;
     const selection = editorInfo?.selection;
     const key = selection?.kind && selection.id ? `${selection.kind}:${selection.id}` : '';
     if (key === lastSelectionKey.current) return;
     lastSelectionKey.current = key;
-    if (pendingSelection.current) { pendingSelection.current = null; return; }
+    if (pendingSelection.current !== null) {
+      const pending = pendingSelection.current;
+      pendingSelection.current = null;
+      if (pending === key) return; // эхо выбора из дерева/палитры
+    }
     if (!adapterReady || !editorInfo) return;
     const ref: ObjectRef | null = selection?.kind && selection.id
       ? {
         projectId: SHELL_PROJECT, documentId: PANEL_DOCUMENT,
-        kind: selection.kind, localId: localId(selection.id),
+        kind: selection.kind, localId: existingLocalId(selection.id),
       }
       : null;
     void adapter.select({
       document: documentRef(generation(editorInfo.generation)), ref, origin: 'canvas',
     });
-  }, [editorInfo?.selection.kind, editorInfo?.selection.id, adapterReady, adapter]);
+  }, [editorInfo?.selection.kind, editorInfo?.selection.id, editorInfo?.generation, adapterReady, adapter]);
 
   const hits = useMemo(() => searchCommands(definitions, paletteQuery), [definitions, paletteQuery]);
   const groups = useMemo(() => groupHits(hits), [hits]);
@@ -353,7 +366,10 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const route = routeKey(event, paletteOpen);
+      // Палитра — поддерживаемый диалог оболочки; остальные модалки принадлежат
+      // редактору и перехватывают клавиши сами.
+      const modalOpen = !paletteOpen && Boolean(document.querySelector('[role="dialog"], .overlay'));
+      const route = routeKey(event, paletteOpen, modalOpen);
       if (route === 'up' || route === 'down') {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -377,6 +393,7 @@ export function App() {
         return;
       }
       if (route === 'escape') {
+        if (modalOpen) return; // Escape закрывает модалку редактора, не меняя раскладку
         if (layoutRef.current.fullscreen) {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -414,7 +431,7 @@ export function App() {
 
   return (
     <div className="shell-app">
-      <PanelEditor initial={null} slots={editorSlots} generation={info?.generation ?? 1} />
+      <PanelEditor initial={null} slots={editorSlots} />
       <TopBar
         title={info?.title ?? ''}
         dirty={Boolean(info?.dirty)}
