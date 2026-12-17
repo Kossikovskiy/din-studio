@@ -92,7 +92,11 @@ v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portabl
 
 - [ ] Portable Windows (`gigachat/dev`): данные рядом с EXE, явный флаг режима, закрепление, fallback, атомарная запись, защита путей. PoC.
 - [ ] SVG/производительность (`perf/large-boards`): замеры 200/500/1000 устройств, culling/LOD, причина задержек drag (инвалидация кэша по identity). Исследование, FPS в браузере не измерен.
-- [ ] DINPROJ (`deepseek/dinproj-format`): контейнер `.dinproj`, формат **не утверждён**, в редактор не подключён.
+- [ ] DINPROJ (`deepseek/dinproj-format`): контейнер `.dinproj`. Формат v3
+  (реестр оборудования) реализован в ветке `alpha8/unified-equipment-library-j`
+  (`ALPHA8-J2-B`), в `main` не влит: спецификация — `docs/specs/DINPROJ-v3.md`,
+  решения — `docs/adr/adr-0002-alpha-compatibility.md`,
+  `docs/adr/adr-0003-dinproj-v3-storage.md`.
 - [ ] PixiJS-рендерер (`deepseek/pixi-renderer`): сравнение с SVG до 5000 аппаратов, бенчмарки v2. Не интегрировано.
 - [ ] IFC/3D (`deepseek/ifc-viewer`): web-ifc + Three.js на CC0-фикстурах и IfcOpenHouse. Материал для ADR, не решение.
 - [ ] OSS CI (`gigachat/oss-infrastructure`): workflow CI/Desktop, шаблоны, Dependabot. На GitHub ещё не запускалось; локальные команды проверены.
@@ -104,6 +108,9 @@ v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portabl
 ## Разделение «реализовано / запланировано / экспериментально»
 
 - Реализовано и выпущено: только Щитовая v0.4.x (история версий — `CHANGELOG.md`).
-- Запланировано: всё из P1/P2+, ADR-решения, платформенный слой, `.dinproj`. Не выдавать за реализованное.
+- Запланировано: всё из P1/P2+, ADR-решения, платформенный слой. Не выдавать за реализованное.
+- В ветке (не в `main`): `DINPROJ v3` с проектным реестром оборудования
+  (`ALPHA8-J2-B`, ветка `alpha8/unified-equipment-library-j`); приёмка — только
+  после ревью и решения владельца.
 - Экспериментально (`poc/`, `docs/research/`, `docs/integrations/`): не релизы, не интегрированы в основной редактор, не доказательство общей безопасности IPC/WebView.
 - Геометрия и спецификация не являются проверкой электрической безопасности.
