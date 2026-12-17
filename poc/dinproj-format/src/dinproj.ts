@@ -39,7 +39,12 @@ export type DinprojDirectory = (typeof DINPROJ_DIRECTORIES)[number];
 
 const MANIFEST_NAME = 'manifest.json';
 const PROJECT_NAME = 'project.json';
-const RESERVED_ROOT_FILES: ReadonlySet<string> = new Set([MANIFEST_NAME, PROJECT_NAME]);
+// ALPHA8-J2-B: v3 stores the project-level file at the same root path and the
+// document relations next to the manifest. The v1 helpers below never write
+// `relations.json`; accepting it as a reserved root file only broadens reading
+// of containers that were written by another schema version.
+const RELATIONS_NAME = 'relations.json';
+const RESERVED_ROOT_FILES: ReadonlySet<string> = new Set([MANIFEST_NAME, PROJECT_NAME, RELATIONS_NAME]);
 
 export interface DinprojManifest {
   format: typeof DINPROJ_FORMAT;
@@ -837,4 +842,108 @@ export async function inspectDinproj(
     projectBytes: projectEntry.uncompressedSize,
     totalUncompressedBytes: entries.reduce((sum, entry) => sum + entry.uncompressedSize, 0),
   };
+}
+
+// ------------------------------------------------------- generic archive API
+//
+// ALPHA8-J2-B. Another project schema (v3) needs the same validated ZIP layer
+// but a different manifest. These helpers expose the primitives used by the v1
+// functions above without changing their behaviour: names are validated by
+// `validateEntryPath`, duplicate names are rejected case-insensitively, and a
+// read is bounded by an explicit per-entry limit plus the caller's own budget.
+
+export interface ArchiveFileInput {
+  readonly name: string;
+  readonly data: Uint8Array | string;
+}
+
+export interface ArchiveEntryInfo {
+  readonly name: string;
+  readonly directory: boolean;
+  readonly method: 0 | 8;
+  readonly crc32: number;
+  readonly uncompressedSize: number;
+}
+
+export interface PackArchiveOptions {
+  readonly createdAt?: string;
+  readonly limits?: Partial<DinprojLimits>;
+}
+
+export async function packArchiveFiles(
+  files: readonly ArchiveFileInput[],
+  options: PackArchiveOptions = {},
+): Promise<Uint8Array> {
+  const limits = resolveLimits(options.limits);
+  const entries: OutEntry[] = [];
+  const names = new Set<string>();
+  let total = 0;
+  for (const file of files) {
+    const { name, directory } = validateEntryPath(file.name, limits);
+    if (directory) throw new DinprojError('Файл архива не может быть каталогом: ' + name);
+    const key = name.toLowerCase();
+    if (names.has(key)) throw new DinprojError('Повторяющееся имя записи: ' + name);
+    names.add(key);
+    const data = typeof file.data === 'string' ? utf8(file.data) : file.data;
+    total += data.length;
+    if (total > limits.maxTotalBytes) throw new DinprojError('Распакованные данные превышают допустимый размер.');
+    const encoded = await encodePayload(data);
+    entries.push({
+      name,
+      directory: false,
+      method: encoded.method,
+      crc32: crc32(data),
+      uncompressedSize: data.length,
+      payload: encoded.payload,
+    });
+  }
+  const bytes = buildArchive(entries, options.createdAt ?? new Date().toISOString());
+  if (bytes.length > limits.maxArchiveBytes) throw new DinprojError('Архив превышает допустимый размер.');
+  return bytes;
+}
+
+/** Read-only view of an archive: no entry is inflated until `read` is called. */
+export class DinprojArchive {
+  // Explicit fields instead of constructor parameter properties: the project
+  // tests load sources with `stripTypeScriptTypes`, which rejects that syntax.
+  private readonly bytes: Uint8Array;
+  private readonly entries: CentralEntry[];
+  readonly names: readonly string[];
+
+  private constructor(bytes: Uint8Array, entries: CentralEntry[], names: readonly string[]) {
+    this.bytes = bytes;
+    this.entries = entries;
+    this.names = names;
+  }
+
+  static open(input: Uint8Array | ArrayBuffer, limits: Partial<DinprojLimits> = {}): DinprojArchive {
+    const resolved = resolveLimits(limits);
+    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    const { entries } = readIndex(bytes, resolved);
+    return new DinprojArchive(bytes, entries, entries.map(entry => entry.name));
+  }
+
+  has(name: string): boolean {
+    return this.entries.some(entry => entry.name === name && !entry.directory);
+  }
+
+  info(name: string): ArchiveEntryInfo | undefined {
+    const entry = this.entries.find(item => item.name === name && !item.directory);
+    if (!entry) return undefined;
+    return {
+      name: entry.name,
+      directory: entry.directory,
+      method: entry.method as 0 | 8,
+      crc32: entry.crc32,
+      uncompressedSize: entry.uncompressedSize,
+    };
+  }
+
+  /** Inflates one declared entry with a hard limit and CRC check. */
+  async read(name: string, limit: number): Promise<Uint8Array | null> {
+    const entry = this.entries.find(item => item.name === name && !item.directory);
+    if (!entry) return null;
+    if (!Number.isFinite(limit) || limit <= 0) throw new DinprojError('Некорректный лимит записи.');
+    return extractEntry(this.bytes, entry, limit);
+  }
 }

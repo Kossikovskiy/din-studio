@@ -13,6 +13,7 @@ const asData = source => 'data:text/javascript;base64,'
   + Buffer.from(stripTypeScriptTypes(source, { mode: 'strip' })).toString('base64');
 
 const typesUrl = asData(read('library/types.ts'));
+const canonicalUrl = asData(read('shared/canonical.ts'));
 const modelSource = read('model.ts')
   .replace("import equipmentLibrary from './equipment-library.json';", `const equipmentLibrary = ${equipment};`)
   .replace("import terminalCatalogData from './terminal-catalog.json';", `const terminalCatalogData = ${terminals};`);
@@ -20,6 +21,7 @@ const modelUrl = asData(modelSource);
 const librarySource = read('library/unified-library.ts')
   .replace("import equipmentLibrary from '../equipment-library.json';", `const equipmentLibrary = ${equipment};`)
   .replace("import * as editor from '../model';", `import * as editor from '${modelUrl}';`)
+  .replace("from '../shared/canonical'", `from '${canonicalUrl}'`)
   .replaceAll("from './types'", `from '${typesUrl}'`);
 const libraryUrl = asData(librarySource);
 
@@ -30,8 +32,12 @@ const raw = JSON.parse(equipment);
 test('единый индекс: записи всех источников без дублирования данных', () => {
   const index = lib.getLibraryIndex();
   assert.equal(index.format, 'din-studio-equipment-library');
-  assert.equal(index.version, 1);
-  assert.equal(index.revision, 'alpha8-j.1');
+  assert.equal(index.version, 3);
+  // J2-B: ревизия содержимого детерминирована, а не статическая строка.
+  assert.match(index.revision, /^[0-9a-f]{16}$/);
+  lib.invalidateLibraryIndex();
+  assert.equal(lib.getLibraryIndex().revision, index.revision,
+    'перестроение индекса не должно менять ревизию неизменённого каталога');
   assert.equal(index.records.length, 441, '44 базовые + 29 архивные + 368 terminal-записей');
   const statuses = index.records.reduce((acc, r) => (acc[r.status] = (acc[r.status] || 0) + 1, acc), {});
   assert.deepEqual(statuses, { generated: 368, current: 44, legacy: 29 });
@@ -136,7 +142,7 @@ test('отсутствующая и изменившаяся запись биб
   const model = index.records[0];
   const stale = { ...lib.createInstance(
     { id: 'stale', model: model.id, x: 1, y: 2, label: 'S1', notes: '' }, undefined, index),
-    modelRevision: model.revision - 1 };
+    modelRevision: 'stale-content-revision' };
   const changed = lib.resolveInstance(stale, { index });
   assert.equal(changed.kind, 'changed');
   assert.equal(changed.record.id, model.id);

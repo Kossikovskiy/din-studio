@@ -11,12 +11,14 @@ const terminals = read('terminal-catalog.json');
 const asData = source => 'data:text/javascript;base64,'
   + Buffer.from(stripTypeScriptTypes(source, { mode: 'strip' })).toString('base64');
 const typesUrl = asData(read('library/types.ts'));
+const canonicalUrl = asData(read('shared/canonical.ts'));
 const modelUrl = asData(read('model.ts')
   .replace("import equipmentLibrary from './equipment-library.json';", `const equipmentLibrary = ${equipment};`)
   .replace("import terminalCatalogData from './terminal-catalog.json';", `const terminalCatalogData = ${terminals};`));
 const libraryUrl = asData(read('library/unified-library.ts')
   .replace("import equipmentLibrary from '../equipment-library.json';", `const equipmentLibrary = ${equipment};`)
   .replace("import * as editor from '../model';", `import * as editor from '${modelUrl}';`)
+  .replace("from '../shared/canonical'", `from '${canonicalUrl}'`)
   .replaceAll("from './types'", `from '${typesUrl}'`));
 
 const editor = await import(modelUrl);

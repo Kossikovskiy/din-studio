@@ -7,14 +7,21 @@
 import equipmentLibrary from '../equipment-library.json';
 import * as editor from '../model';
 import * as contract from './types';
+import { contentRevision } from '../shared/canonical';
 import type {
-  BomData, ElectricalContact, EntityRef, EquipmentInstance, InstanceSnapshot,
-  LibraryIndex, LibraryPatch, LibraryRecord, MissingPolicy, MountingData,
-  PatchOutcome, PatchResult, PatchStatus, ProjectOverride, Representation,
-  ResolutionOutcome, SkuLookup, SourceRef, TechnicalData,
+  BomData, ElectricalContact, EntityRef, EquipmentInstance, InstanceResolutionState,
+  InstanceSnapshot, LibraryIndex, LibraryPatch, LibraryRecord, MissingPolicy, MountingData,
+  PatchOutcome, PatchResult, PatchStatus, ProjectOverride, Representation, ResolutionOutcome,
+  SkuLookup, SourceRef, TechnicalData,
 } from './types';
 
-export const LIBRARY_REVISION = 'alpha8-j.1';
+/**
+ * Версия контракта библиотеки (формат записи), версия формата проекта и
+ * ревизия содержимого — разные величины (J2-B §9). Здесь остаётся только
+ * контракт; ревизия индекса вычисляется из содержимого, а runtime-токен
+ * инвалидации — `editor.catalogRevision()`.
+ */
+export const LIBRARY_CONTRACT_VERSION = contract.LIBRARY_VERSION;
 
 const normalizeId = (id: string): string => String(id || '').replace(/^glaydino-/, 'visio-');
 const text = (value: unknown, fallback = ''): string =>
@@ -128,8 +135,9 @@ function toRecord(model: editor.Model, status: LibraryRecord['status']): Library
   const rawId = [...equipmentLibrary.models, ...equipmentLibrary.legacyModels]
     .find(item => normalizeId(item.id) === model.id)?.id;
   if (rawId && rawId !== model.id) aliases.add(rawId);
-  return {
-    id: model.id, legacyIds: [...aliases], version: 1, revision: 1, status,
+  const base: Omit<LibraryRecord, 'contentRevision'> = {
+    id: model.id, legacyIds: [...aliases], version: contract.LIBRARY_VERSION,
+    revision: 1, status,
     manufacturer, series, category: entity(categoryName, categoryName),
     type: entity(typeName, typeName), name: model.name, code: model.code,
     technical, mounting, contacts,
@@ -138,6 +146,10 @@ function toRecord(model: editor.Model, status: LibraryRecord['status']): Library
     variants: editor.equipmentVariants(model).map(v => v.id),
     ...(model.familyId ? { familyId: model.familyId } : {}),
   };
+  // contentRevision не включает порядковый `revision`: это хеш содержимого, а не
+  // счётчик исправлений. Одинаковый каталог даёт одинаковую ревизию при
+  // перезапуске; изменение одной записи не меняет ревизии остальных (REV-J2A-008).
+  return { ...base, contentRevision: contentRevision(base) };
 }
 
 /**
@@ -175,9 +187,12 @@ export function buildLibraryIndex(): LibraryIndex {
       : legacyIds.has(model.id) ? 'legacy' : 'generated';
     return toRecord(model, status);
   });
+  // Ревизия содержимого библиотеки (не версия контракта и не runtime-токен):
+  // хеш самих записей. Одинаковый каталог после перезапуска даёт ту же ревизию.
+  const revision = contentRevision(records);
   return freezeDeep({
     format: contract.LIBRARY_FORMAT, version: contract.LIBRARY_VERSION,
-    revision: LIBRARY_REVISION,
+    revision,
     manufacturers: uniqueEntities(records.map(r => r.manufacturer)),
     series: uniqueEntities(records.map(r => r.series)),
     categories: uniqueEntities(records.map(r => r.category)),
@@ -268,7 +283,13 @@ export function getRepresentation(id: string, kind: contract.RepresentationKind,
 
 // --- Экземпляры: ссылка на общую модель + параметры проекта -----------------
 
-export function createInstance(device: editor.Device, libraryRevision = LIBRARY_REVISION, index?: LibraryIndex): EquipmentInstance {
+/**
+ * Экземпляр строится из размещённого устройства. Параметры проекта остаются
+ * принадлежностью документа модуля; здесь фиксируются ссылка на модель, её
+ * ревизия содержимого и автономный снимок. Ревизия общего индекса в экземпляр
+ * не копируется: она принадлежит индексу (J2-B §9).
+ */
+export function createInstance(device: editor.Device, index?: LibraryIndex): EquipmentInstance {
   const idx = index ?? getLibraryIndex();
   const modelId = normalizeId(device.model);
   // Мёртвая ветка `getModel ?? deviceModel` устранена: deviceModel — единственный
@@ -276,6 +297,11 @@ export function createInstance(device: editor.Device, libraryRevision = LIBRARY_
   const effective = editor.deviceModel(device);
   const record = getLibraryRecord(modelId, idx);
   const contacts = effective ? toContacts(effective.contacts || []) : [];
+  const artwork = effective?.artwork ? {
+    x: finite(effective.artwork.x), y: finite(effective.artwork.y),
+    width: finite(effective.artwork.width), height: finite(effective.artwork.height),
+    image: effective.artwork.image,
+  } : undefined;
   const snapshot: InstanceSnapshot = effective
     ? {
         name: effective.name, code: effective.code, category: effective.category,
@@ -283,6 +309,7 @@ export function createInstance(device: editor.Device, libraryRevision = LIBRARY_
         prefix: text(effective.prefix, 'X'), graphic: effective.graphic === true,
         din: effective.din === true,
         ...(contacts.length ? { contacts } : {}),
+        ...(artwork ? { artwork } : {}),
       }
     : { name: device.label || modelId, code: '', category: '', width: 0, height: 0 };
   const overrides: ProjectOverride = clone({
@@ -297,19 +324,19 @@ export function createInstance(device: editor.Device, libraryRevision = LIBRARY_
     ...(device.mountId ? { mountId: device.mountId } : {}),
   });
   return {
-    instanceId: device.id, modelId, modelVersion: 1,
-    modelRevision: record?.revision ?? 0, libraryRevision,
+    instanceId: device.id, modelId, modelVersion: contract.LIBRARY_VERSION,
+    modelRevision: record?.contentRevision ?? '',
     overrides, snapshot: clone(snapshot),
   };
 }
 
-/** Экземпляр переносимого проекта: только ссылка, ревизия и параметры. */
+/** Экземпляр переносимого проекта: только ссылка, ревизия и параметры.
+ *  Формат v2 (ALPHA8-J2-B): ревизия модели — строковый хеш содержимого. */
 export function serializeInstance(instance: EquipmentInstance): Record<string, unknown> {
   return {
-    format: 'din-studio-equipment-instance', version: 1,
+    format: 'din-studio-equipment-instance', version: 2,
     instanceId: instance.instanceId, modelId: instance.modelId,
     modelVersion: instance.modelVersion, modelRevision: instance.modelRevision,
-    libraryRevision: instance.libraryRevision,
     overrides: clone(instance.overrides), snapshot: clone(instance.snapshot),
   };
 }
@@ -348,10 +375,10 @@ export function readInstance(raw: unknown): EquipmentInstance {
     ? valid.overrides as Record<string, unknown> : undefined;
   const snapshot = valid?.snapshot && typeof valid.snapshot === 'object' && !Array.isArray(valid.snapshot)
     ? valid.snapshot as Record<string, unknown> : undefined;
-  if (!valid || valid.format !== 'din-studio-equipment-instance' || valid.version !== 1
-    || typeof valid.instanceId !== 'string' || typeof valid.modelId !== 'string'
-    || typeof valid.modelRevision !== 'number' || !Number.isFinite(valid.modelRevision)
-    || typeof valid.libraryRevision !== 'string'
+  if (!valid || valid.format !== 'din-studio-equipment-instance' || valid.version !== 2
+    || typeof valid.instanceId !== 'string' || !valid.instanceId
+    || typeof valid.modelId !== 'string' || !valid.modelId
+    || typeof valid.modelRevision !== 'string' || valid.modelRevision.length > 64
     || !overrides || !validOverridesShape(overrides)
     || !snapshot || typeof snapshot.name !== 'string' || typeof snapshot.code !== 'string'
     || typeof snapshot.category !== 'string' || !Number.isFinite(snapshot.width)
@@ -359,16 +386,20 @@ export function readInstance(raw: unknown): EquipmentInstance {
     throw new Error('Некорректная ссылка на оборудование проекта.');
   }
   return {
-    instanceId: valid.instanceId, modelId: normalizeId(valid.modelId), modelVersion: 1,
-    modelRevision: valid.modelRevision, libraryRevision: valid.libraryRevision,
+    instanceId: valid.instanceId, modelId: normalizeId(valid.modelId),
+    modelVersion: contract.LIBRARY_VERSION,
+    modelRevision: valid.modelRevision,
     overrides: clone(overrides) as unknown as ProjectOverride,
     snapshot: clone(snapshot) as unknown as InstanceSnapshot,
   };
 }
 
 /**
- * Разрешение ссылки проекта. `placeholder` даёт рабочую заглушку с тем же ID,
- * `snapshot` — только снимок из проекта, `reject` — отказ без подмены модели.
+ * Разрешение ссылки проекта. Характеристики уже размещённого оборудования не
+ * подменяются автоматически: если библиотека изменилась, экземпляр остаётся на
+ * своей ревизии, а результат получает состояние `changed` и предупреждение.
+ * `placeholder` даёт рабочую заглушку с тем же ID, `snapshot` — только снимок
+ * проекта, `reject` — отказ без подмены модели.
  */
 export function resolveInstance(instance: EquipmentInstance, options: {
   index?: LibraryIndex; policy?: MissingPolicy } = {}): ResolutionOutcome {
@@ -378,36 +409,54 @@ export function resolveInstance(instance: EquipmentInstance, options: {
   const overrides = clone(instance.overrides);
   const snapshot = clone(instance.snapshot);
   if (record) {
-    if (record.revision !== instance.modelRevision) return {
-      kind: 'changed', modelId: record.id, record, overrides, snapshot,
-      warnings: ['Запись библиотеки изменилась с ' + instance.modelRevision + ' на ' + record.revision
-        + '; параметры проекта сохранены, характеристики взяты из текущей записи.'],
+    const state: InstanceResolutionState = record.status === 'custom' ? 'custom'
+      : record.status === 'legacy' ? 'archived'
+      : record.contentRevision === instance.modelRevision ? 'current' : 'changed';
+    if (record.contentRevision !== instance.modelRevision) return {
+      kind: 'changed', state, modelId: record.id, record, overrides, snapshot,
+      warnings: ['Запись библиотеки изменилась (' + record.contentRevision + ' вместо '
+        + instance.modelRevision + '); экземпляр остаётся на сохранённой ревизии. '
+        + 'Замена характеристик выполняется только решением пользователя.'],
     };
-    return { kind: 'resolved', modelId: record.id, record,
+    return { kind: 'resolved', state, modelId: record.id, record,
       overrides, snapshot, warnings: [] };
   }
+  // Запись отсутствует: прежний ID мог быть заменён другой записью (J2-B §10).
+  const replacement = index.records.find(item => item.legacyIds.includes(instance.modelId));
+  const sku = instance.snapshot.code
+    ? lookupBySku(instance.snapshot.code, undefined, index) : undefined;
+  const notes: string[] = ['Оборудование отсутствует в библиотеке.'];
+  if (replacement) notes.push('Найдена замена: ' + replacement.id + '. Применение — только по решению пользователя.');
+  if (sku?.ambiguous) notes.push('Артикул ' + instance.snapshot.code + ' совпадает с несколькими записями.');
+  const state: InstanceResolutionState = replacement ? 'replaced'
+    : sku?.ambiguous ? 'ambiguous' : 'missing';
   if (policy === 'reject') return {
-    kind: 'missing', modelId: instance.modelId, overrides, snapshot,
-    warnings: ['Оборудование отсутствует в библиотеке.'],
+    kind: 'missing', state, modelId: instance.modelId, overrides, snapshot,
+    warnings: notes,
   };
   if (policy === 'snapshot') return {
-    kind: 'missing', modelId: instance.modelId, overrides, snapshot,
-    warnings: ['Оборудование отсутствует в библиотеке; использован снимок проекта.'],
+    kind: 'missing', state, modelId: instance.modelId, overrides, snapshot,
+    warnings: [...notes, 'Использован снимок проекта.'],
   };
   const s = instance.snapshot;
   const placeholder: LibraryRecord = {
-    id: instance.modelId, legacyIds: [], version: 1, revision: 0, status: 'legacy',
+    id: instance.modelId, legacyIds: [], version: contract.LIBRARY_VERSION,
+    revision: 0, contentRevision: '', status: 'legacy',
     manufacturer: { id: 'unknown', name: 'Неизвестный производитель' },
     series: { id: 'unknown', name: 'Без серии' },
     category: entity(s.category || 'Прочее', s.category || 'Прочее'),
     type: entity('Прочее', 'Прочее'), name: s.name, code: s.code,
     technical: { attributes: {}, extra: {} },
     mounting: { width: s.width, height: s.height, prefix: s.prefix ?? 'X',
-      graphic: s.graphic === true, din: s.din === true },
+      graphic: s.graphic === true, din: s.din === true,
+      ...(s.artwork ? { artwork: clone(s.artwork) } : {}) },
     contacts: clone(s.contacts ?? []),
     representations: contract.REPRESENTATION_KINDS.map(kind => {
       if (kind === 'contact' && s.contacts?.length) {
         return { kind, available: true, contacts: clone(s.contacts) };
+      }
+      if (kind === 'panel-mount' && s.artwork) {
+        return { kind, available: true, artwork: clone(s.artwork) };
       }
       return { kind, available: false, reason: 'Запись отсутствует в библиотеке' };
     }),
@@ -416,9 +465,9 @@ export function resolveInstance(instance: EquipmentInstance, options: {
     sources: [{ kind: 'project', title: 'Снимок проекта' }], variants: [],
   };
   return {
-    kind: 'missing', modelId: instance.modelId, record: placeholder,
+    kind: 'missing', state, modelId: instance.modelId, record: placeholder,
     overrides, snapshot,
-    warnings: ['Оборудование отсутствует в библиотеке; создана заглушка с сохранённым ID.'],
+    warnings: [...notes, 'Создана заглушка с сохранённым ID; характеристики взяты из проекта.'],
   };
 }
 
@@ -562,6 +611,10 @@ export function applyConfirmedPatches(index: LibraryIndex, patches: readonly Lib
       continue;
     }
     next = { ...next, revision: next.revision + 1 };
+    // Ревизия содержимого пересчитывается: исправление меняет запись, но не
+    // остальные модели. Порядковый `revision` в хеш не входит.
+    const { contentRevision: _previous, ...content } = next;
+    next = { ...content, contentRevision: contentRevision(content) };
     records = records.map(r => r.id === target.id ? next : r);
     byId.set(target.id, next);
     touched.set(recordId, new Set([...(touched.get(recordId) ?? []), ...paths]));

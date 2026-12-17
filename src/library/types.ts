@@ -6,7 +6,9 @@
 export type LibraryId = string;
 
 export const LIBRARY_FORMAT = 'din-studio-equipment-library' as const;
-export const LIBRARY_VERSION = 1 as const;
+/** Версия контракта библиотеки. Не совпадает с ревизией содержимого и с
+ *  версией формата проекта (ALPHA8-J2-B). */
+export const LIBRARY_VERSION = 3 as const;
 
 /** Все поддерживаемые representation-виды. Отсутствующие не блокируют изделие. */
 export type RepresentationKind =
@@ -99,8 +101,12 @@ export type RecordStatus = 'current' | 'legacy' | 'generated' | 'embedded' | 'cu
 export interface LibraryRecord {
   readonly id: LibraryId;
   readonly legacyIds: readonly LibraryId[];
-  readonly version: 1;
+  readonly version: typeof LIBRARY_VERSION;
+  /** Порядковый номер подтверждённых исправлений записи (AUD-0003), не хеш. */
   readonly revision: number;
+  /** Детерминированная ревизия содержимого записи: меняется только при
+   *  изменении самой записи и одинаковa между запусками (REV-J2A-008). */
+  readonly contentRevision: string;
   readonly status: RecordStatus;
   readonly manufacturer: EntityRef;
   readonly series: EntityRef;
@@ -157,23 +163,40 @@ export interface InstanceSnapshot {
   readonly din?: boolean;
   /** Эффективные контакты переопределений bus/cross/terminalPorts. */
   readonly contacts?: readonly ElectricalContact[];
+  /** Монтажная графика (data-URL) для отрисовки без библиотеки. */
+  readonly artwork?: MountingData['artwork'];
 }
 
-/** Экземпляр изделия в проекте/щите/модуле: ссылка + свои параметры. */
+/** Экземпляр изделия в проекте/щите/модуле: ссылка + свои параметры.
+ *  ALPHA8-J2-B: `modelRevision` — детерминированная ревизия содержимого модели,
+ *  а не порядковый номер исправлений. Ревизия общего индекса здесь больше не
+ *  дублируется: она принадлежит индексу, а не экземпляру. */
 export interface EquipmentInstance {
   readonly instanceId: string;
   readonly modelId: LibraryId;
-  readonly modelVersion: 1;
-  readonly modelRevision: number;
-  readonly libraryRevision: string;
+  readonly modelVersion: typeof LIBRARY_VERSION;
+  /** `contentRevision` модели, на которой зафиксирован экземпляр. */
+  readonly modelRevision: string;
   readonly overrides: ProjectOverride;
   readonly snapshot: InstanceSnapshot;
 }
+
+/** Состояние экземпляра относительно установленной библиотеки (J2-B §10). */
+export type InstanceResolutionState =
+  | 'current'   // запись найдена, ревизия совпадает
+  | 'changed'   // модель изменилась; экземпляр остаётся на своей ревизии
+  | 'missing'   // записи нет; используется снимок проекта
+  | 'archived'  // запись переведена в архив
+  | 'replaced'  // прежний ID связан с действующей записью через legacyIds
+  | 'custom'    // пользовательская фигура проекта
+  | 'ambiguous'; // артикул совпадает с несколькими записями
 
 export type MissingPolicy = 'placeholder' | 'snapshot' | 'reject';
 
 export interface ResolutionOutcome {
   readonly kind: 'resolved' | 'changed' | 'missing';
+  /** Расширенное состояние J2-B: archived/replaced/custom/ambiguous. */
+  readonly state: InstanceResolutionState;
   readonly modelId: LibraryId;
   readonly record?: LibraryRecord;
   readonly overrides: ProjectOverride;

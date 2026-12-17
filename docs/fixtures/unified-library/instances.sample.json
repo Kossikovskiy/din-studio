@@ -1,17 +1,16 @@
 {
   "format": "din-studio-equipment-instances",
-  "version": 1,
-  "note": "Демонстрация переносимости: два экземпляра в разных щитах ссылаются на одну запись библиотеки; полный каталог в проект не копируется.",
-  "libraryRevision": "alpha8-j.1",
+  "version": 2,
+  "note": "ALPHA8-J2-B: два экземпляра в разных щитах ссылаются на одну запись библиотеки по детерминированной ревизии содержимого; полный каталог в проект не копируется.",
+  "libraryRevision": "2b85e2c8acc50324",
   "instances": [
     {
       "format": "din-studio-equipment-instance",
-      "version": 1,
+      "version": 2,
       "instanceId": "board-a-device-1",
       "modelId": "visio-1-808",
-      "modelVersion": 1,
-      "modelRevision": 1,
-      "libraryRevision": "alpha8-j.1",
+      "modelVersion": 3,
+      "modelRevision": "4076907c46b24510",
       "overrides": {
         "x": 20,
         "y": 100,
@@ -29,12 +28,11 @@
     },
     {
       "format": "din-studio-equipment-instance",
-      "version": 1,
+      "version": 2,
       "instanceId": "board-b-device-1",
       "modelId": "visio-1-808",
-      "modelVersion": 1,
-      "modelRevision": 1,
-      "libraryRevision": "alpha8-j.1",
+      "modelVersion": 3,
+      "modelRevision": "4076907c46b24510",
       "overrides": {
         "x": 60,
         "y": 220,

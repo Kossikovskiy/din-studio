@@ -1,7 +1,7 @@
 // ALPHA8-J · публичная точка входа общей библиотеки для модулей приложения.
 export * from './types';
 export {
-  LIBRARY_REVISION, buildLibraryIndex, getLibraryIndex, invalidateLibraryIndex, getLibraryRecord,
+  LIBRARY_CONTRACT_VERSION, buildLibraryIndex, getLibraryIndex, invalidateLibraryIndex, getLibraryRecord,
   findBySku, lookupBySku, getRepresentation, createInstance, serializeInstance, readInstance,
   resolveInstance, applyConfirmedPatches, libraryContract,
 } from './unified-library';
