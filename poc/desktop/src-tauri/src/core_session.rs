@@ -1,5 +1,5 @@
 //! Минимальный типизированный мост между действующим TS-редактором и
-//! Rust Project Core (`din-core`) + хранилищем DINPROJ v2 (`din-storage`).
+//! Rust Project Core (`din-core`) + хранилищем DINPROJ v3 (`din-storage`).
 //!
 //! Модуль не владеет предметной моделью Щитовой: редактор присылает проект как
 //! неизменяемые данные, Core подтверждает снимок и повышает ревизию, хранилище
@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-pub const FORMAT_V2: &str = "dinproj-v2";
+pub const FORMAT_V3: &str = "dinproj-v3";
 const OWNER: &str = "din-studio-core";
 
 /// Ошибка транспорта: стабильный код + сообщение для UI.
@@ -388,7 +388,7 @@ impl CoreSession {
             .map(|document| document.document_revision)
             .unwrap_or(1);
         SessionState {
-            format: FORMAT_V2,
+            format: FORMAT_V3,
             path: self.opened.path.to_string_lossy().into_owned(),
             name: file_name(&self.opened.path),
             project_id: self.opened.container.manifest.project_id.clone(),
@@ -534,8 +534,10 @@ impl CoreSession {
                 self.names.insert(id.clone(), document_name(content, id));
             }
 
-            let links = self.links();
-            let relations = links_to_json(&self.opened.container.manifest.project_id, &links)?;
+            let building_of = building_membership(&self.links());
+            // v3: relations.json — производный индекс принадлежности зданий,
+            // он обязан совпадать с modules, а не со всеми связями Core.
+            let relations = building_relations(&building_of)?;
             let mut records = Vec::with_capacity(description_after.documents.len());
             for meta in &description_after.documents {
                 let id = meta.document_id.to_string();
@@ -570,8 +572,20 @@ impl CoreSession {
                     bytes,
                 });
             }
-            let bytes = din_storage::rebuild(&self.opened.container, container_revision, &records, &relations)
-                .map_err(SessionError::from_diagnostic)?;
+            let project = reconcile_project_json(
+                &self.opened.container,
+                &records,
+                &self.names,
+                &building_of,
+            )?;
+            let bytes = din_storage::rebuild_with_project(
+                &self.opened.container,
+                container_revision,
+                &records,
+                &relations,
+                project.as_deref(),
+            )
+            .map_err(SessionError::from_diagnostic)?;
             self.persist(target, container_revision, &bytes, guard_after, confirmation)
         })();
 
@@ -1157,19 +1171,20 @@ fn relation_target(
     }
 }
 
-fn links_to_json(project_id: &str, links: &[Link]) -> Result<Vec<u8>, SessionError> {
-    let relations: Vec<Value> = links
+/// `relations.json` контейнера v3: только принадлежность щитов зданиям,
+/// выведенная из `project.json`. Другие связи Core здесь не сохраняются.
+fn building_relations(building_of: &BTreeMap<String, String>) -> Result<Vec<u8>, SessionError> {
+    let relations: Vec<Value> = building_of
         .iter()
-        .map(|link| {
+        .map(|(board, building)| {
             json!({
-                "id": link.id,
-                "kind": link.kind,
-                "from": target_json(&link.from),
-                "to": target_json(&link.to),
+                "id": format!("{BUILDING_BOARD_LINK}:{building}:{board}"),
+                "kind": BUILDING_BOARD_LINK,
+                "from": { "documentId": building },
+                "to": { "documentId": board },
             })
         })
         .collect();
-    let _ = project_id;
     serde_json::to_vec(&json!({
         "schema": "dinproj.relations",
         "schemaVersion": 1,
@@ -1178,29 +1193,128 @@ fn links_to_json(project_id: &str, links: &[Link]) -> Result<Vec<u8>, SessionErr
     .map_err(|error| SessionError::new("invalid-content", error.to_string()))
 }
 
-fn target_json(target: &RefTarget) -> Value {
-    match target {
-        RefTarget::Document(document) => json!({ "documentId": document.to_string() }),
-        RefTarget::Object(reference) => json!({
-            "documentId": reference.document_id.to_string(),
-            "localId": reference.local_id.as_str(),
-        }),
-        RefTarget::Local {
-            document_id,
-            local_id,
-            version,
-        } => match version {
-            Some(version) => json!({
-                "documentId": document_id.to_string(),
-                "localId": local_id.as_str(),
-                "version": version,
-            }),
-            None => json!({
-                "documentId": document_id.to_string(),
-                "localId": local_id.as_str(),
-            }),
-        },
+/// Пересобрать `project.json` перед записью (DINPROJ v3).
+///
+/// Состав документов и привязки экземпляров выводятся из записываемых
+/// документов; снимки моделей, графика и ссылка на библиотеку сохраняются
+/// без автоматического обновления (J2-B §10). Сохранённая привязка остаётся
+/// на своей ревизии, если модель не изменилась. Отсутствующая проектная
+/// запись означает контейнер v2 — он пишется без изменений.
+fn reconcile_project_json(
+    container: &din_storage::Container,
+    documents: &[din_storage::RebuildDocument],
+    names: &BTreeMap<String, String>,
+    building_of: &BTreeMap<String, String>,
+) -> Result<Option<Vec<u8>>, SessionError> {
+    let Some(current) = container.entries.get(din_storage::PROJECT_PATH) else {
+        return Ok(None);
+    };
+    let mut project: Value = serde_json::from_slice(current)
+        .map_err(|_| SessionError::new("PROJECT_JSON_INVALID", "project.json повреждён."))?;
+    let root = project
+        .as_object_mut()
+        .ok_or_else(|| SessionError::new("PROJECT_SCHEMA_INVALID", "project.json не объект."))?;
+    let mut equipment = root
+        .get("equipment")
+        .and_then(Value::as_object)
+        .cloned()
+        .ok_or_else(|| {            SessionError::new(
+                "PROJECT_SCHEMA_INVALID",
+                "Некорректный реестр оборудования проекта.",
+            )
+        })?;
+
+    let mut previous: BTreeMap<String, (String, String)> = BTreeMap::new();
+    if let Some(list) = equipment.get("instances").and_then(Value::as_array) {
+        for binding in list {
+            let (Some(document), Some(instance), Some(model), Some(revision)) = (
+                binding.get("documentId").and_then(Value::as_str),
+                binding.get("instanceId").and_then(Value::as_str),
+                binding.get("modelId").and_then(Value::as_str),
+                binding.get("modelRevision").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            previous.insert(
+                format!("{document}/{instance}"),
+                (model.to_string(), revision.to_string()),
+            );
+        }
     }
+
+    let mut modules = Vec::with_capacity(documents.len());
+    let mut instances = Vec::new();
+    for record in documents {
+        let id = record.id.as_str();
+        let kind = match record.kind {
+            din_storage::DocumentKind::Board => "board",
+            din_storage::DocumentKind::Building => "building",
+            din_storage::DocumentKind::Points => "points",
+        };
+        let building = building_of.get(id);
+        modules.push(json!({
+            "documentId": id,
+            "kind": kind,
+            "name": names.get(id).cloned().unwrap_or_else(|| id.to_string()),
+            "buildingId": building.map(|building| Value::String(building.clone())).unwrap_or(Value::Null),
+        }));
+        if record.kind != din_storage::DocumentKind::Board {
+            continue;
+        }
+        let content: Value = serde_json::from_slice(&record.bytes)
+            .map_err(|_| SessionError::new("DOCUMENT_SCHEMA_INVALID", format!("Документ {id} повреждён.")))?;
+        let devices = content
+            .get("project")
+            .and_then(|project| project.get("devices"))
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                SessionError::new(
+                    "DOCUMENT_SCHEMA_INVALID",
+                    format!("Документ щита {id} не содержит список устройств."),
+                )
+            })?;
+        for device in devices {
+            let Some(instance) = device.get("id").and_then(Value::as_str).filter(|value| !value.is_empty()) else {
+                return Err(SessionError::new(
+                    "DOCUMENT_SCHEMA_INVALID",
+                    format!("Устройство без ID в {id}."),
+                ));
+            };
+            let model = device.get("model").and_then(Value::as_str).filter(|value| !value.is_empty());
+            let model = model.map(|model| {
+                model
+                    .strip_prefix("glaydino-")
+                    .map(|rest| format!("visio-{rest}"))
+                    .unwrap_or_else(|| model.to_string())
+            });
+            let Some(model) = model else {
+                return Err(SessionError::new(
+                    "DOCUMENT_SCHEMA_INVALID",
+                    format!("Устройство {instance} без модели в {id}."),
+                ));
+            };
+            let key = format!("{id}/{instance}");
+            let revision = previous
+                .get(&key)
+                .filter(|(previous_model, _)| previous_model == &model)
+                .map(|(_, revision)| revision.clone())
+                .unwrap_or_default();
+            instances.push(json!({
+                "instanceId": instance,
+                "documentId": id,
+                "modelId": model,
+                "modelRevision": revision,
+                "libraryVersion": 3,
+            }));
+        }
+    }
+
+    root.insert("modules".into(), Value::Array(modules));
+    equipment.insert("instances".into(), Value::Array(instances));
+    root.insert("equipment".into(), Value::Object(equipment));
+    serde_json::to_vec(&project)
+        .map(Some)
+        .map_err(|error| SessionError::new("invalid-content", error.to_string()))
 }
 
 /// Пространство имён новых ID в пределах сессии. Само по себе уникальность не
@@ -1354,7 +1468,7 @@ mod tests {
     fn open_exposes_board_document_and_unknown_data() {
         let (_dir, path) = fixture();
         let (session, opened) = open(&path);
-        assert_eq!(opened.state.format, FORMAT_V2);
+        assert_eq!(opened.state.format, FORMAT_V3);
         assert_eq!(opened.state.project_revision, 1);
         assert_eq!(opened.document["schema"], "dinproj.board");
         assert_eq!(opened.document["project"]["title"], "Черновик");
@@ -1633,7 +1747,7 @@ mod tests {
         let reopened = din_storage::open(&path).unwrap();
         assert_eq!(reopened.container.manifest.project_revision, 2);
         let content: Value = serde_json::from_slice(
-            &reopened.container.entries["boards/board-1/document.json"],
+            &reopened.container.entries["documents/boards/board-1/document.json"],
         )
         .unwrap();
         assert_eq!(content["project"]["title"], "Изменено");
@@ -1767,7 +1881,32 @@ mod tests {
             "storeys": [],
         });
         let bytes = serde_json::to_vec(&building).unwrap();
-        // Собираем контейнер вручную тем же ZIP-писателем, что и хранилище.
+        // Собираем контейнер v3 вручную тем же ZIP-писателем, что и хранилище.
+        let project = serde_json::to_vec(&json!({
+            "schema": "din-studio-project",
+            "schemaVersion": din_storage::PROJECT_SCHEMA_VERSION,
+            "projectId": "proj-transport",
+            "units": "mm",
+            "name": "",
+            "modules": [{
+                "documentId": "building-1",
+                "kind": "building",
+                "name": "Здание 1",
+                "buildingId": null,
+            }],
+            "library": null,
+            "equipment": {
+                "schema": "din-studio-project-equipment",
+                "schemaVersion": din_storage::PROJECT_SCHEMA_VERSION,
+                "models": [],
+                "graphics": [],
+                "instances": [],
+            },
+            "metadata": {},
+            "extensions": {},
+        }))
+        .unwrap();
+        let relations = br#"{"schema":"dinproj.relations","schemaVersion":1,"relations":[]}"#.to_vec();
         let manifest = json!({
             "schema": "dinproj.manifest",
             "format": din_storage::FORMAT_ID,
@@ -1777,13 +1916,19 @@ mod tests {
             "projectRevision": 1,
             "createdAt": "2026-12-16T00:00:00.000Z",
             "generator": "test",
-            "catalog": {"id": "fixture-catalog", "version": 1},
-            "features": {"required": ["core/documents-v2", "core/relations-v1", "core/attachments-sha256-v1", "catalog/external-reference-v1", "documents.building-v1"], "optional": []},
+            "library": null,
+            "project": {
+                "path": "project.json",
+                "schemaVersion": din_storage::PROJECT_SCHEMA_VERSION,
+                "sha256": din_storage::sha256_hex(&project),
+                "size": project.len(),
+            },
+            "features": {"required": ["core/documents-v3", "core/project-equipment-v1", "core/relations-v1", "core/attachments-sha256-v1", "documents.building-v1"], "optional": []},
             "documents": [{
                 "id": "building-1",
                 "kind": "building",
                 "schemaVersion": 1,
-                "path": "buildings/building-1/document.json",
+                "path": "documents/buildings/building-1/document.json",
                 "sha256": din_storage::sha256_hex(&bytes),
                 "size": bytes.len(),
             }],
@@ -1791,16 +1936,16 @@ mod tests {
             "relations": {
                 "path": "relations.json",
                 "schemaVersion": 1,
-                "sha256": din_storage::sha256_hex(br#"{"schema":"dinproj.relations","schemaVersion":1,"relations":[]}"#),
-                "size": br#"{"schema":"dinproj.relations","schemaVersion":1,"relations":[]}"#.len(),
+                "sha256": din_storage::sha256_hex(&relations),
+                "size": relations.len(),
             },
         });
         let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
-        let relations = br#"{"schema":"dinproj.relations","schemaVersion":1,"relations":[]}"#.to_vec();
         let entries: Vec<(&str, Vec<u8>)> = vec![
             ("manifest.json", manifest_bytes),
             ("relations.json", relations),
-            ("buildings/building-1/document.json", bytes),
+            ("project.json", project),
+            ("documents/buildings/building-1/document.json", bytes),
         ];
         let archive = din_storage::zip::write_zip(&entries).unwrap();
         std::fs::write(&path, archive).unwrap();
