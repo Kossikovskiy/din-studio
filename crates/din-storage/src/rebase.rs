@@ -6,7 +6,7 @@
 use crate::zip::write_zip;
 use crate::{
     sha256_hex, Container, Diagnostic, DocumentKind, DocumentRecord, Manifest, RelationsRef,
-    MANIFEST_PATH, RELATIONS_PATH,
+    MANIFEST_PATH, PROJECT_PATH, RELATIONS_PATH,
 };
 use std::collections::BTreeMap;
 
@@ -49,6 +49,10 @@ pub fn rebase(
         (MANIFEST_PATH.into(), manifest_bytes),
         (RELATIONS_PATH.into(), relations.clone()),
     ];
+    // v3: project.json переносится без изменений, если он есть.
+    if let Some(project) = container.entries.get(PROJECT_PATH) {
+        files.push((PROJECT_PATH.into(), project.clone()));
+    }
     for record in &manifest.documents {
         let data = updates
             .get(&record.id)
@@ -95,13 +99,27 @@ pub fn rebuild(
     documents: &[RebuildDocument],
     relations: &[u8],
 ) -> Result<Vec<u8>, Diagnostic> {
+    let existing_project = container.entries.get(PROJECT_PATH).map(Vec::as_slice);
+    rebuild_with_project(container, expected_revision, documents, relations, existing_project)
+}
+
+/// То же, что `rebuild`, но с новыми байтами `project.json` (v3). Реестр
+/// оборудования — авторитетный источник привязок, поэтому при изменении
+/// документов вызывающий обязан передать согласованный `project.json`.
+pub fn rebuild_with_project(
+    container: &Container,
+    expected_revision: u64,
+    documents: &[RebuildDocument],
+    relations: &[u8],
+    project: Option<&[u8]>,
+) -> Result<Vec<u8>, Diagnostic> {
     if container.manifest.project_revision != expected_revision {
         return Err(err("Ревизия контейнера не совпадает с ожидаемой."));
     }
     let mut seen = std::collections::HashSet::new();
     let mut records = Vec::with_capacity(documents.len());
     for document in documents {
-        let path = Manifest::expected_document_path(document.kind, &document.id);
+        let path = Manifest::document_path_for(container.manifest.version, document.kind, &document.id);
         if !seen.insert(document.id.clone()) || !seen.insert(path.clone()) {
             return Err(err(format!("Повтор документа: {}.", document.id)));
         }
@@ -123,6 +141,20 @@ pub fn rebuild(
         sha256: sha256_hex(relations),
         size: relations.len() as u64,
     };
+    let project_bytes = match (project, &manifest.project) {
+        (Some(bytes), Some(_)) => Some(bytes.to_vec()),
+        (None, Some(_)) => {
+            return Err(err("Нет байт project.json для контейнера v3."));
+        }
+        (Some(_), None) => {
+            return Err(err("project.json передан для контейнера без проектной записи."));
+        }
+        (None, None) => None,
+    };
+    if let (Some(bytes), Some(record)) = (&project_bytes, &mut manifest.project) {
+        record.sha256 = sha256_hex(bytes);
+        record.size = bytes.len() as u64;
+    }
     let manifest_bytes = serde_json::to_vec(&manifest)
         .map_err(|_| err("Не удалось сериализовать manifest."))?;
 
@@ -130,6 +162,9 @@ pub fn rebuild(
         (MANIFEST_PATH.into(), manifest_bytes),
         (RELATIONS_PATH.into(), relations.to_vec()),
     ];
+    if let Some(project) = project_bytes {
+        files.push((PROJECT_PATH.into(), project));
+    }
     for (record, document) in manifest.documents.iter().zip(documents) {
         files.push((record.path.clone(), document.bytes.clone()));
     }

@@ -5,9 +5,10 @@
 use crate::verify::verify;
 use crate::zip::{decompress, read_zip, write_zip};
 use crate::{
-    is_id, sha256_hex, AttachmentKind, AttachmentRecord, CatalogRef, Diagnostic, DocumentKind,
-    DocumentRecord, Features, Manifest, RelationsRef, DOCUMENT_BYTES, FORMAT_ID, IFC_BYTES,
-    MANIFEST_PATH, MANIFEST_VERSION, RELATIONS_PATH,
+    is_id, sha256_hex, AttachmentKind, AttachmentRecord, Diagnostic, DocumentKind, DocumentRecord,
+    Features, Manifest, ProjectRef, RelationsRef, DOCUMENT_BYTES, FORMAT_ID, IFC_BYTES,
+    MANIFEST_PATH, MANIFEST_VERSION, PROJECT_PATH, PROJECT_SCHEMA, PROJECT_SCHEMA_VERSION,
+    RELATIONS_PATH,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -68,11 +69,89 @@ fn census(project: &Value) -> Result<(usize, usize, usize), Diagnostic> {
 }
 
 const CORE_REQUIRED: [&str; 4] = [
-    "core/documents-v2",
+    "core/documents-v3",
+    "core/project-equipment-v1",
     "core/relations-v1",
     "core/attachments-sha256-v1",
-    "catalog/external-reference-v1",
 ];
+
+/// Синтезировать `project.json` для импортированной копии.
+///
+/// Каталога при импорте нет, поэтому реестр содержит только привязки с пустой
+/// ревизией: библиотека не подменяется, а снимки появятся при первом открытии
+/// в приложении. Размещение остаётся в документе щита.
+fn project_document(
+    options: &MigrateOptions,
+    documents: &[(DocumentRecord, Vec<u8>)],
+) -> Result<Vec<u8>, Diagnostic> {
+    let mut modules = Vec::new();
+    let mut instances = Vec::new();
+    for (record, data) in documents {
+        let document: Value = serde_json::from_slice(data).map_err(|_| err("Документ копии не читается."))?;
+        let name = if record.kind == DocumentKind::Board {
+            document
+                .get("project")
+                .and_then(|project| project.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or(&record.id)
+                .to_string()
+        } else {
+            record.id.clone()
+        };
+        modules.push(json!({
+            "documentId": record.id,
+            "kind": record.kind,
+            "name": name,
+            "buildingId": Value::Null,
+        }));
+        if record.kind == DocumentKind::Board {
+            if let Some(devices) = document
+                .get("project")
+                .and_then(|project| project.get("devices"))
+                .and_then(Value::as_array)
+            {
+                for device in devices {
+                    let Some(id) = device.get("id").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let Some(model) = device.get("model").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let model_id = model
+                        .strip_prefix("glaydino-")
+                        .map(|rest| format!("visio-{rest}"))
+                        .unwrap_or_else(|| model.to_string());
+                    instances.push(json!({
+                        "instanceId": id,
+                        "documentId": record.id,
+                        "modelId": model_id,
+                        "modelRevision": "",
+                        "libraryVersion": 3,
+                    }));
+                }
+            }
+        }
+    }
+    let value = json!({
+        "schema": PROJECT_SCHEMA,
+        "schemaVersion": PROJECT_SCHEMA_VERSION,
+        "projectId": options.project_id,
+        "units": "mm",
+        "name": "",
+        "modules": modules,
+        "library": Value::Null,
+        "equipment": {
+            "schema": crate::PROJECT_EQUIPMENT_SCHEMA,
+            "schemaVersion": PROJECT_SCHEMA_VERSION,
+            "models": [],
+            "graphics": [],
+            "instances": instances,
+        },
+        "metadata": {},
+        "extensions": {},
+    });
+    serde_json::to_vec(&value).map_err(|_| err("Не удалось сериализовать project.json."))
+}
 
 #[allow(clippy::too_many_arguments)]
 fn assemble(
@@ -106,6 +185,7 @@ fn assemble(
             optional.push("attachments.ifc-v1".to_string());
         }
     }
+    let project_bytes = project_document(options, &documents)?;
     let manifest = Manifest {
         schema: "dinproj.manifest".into(),
         format: FORMAT_ID.into(),
@@ -115,10 +195,14 @@ fn assemble(
         project_revision: 1,
         created_at: options.created_at.clone(),
         generator: options.generator.clone(),
-        catalog: CatalogRef {
-            id: options.catalog_id.clone(),
-            version: options.catalog_version,
-        },
+        catalog: None,
+        library: None,
+        project: Some(ProjectRef {
+            path: PROJECT_PATH.into(),
+            schema_version: PROJECT_SCHEMA_VERSION,
+            sha256: sha256_hex(&project_bytes),
+            size: project_bytes.len() as u64,
+        }),
         features: Features {
             required,
             optional,
@@ -136,6 +220,7 @@ fn assemble(
 
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     files.push((MANIFEST_PATH.into(), manifest_bytes));
+    files.push((PROJECT_PATH.into(), project_bytes));
     files.push((RELATIONS_PATH.into(), relations_bytes));
     for (record, data) in &documents {
         files.push((record.path.clone(), data.clone()));
@@ -168,7 +253,7 @@ fn board_document(options: &MigrateOptions, project: Value, extensions: Value) -
             id: options.board_id.clone(),
             kind: DocumentKind::Board,
             schema_version: 1,
-            path: Manifest::expected_document_path(DocumentKind::Board, &options.board_id),
+            path: Manifest::expected_document_path_v3(DocumentKind::Board, &options.board_id),
             sha256: sha256_hex(&data),
             size: data.len() as u64,
         },
@@ -187,7 +272,7 @@ pub fn migrate_json(source: &[u8], options: &MigrateOptions) -> Result<(Vec<u8>,
     let bytes = assemble(options, vec![board], vec![], figures > 0)?;
 
     let container = verify(&bytes)?;
-    let after_project = &container.entries[&Manifest::expected_document_path(DocumentKind::Board, &options.board_id)];
+    let after_project = &container.entries[&Manifest::expected_document_path_v3(DocumentKind::Board, &options.board_id)];
     let after: Value = serde_json::from_slice(after_project).map_err(|_| err("Копия не читается."))?;
     let after_census = census(after.get("project").unwrap_or(&Value::Null))?;
     let preserved = after_census == (devices, wires, figures);
@@ -273,7 +358,7 @@ pub fn migrate_v1(source: &[u8], options: &MigrateOptions) -> Result<(Vec<u8>, M
                 id: options.building_id.clone(),
                 kind: DocumentKind::Building,
                 schema_version: 1,
-                path: Manifest::expected_document_path(DocumentKind::Building, &options.building_id),
+                path: Manifest::expected_document_path_v3(DocumentKind::Building, &options.building_id),
                 sha256: sha256_hex(&building_bytes),
                 size: building_bytes.len() as u64,
             },
@@ -299,7 +384,7 @@ pub fn migrate_v1(source: &[u8], options: &MigrateOptions) -> Result<(Vec<u8>, M
 
     let bytes = assemble(options, documents, attachments, figures > 0)?;
     let container = verify(&bytes)?;
-    let board_path = Manifest::expected_document_path(DocumentKind::Board, &options.board_id);
+    let board_path = Manifest::expected_document_path_v3(DocumentKind::Board, &options.board_id);
     let after: Value = serde_json::from_slice(&container.entries[&board_path])
         .map_err(|_| err("Копия не читается."))?;
     let after_census = census(after.get("project").unwrap_or(&Value::Null))?;

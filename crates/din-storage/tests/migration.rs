@@ -19,7 +19,7 @@ fn json_migration_is_lossless_and_read_only() {
         "version": 4,
         "title": "Щит",
         "devices": [{"id": "dev-1", "model": "x"}, {"id": "dev-2", "model": "y"}],
-        "wires": [{"id": "wire-1"}],
+        "wires": [{"id": "wire-1", "from": {"device": "dev-1"}, "to": {"device": "dev-2"}}],
         "customFigures": [{"id": "fig-1"}],
         "unknownFutureField": {"nested": [1, 2, 3]},
         "layers": [],
@@ -98,5 +98,7 @@ fn migration_output_is_a_fresh_copy_with_revision_one() {
     let container = verify(&bytes).unwrap();
     assert_eq!(container.manifest.project_revision, 1);
     assert_eq!(container.manifest.format, "din-studio-dinproj");
-    assert_eq!(container.manifest.version, 2);
+    assert_eq!(container.manifest.version, din_storage::CONTAINER_VERSION);
+    assert_eq!(container.manifest.manifest_version, din_storage::MANIFEST_VERSION);
+    assert!(container.manifest.project.is_some());
 }

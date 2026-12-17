@@ -306,7 +306,9 @@ const fixtures = {
     catalog: { id: 'missing-catalog', version: 1 },
   }),
 
-  'unknown-version.dinproj': assemble({ documents: [{ id: 'board-1', kind: 'board', doc: boardDoc('board-1', project('Щит', singleBoard)) }], features: boardFeatures, override: { version: 3 } }),
+  // ALPHA8-J2-B: версия 3 стала текущей (DINPROJ v3), поэтому неподдерживаемая
+  // версия для проверки отказа — 4.
+  'unknown-version.dinproj': assemble({ documents: [{ id: 'board-1', kind: 'board', doc: boardDoc('board-1', project('Щит', singleBoard)) }], features: boardFeatures, override: { version: 4 } }),
 
   'unknown-capability.dinproj': assemble({
     documents: [{ id: 'board-1', kind: 'board', doc: boardDoc('board-1', project('Щит', singleBoard)) }],
