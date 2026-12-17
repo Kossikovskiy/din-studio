@@ -14,13 +14,19 @@ import type { ProjectEquipmentRegistry, ProjectModelSnapshot } from '../project/
 
 interface Overlay {
   readonly projectId: string;
+  /** Снимки по паре `modelId@revision`: две ревизии одной модели не сливаются. */
   readonly models: Map<string, ProjectModelSnapshot>;
+  /** Ревизия, закреплённая экземпляром (`instanceId`): редактор разрешает модель по экземпляру. */
+  readonly instanceRevisions: Map<string, string>;
+  /** Ревизия по умолчанию для запросов без экземпляра (меню, каталог). */
+  readonly pinned: Map<string, string>;
   readonly images: Map<string, string>;
 }
 
 let overlay: Overlay | null = null;
 
 const normalize = (id: string): string => String(id || '').replace(/^glaydino-/, 'visio-');
+const snapshotKey = (modelId: string, revision: string): string => normalize(modelId) + '@' + revision;
 
 function imageUrl(mime: string, data: string): string {
   if (/^data:/i.test(data)) return data;
@@ -31,8 +37,8 @@ function imageUrl(mime: string, data: string): string {
 
 /**
  * Установить реестр открытого проекта. Снимки с одинаковым `modelId` на разных
- * ревизиях не сливаются: побеждает ревизия, выбранная первым экземпляром
- * (закрепление конкретной ревизии остаётся в привязке экземпляра).
+ * ревизиях не сливаются: каждый экземпляр разрешается по своей `modelRevision`,
+ * а запрос без экземпляра получает ревизию первого закреплённого экземпляра.
  */
 export function setProjectEquipmentOverlay(registry: ProjectEquipmentRegistry | null, projectId = ''): void {
   if (!registry) {
@@ -42,22 +48,20 @@ export function setProjectEquipmentOverlay(registry: ProjectEquipmentRegistry | 
   const images = new Map<string, string>();
   const byHash = new Map(registry.graphics.map(asset => [asset.hash, asset]));
   const models = new Map<string, ProjectModelSnapshot>();
+  const instanceRevisions = new Map<string, string>();
   const pinned = new Map<string, string>();
   for (const binding of registry.instances) {
+    instanceRevisions.set(binding.instanceId, binding.modelRevision);
     if (!pinned.has(binding.modelId)) pinned.set(binding.modelId, binding.modelRevision);
   }
   for (const model of registry.models) {
-    const revision = pinned.get(model.modelId);
-    const chosen = models.get(model.modelId);
-    if (!chosen || (revision && model.revision === revision)) {
-      models.set(model.modelId, model);
-    }
+    models.set(snapshotKey(model.modelId, model.revision), model);
     if (model.artwork) {
       const asset = byHash.get(model.artwork.graphicsHash);
       if (asset) images.set(model.artwork.graphicsHash, imageUrl(asset.mime, asset.data));
     }
   }
-  overlay = { projectId, models, images };
+  overlay = { projectId, models, instanceRevisions, pinned, images };
 }
 
 /** Сбросить overlay: новый проект/JSON-файл не наследует чужое оборудование. */
@@ -70,14 +74,27 @@ export function projectEquipmentId(): string | null {
   return overlay ? overlay.projectId : null;
 }
 
-/** Снимок модели проекта для указанного стабильного ID. */
-export function projectSnapshot(modelId: string): ProjectModelSnapshot | undefined {
-  return overlay ? overlay.models.get(normalize(modelId)) : undefined;
+/**
+ * Снимок модели проекта для стабильного ID. `instanceId` выбирает ревизию,
+ * закреплённую экземпляром; без него — ревизию первого экземпляра модели.
+ */
+export function projectSnapshot(modelId: string, instanceId?: string): ProjectModelSnapshot | undefined {
+  if (!overlay) return undefined;
+  const id = normalize(modelId);
+  const revision = instanceId !== undefined
+    ? overlay.instanceRevisions.get(instanceId)
+    : overlay.pinned.get(id);
+  if (revision !== undefined) return overlay.models.get(snapshotKey(id, revision));
+  // Проект без привязки к экземпляру: первая доступная ревизия модели.
+  for (const [key, model] of overlay.models) {
+    if (key.startsWith(id + '@')) return model;
+  }
+  return undefined;
 }
 
 /** Проекция для оболочки: те же поля, что у общего каталога. */
-export function projectCatalogView(modelId: string): CatalogModelView | null {
-  const snapshot = projectSnapshot(modelId);
+export function projectCatalogView(modelId: string, instanceId?: string): CatalogModelView | null {
+  const snapshot = projectSnapshot(modelId, instanceId);
   if (!snapshot) return null;
   return {
     id: snapshot.modelId,
@@ -89,8 +106,8 @@ export function projectCatalogView(modelId: string): CatalogModelView | null {
 }
 
 /** Проекция снимка в модель редактора для отрисовки без обращения к каталогу. */
-export function projectEditorModel(modelId: string): Model | null {
-  const snapshot = projectSnapshot(modelId);
+export function projectEditorModel(modelId: string, instanceId?: string): Model | null {
+  const snapshot = projectSnapshot(modelId, instanceId);
   if (!snapshot) return null;
   const artwork = snapshot.artwork ? {
     x: snapshot.artwork.x,

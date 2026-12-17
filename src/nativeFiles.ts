@@ -51,7 +51,7 @@ export const nativeFiles=invoke?{
    * Подтвердить снимки изменённых документов и записать новую ревизию v2.
    * `suggested` нужен команде всегда: Rust использует его для имени копии.
    */
-  coreSave:(documents:readonly SaveDocumentPayload[],commandId:string,saveAs:boolean,suggested:string)=>invoke<SaveV2Report|null>('core_save',{documents,commandId,saveAs,suggested}),
+  coreSave:(documents:readonly SaveDocumentPayload[],equipment:unknown|null,commandId:string,saveAs:boolean,suggested:string)=>invoke<SaveV2Report|null>('core_save',{documents,equipment,commandId,saveAs,suggested}),
   /** Создать v2-копию из текущего проекта; исходный файл не изменяется. */
   coreCreateV2:(container:string,suggested:string)=>invoke<CoreOpenResult|null>('core_create_v2',{container,suggested}),
   coreClose:()=>invoke<void>('core_close'),

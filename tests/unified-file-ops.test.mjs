@@ -45,7 +45,8 @@ test('единая команда project_open заменила дублирую
 });
 
 test('сохранение сохраняет формат, а "Сохранить как" создаёт копию v2', () => {
-  assert.equal(saveRoute({ native: false, hasV2Session: false, format: null, saveAs: false }), 'browser-json');
+  assert.equal(saveRoute({ native: false, hasV2Session: false, format: null, saveAs: false }), 'browser-dinproj');
+  assert.equal(saveRoute({ native: false, hasV2Session: true, format: 'v2', saveAs: true }), 'browser-dinproj');
   assert.equal(saveRoute({ native: true, hasV2Session: false, format: null, saveAs: false }), 'copy-v2');
   assert.equal(saveRoute({ native: true, hasV2Session: false, format: null, saveAs: true }), 'copy-v2');
   assert.equal(saveRoute({ native: true, hasV2Session: false, format: 'json', saveAs: false }), 'json-in-place');
@@ -58,7 +59,7 @@ test('сохранение сохраняет формат, а "Сохранит
   const main = read('src/main.tsx');
   assert.match(main, /result=await nativeFiles!\.save\(JSON\.stringify\(snapshot,null,2\),filename\(snapshot\.title\),false\)/);
   assert.match(main, /result=await nativeFiles!\.saveDinproj\(bytesToBase64\(bytes\),filename\(snapshot\.title\),false\)/);
-  assert.match(main, /report=await nativeFiles!\.coreSave\(payload,commandId,saveAs,snapshot\.title\)/);
+  assert.match(main, /report=await nativeFiles!\.coreSave\(payload,equipment,commandId,saveAs,snapshot\.title\)/);
   assert.match(main, /if\(route==='json-in-place'\)\{saveLegacy\('json'\);return;\}/);
   assert.match(main, /if\(route==='dinproj-in-place'\)\{saveLegacy\('dinproj'\);return;\}/);
 });
@@ -66,8 +67,8 @@ test('сохранение сохраняет формат, а "Сохранит
 test('core_save получает обязательный suggested, иначе v2 не сохраняется', () => {
   const ts = read('src/nativeFiles.ts');
   const rust = read('poc/desktop/src-tauri/src/main.rs');
-  assert.match(ts, /coreSave:\(documents:readonly SaveDocumentPayload\[\],commandId:string,saveAs:boolean,suggested:string\)/);
-  assert.match(ts, /invoke<SaveV2Report\|null>\('core_save',\{documents,commandId,saveAs,suggested\}\)/);
+  assert.match(ts, /coreSave:\(documents:readonly SaveDocumentPayload\[\],equipment:unknown\|null,commandId:string,saveAs:boolean,suggested:string\)/);
+  assert.match(ts, /invoke<SaveV2Report\|null>\('core_save',\{documents,equipment,commandId,saveAs,suggested\}\)/);
   assert.match(rust, /save_as:bool,\s*suggested:String,/);
 });
 

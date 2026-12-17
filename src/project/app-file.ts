@@ -30,20 +30,45 @@ const MAX_SAFE_NAME_BYTES = 200;
 
 export type ElectricalData = Record<string, unknown>;
 
+/** Документ, который попадает в контейнер без потери своего `documentId`. */
+export interface UnifiedPackDocument {
+  readonly documentId: string;
+  readonly kind: 'board' | 'building' | 'points';
+  readonly name: string;
+  readonly buildingId: string | null;
+  readonly content: unknown;
+}
+
 export interface UnifiedPackPayload {
   electrical?: ElectricalData | null;
   ifcBytes?: Uint8Array | null;
   ifcName?: string | null;
+  /**
+   * Полный набор документов проекта. Если не задан, собирается один щит
+   * (`board-main`) — поведение автономной HTML-сборки до появления зданий.
+   * Передача списка сохраняет ID документов и привязки оборудования.
+   */
+  documents?: readonly UnifiedPackDocument[];
 }
 
 export interface PackedUnified {
   bytes: Uint8Array;
   manifest: ProjectManifestV3;
+  /** Реестр, фактически записанный в контейнер: он же становится overlay. */
+  equipment: ProjectEquipmentRegistry;
 }
 
 export interface UnpackedUnified {
   project: Project;
   manifest: ProjectManifestV3;
+  /** Все документы контейнера: редактор восстанавливает здания и все щиты. */
+  documents: readonly {
+    readonly documentId: string;
+    readonly kind: 'board' | 'building' | 'points';
+    readonly content: unknown;
+  }[];
+  /** Имена и принадлежность документов из `project.json`. */
+  modules: ProjectFile['modules'];
   electrical: ElectricalData | null;
   ifcBytes: Uint8Array | null;
   /** Original IFC file name, or `model.ifc` for containers written without it. */
@@ -78,6 +103,11 @@ export function adoptUnifiedProject(
   activeProjectRevision = projectRevision;
   activeEquipment = equipment;
   setProjectEquipmentOverlay(equipment, projectId);
+}
+
+/** Реестр текущего проекта: сохранение и повторное открытие закрепляют ревизии. */
+export function currentUnifiedEquipment(): ProjectEquipmentRegistry | null {
+  return activeEquipment;
 }
 
 /** Новый JSON-проект или незаполненный редактор: чужое оборудование не наследуется. */
@@ -121,22 +151,52 @@ export async function packUnifiedDinproj(
   const projectId = activeProjectId ?? generatedProjectId();
   // Ревизия проекта отражает изменения: первая запись — 1, повторная — +1.
   const projectRevision = activeProjectRevision === null ? 1 : activeProjectRevision + 1;
-  const equipment = devicesOf(project).length
-    ? buildProjectEquipment({
-      boards: [{ documentId: DOCUMENT_ID, devices: devicesOf(project) }],
-      index: getLibraryIndex(),
-      previous: activeEquipment,
-    })
-    : emptyProjectEquipment();
-  const projectFile = createProjectFile({
-    projectId,
-    name: project.title || 'Проект',
-    modules: projectModules([{
+  // Полный список документов сохраняет ID зданий и щитов. Без него остаётся
+  // совместимый однодокументный контейнер нового проекта HTML-сборки.
+  const documents: readonly UnifiedPackDocument[] = payload.documents?.length
+    ? payload.documents
+    : [{
       documentId: DOCUMENT_ID,
       kind: 'board',
       name: project.title || 'Щит',
       buildingId: null,
-    }]),
+      content: {
+        schema: 'dinproj.board',
+        schemaVersion: 1,
+        documentId: DOCUMENT_ID,
+        projectId,
+        project,
+        extensions: {},
+      },
+    }];
+  const seenDocuments = new Set<string>();
+  const boards: { documentId: string; devices: readonly { id: string; model: string }[] }[] = [];
+  for (const document of documents) {
+    if (!document.documentId || seenDocuments.has(document.documentId)) {
+      throw new Error('Повтор документа проекта: ' + document.documentId + '.');
+    }
+    seenDocuments.add(document.documentId);
+    if (document.kind !== 'board') continue;
+    const content = isRecord(document.content) ? document.content : null;
+    if (!content || !isRecord(content.project)) {
+      throw new Error('Документ щита не содержит проект: ' + document.documentId + '.');
+    }
+    const board = options.parseProject(JSON.stringify(content.project));
+    boards.push({ documentId: document.documentId, devices: devicesOf(board) });
+  }
+  if (!boards.length) throw new Error('В проекте нет ни одного щита.');
+  const equipment = boards.some(board => board.devices.length)
+    ? buildProjectEquipment({ boards, index: getLibraryIndex(), previous: activeEquipment })
+    : emptyProjectEquipment();
+  const projectFile = createProjectFile({
+    projectId,
+    name: project.title || 'Проект',
+    modules: projectModules(documents.map(document => ({
+      documentId: document.documentId,
+      kind: document.kind,
+      name: document.name,
+      buildingId: document.buildingId,
+    }))),
     library: {
       format: 'din-studio-library',
       version: 3,
@@ -147,18 +207,11 @@ export async function packUnifiedDinproj(
   });
   const { bytes, manifest } = await packProjectV3({
     project: projectFile,
-    documents: [{
-      documentId: DOCUMENT_ID,
-      kind: 'board',
-      content: {
-        schema: 'dinproj.board',
-        schemaVersion: 1,
-        documentId: DOCUMENT_ID,
-        projectId,
-        project,
-        extensions: {},
-      },
-    }],
+    documents: documents.map(document => ({
+      documentId: document.documentId,
+      kind: document.kind,
+      content: document.content,
+    })),
     ifcBytes: payload.ifcBytes ?? null,
     ifcName: payload.ifcBytes ? normalizeIfcName(payload.ifcName) : null,
     generator: 'din-studio/alpha-8',
@@ -167,7 +220,7 @@ export async function packUnifiedDinproj(
   activeProjectId = projectId;
   activeProjectRevision = projectRevision;
   activeEquipment = equipment;
-  return { bytes, manifest };
+  return { bytes, manifest, equipment };
 }
 
 /**
@@ -191,9 +244,12 @@ export async function unpackUnifiedDinproj(
   }
   activeProjectId = opened.project.projectId;
   activeProjectRevision = opened.manifest.projectRevision;
+  activeEquipment = opened.project.equipment;
   return {
     project,
     manifest: opened.manifest,
+    documents: opened.documents,
+    modules: opened.project.modules,
     electrical: electricalOf(opened.project),
     ifcBytes: opened.ifcBytes,
     ifcName: normalizeIfcName(opened.ifcName ?? DEFAULT_IFC_NAME),

@@ -2,6 +2,8 @@
 // Модуль не владеет предметной моделью: документ Щитовой приходит из Rust,
 // редактор отдаёт только проект и электрику, Undo остаётся в TS.
 
+import type { ProjectEquipmentRegistry } from './project/types';
+
 /** Описание документа в реестре проекта (без содержимого). */
 export interface CoreDocumentInfo {
   readonly documentId: string;
@@ -53,6 +55,8 @@ export interface OpenedV2 {
   readonly documents: readonly OpenedDocument[];
   readonly ifc: string | null;
   readonly ifcName: string | null;
+  /** Реестр оборудования `project.json`: авторитетные снимки моделей и привязки. */
+  readonly equipment?: ProjectEquipmentRegistry | null;
   readonly documentId: string;
   readonly projectId: string;
   readonly state: CoreSessionState;
@@ -118,10 +122,12 @@ export type OpenedProject =
  * - новый проект (формат ещё не определён) и «Сохранить как» для старого проекта:
  *   создаётся новая v2-копия, исходный JSON/DINPROJ v1 не изменяется
  *   (миграция только в копию);
- * - браузерная контрольная сборка без Rust Core: прежний JSON-файл.
+ * - браузерная контрольная сборка без Rust Core: DINPROJ v3 собирается
+ *   TypeScript-сериализатором и скачивается как `.dinproj` (JSON — только
+ *   диагностический экспорт, не основной формат проекта).
  */
 export type SaveRoute = 'v2-in-place' | 'v2-copy' | 'copy-v2'
-  | 'json-in-place' | 'dinproj-in-place' | 'browser-json';
+  | 'json-in-place' | 'dinproj-in-place' | 'browser-dinproj';
 
 export function saveRoute(input: {
   readonly native: boolean;
@@ -129,7 +135,7 @@ export function saveRoute(input: {
   readonly format: ProjectFormat | null;
   readonly saveAs: boolean;
 }): SaveRoute {
-  if (!input.native) return 'browser-json';
+  if (!input.native) return 'browser-dinproj';
   if (input.hasV2Session) return input.saveAs ? 'v2-copy' : 'v2-in-place';
   if (input.saveAs || !input.format) return 'copy-v2';
   return input.format === 'json' ? 'json-in-place' : 'dinproj-in-place';

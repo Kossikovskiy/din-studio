@@ -9,7 +9,7 @@ import { projectEditorModel } from '../library/project-overlay';
 import './shell.css';
 
 // Оболочка использует тот же проектный overlay, что и основной редактор.
-setProjectModelResolver(projectEditorModel);
+setProjectModelResolver((id, instanceId) => projectEditorModel(id, instanceId));
 
 /**
  * ALPHA8-J2-A: диагностический мост к тому же индексу для модулей вне

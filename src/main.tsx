@@ -14,7 +14,7 @@ import './styles.css';
 import { setProjectModelResolver } from './model';
 import { projectEditorModel } from './library/project-overlay';
 // Проектный overlay: снимки открытого проекта приоритетнее общего каталога.
-setProjectModelResolver(projectEditorModel);
+setProjectModelResolver((id, instanceId)=>projectEditorModel(id, instanceId));
 import { WireSettings } from './WireSettings';
 import { FrameEditor } from './FrameEditor';
 import { BusEditor } from './BusEditor';
@@ -28,7 +28,10 @@ import type {RecentProject} from './nativeFiles';
 import IfcWorkspace from './IfcWorkspace';
 import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
 import {adoptProject, beginProjectSwitch, getSession, isSaveCurrent, setPanel} from './session';
-import {adoptUnifiedProject, packUnifiedDinproj, resetUnifiedProject, unpackUnifiedDinproj} from './project/app-file';
+import {adoptUnifiedProject, currentUnifiedEquipment, packUnifiedDinproj, resetUnifiedProject, unpackUnifiedDinproj} from './project/app-file';
+import type {UnifiedPackDocument, UnpackedUnified} from './project/app-file';
+import { buildProjectEquipment } from './project/equipment';
+import { getLibraryIndex } from './library/unified-library';
 import type {CoreDocumentInfo, CoreSessionState, OpenedDocument, OpenedProject, OpenedV2, ProjectFormat} from './dinproj-v2';
 import {coreErrorMessage, electricalOf, isOpenedV2, isZipBytes, saveCommandId, saveRoute} from './dinproj-v2';
 import {buildProjectTree} from './shell/project-tree';
@@ -682,6 +685,29 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     dirty.current=false;setNotice('Файл проекта скачан');
   }
   /**
+   * Основной формат проекта в браузере: тот же DINPROJ v3, что пишет Portable.
+   * ZIP собирается действующим TS-сериализатором, включает manifest,
+   * project.json с реестром оборудования, документ щита, relations и IFC.
+   */
+  function saveBrowserDinproj(){
+    if(home)return;
+    const title=currentTitle();
+    const snapshot=title===project.title?project:{...project,title};
+    const snap=ifcSnapshot();
+    void fileOperation(async()=>{
+      const {bytes,manifest,equipment}=await packUnifiedDinproj(snapshot,{
+        electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName,
+        documents:collectUnifiedDocuments(snapshot,snap.electrical),
+      },{parseProject});
+      const name=filename(snapshot.title)+'.dinproj';
+      downloadBinary(name,bytes,'application/zip');
+      adoptUnifiedProject(equipment,manifest.projectId,manifest.projectRevision);
+      if(snapshot!==project)setProject(snapshot);
+      dirty.current=false;formatRef.current='dinproj';
+      setNotice('Проект DINPROJ сохранён: '+name);
+    });
+  }
+  /**
    * Единственный обработчик «Сохранить»/«Сохранить как» для меню, Ctrl+S и
    * палитры. v2-сессия пишется по правилам ревизий; открытый JSON/DINPROJ v1
    * сохраняется в прежнем формате; новый проект и «Сохранить как» создают
@@ -690,7 +716,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   function saveCurrent(saveAs=false){
     if(home)return;
     const route=saveRoute({native:Boolean(nativeFiles),hasV2Session:Boolean(v2Ref.current),format:formatRef.current,saveAs});
-    if(route==='browser-json'){downloadJson();return;}
+    if(route==='browser-dinproj'){if(saveAs)downloadJson();else saveBrowserDinproj();return;}
     if(route==='v2-in-place'){saveV2Session(false);return;}
     if(route==='v2-copy'){saveV2Session(true);return;}
     if(route==='json-in-place'){saveLegacy('json');return;}
@@ -709,7 +735,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
         result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),false);
       }else{
         const snap=ifcSnapshot();
-        const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName},{parseProject});
+        const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName,documents:collectUnifiedDocuments(snapshot,snap.electrical)},{parseProject});
         result=await nativeFiles!.saveDinproj(bytesToBase64(bytes),filename(snapshot.title),false);
       }
       if(!result)return;
@@ -754,13 +780,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       }catch(reason){
         throw new Error('Не удалось открыть DINPROJ: '+(reason instanceof Error?reason.message:String(reason)));
       }
-      const {project:next,electrical,ifcBytes,ifcName,equipment,manifest}=unpacked;
+      const {project:next}=unpacked;
       await nativeFiles!.coreClose();
       await nativeFiles!.accept();
       // Adopt the container's IFC data only after a successful open: a cancelled
       // or failed open leaves the current project and its model untouched.
-      installProject(next as Project,result.name,false,{electrical,ifcBytes,ifcName},'dinproj');
-      adoptUnifiedProject(equipment,manifest.projectId,manifest.projectRevision);
+      applyUnifiedContainer(unpacked,result.name);
       setNotice('Открыт проект DINPROJ «'+next.title+'»');refreshRecents();
     });
   }
@@ -779,10 +804,9 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
           if(/Неподдерживаемая версия контейнера DINPROJ/.test(message))throw new Error('DINPROJ v2 открывается в Windows-приложении DIN Studio (Portable).');
           throw new Error('Не удалось открыть DINPROJ: '+message);
         }
-        const {project:next,electrical,ifcBytes,ifcName,equipment,manifest}=unpacked;
+        const {project:next}=unpacked;
         await nativeFiles?.coreClose();
-        installProject(next as Project,null,false,{electrical,ifcBytes,ifcName},'dinproj');
-        adoptUnifiedProject(equipment,manifest.projectId,manifest.projectRevision);
+        applyUnifiedContainer(unpacked,null);
         setNotice('Открыт проект DINPROJ «'+next.title+'»');
         return;
       }
@@ -822,6 +846,23 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       if(stored?.dirty)list.push({documentId:meta.documentId,content:stored.content});
     }
     return list;
+  }
+  /**
+   * Все документы контейнера для браузерного сохранения. Активный щит берёт
+   * живой проект редактора, остальные — сохранённое содержимое; ID документов
+   * не меняются, поэтому привязки оборудования остаются валидными.
+   */
+  function collectUnifiedDocuments(snapshot:Project,electrical:unknown):UnifiedPackDocument[]{
+    if(!documents.length)return [];
+    return documents.flatMap(meta=>{
+      if(meta.kind!=='board'&&meta.kind!=='building'&&meta.kind!=='points')return [];
+      const stored=documentsRef.current.get(meta.documentId);
+      const content=activeDocumentRef.current===meta.documentId
+        ?activeDocumentContent(snapshot,electrical)
+        :stored?.content;
+      if(content===undefined||content===null)return [];
+      return [{documentId:meta.documentId,kind:meta.kind,name:meta.name||meta.documentId,buildingId:meta.buildingId,content}];
+    });
   }
   /** Запомнить текущее состояние активного документа перед переключением. */
   function stashActiveDocument(){
@@ -971,6 +1012,21 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       setNotice(stored.kind==='building'?'Здание удалено; его щиты остались в проекте.':'Документ удалён.');
     });
   }
+  /**
+   * Реестр оборудования для сохранения: снимки берутся из общего индекса
+   * (включая фигуры проекта), а сохранённые привязки не переезжают на новую
+   * ревизию каталога. TS строит снимки, Rust проверяет и записывает.
+   */
+  function projectEquipmentForSave(snapshot:Project){
+    const boards:{documentId:string;devices:readonly {id:string;model:string}[]}[]=[];
+    for(const [documentId,stored] of documentsRef.current){
+      if(stored.kind!=='board')continue;
+      const value=activeDocumentRef.current===documentId?snapshot:stored.project;
+      boards.push({documentId,devices:value.devices});
+    }
+    if(!boards.length)boards.push({documentId:activeDocumentRef.current??'board-main',devices:snapshot.devices});
+    return buildProjectEquipment({boards,index:getLibraryIndex(),previous:currentUnifiedEquipment()});
+  }
   function saveV2Session(saveAs=false){
     const state=v2Ref.current;
     if(!nativeFiles||!state){setError('Проект DINPROJ v2 не открыт.');return;}
@@ -978,18 +1034,22 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
     const payload=collectSaveDocuments(snapshot,snap.electrical);
+    const equipment=projectEquipmentForSave(snapshot);
     void fileOperation(async()=>{
       const savedProject=projectRef.current, savedRevision=revisionRef.current;
       // Тот же ID и то же содержимое => повторная доставка идемпотентна.
       const commandId=saveCommandId(getSession().generation,savedRevision,JSON.stringify(payload));
       let report;
       try{
-        report=await nativeFiles!.coreSave(payload,commandId,saveAs,snapshot.title);
+        report=await nativeFiles!.coreSave(payload,equipment,commandId,saveAs,snapshot.title);
       }catch(reason){
         setV2Session(current=>current?{...current,dirty:true}:current);
         throw new Error(coreErrorMessage(reason));
       }
       if(!report)return;
+      // Сохранённый реестр становится overlay: дальнейшая правка продолжает
+      // закреплённые ревизии, а не перечитывает каталог.
+      adoptUnifiedProject(equipment,report.state.projectId,report.projectRevision);
       if(snapshot!==project)setProject(snapshot);
       const current=isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current);
       const stillDirty=report.dirty||!current;
@@ -1061,10 +1121,47 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     activeDocumentRef.current=activeSnapshot?active:null;
     setActiveDocumentId(activeSnapshot?active:null);
     setV2Session(opened.state);
+    // Проектный реестр — тот же overlay, что и в автономной сборке: редактор
+    // разрешает модели по снимкам контейнера, а каталог остаётся справочным.
+    if(opened.equipment)adoptUnifiedProject(opened.equipment,opened.projectId,opened.state.projectRevision);
+    else resetUnifiedProject();
     return next;
   }
   function applyV2Error(reason:unknown){
     setError('Не удалось открыть DINPROJ v2: '+coreErrorMessage(reason));
+  }
+  /**
+   * Загрузить контейнер DINPROJ v3 в автономной сборке без Rust Core. Все документы
+   * контейнера восстанавливаются в том же виде, что и в Portable: здания и
+   * щиты остаются отдельными документами, а не сворачиваются в один.
+   */
+  function applyUnifiedContainer(unpacked:UnpackedUnified,fileName:string|null):Project{
+    const map=new Map<string,DocumentSnapshot>();
+    for(const document of unpacked.documents){
+      const meta=unpacked.modules.find(module=>module.documentId===document.documentId);
+      const name=meta?.name||document.documentId;
+      const projectValue=document.kind==='board'
+        ?parseProject(JSON.stringify((document.content as {project?:unknown}|null)?.project??newBoardProject(name)))
+        :blankProject(name,'free');
+      map.set(document.documentId,{kind:document.kind,project:projectValue,past:[],future:[],dirty:false,view:initialView,content:document.content,name});
+    }
+    const board=unpacked.documents.find(document=>document.kind==='board');
+    const activeSnapshot=board?map.get(board.documentId):undefined;
+    if(!board||!activeSnapshot)throw new Error('В контейнере нет документа щита.');
+    installProject(activeSnapshot.project,fileName,false,{
+      electrical:unpacked.electrical as IfcSnapshot['electrical'],
+      ifcBytes:unpacked.ifcBytes,
+      ifcName:unpacked.ifcName,
+    },'dinproj');
+    documentsRef.current=map;
+    setDocuments(unpacked.modules.map(module=>({
+      documentId:module.documentId,kind:module.kind,name:module.name,
+      buildingId:module.buildingId,documentRevision:0,
+    })));
+    activeDocumentRef.current=board.documentId;
+    setActiveDocumentId(board.documentId);
+    adoptUnifiedProject(unpacked.equipment,unpacked.manifest.projectId,unpacked.manifest.projectRevision);
+    return activeSnapshot.project;
   }
   function newProject(kind:'blank'|'example'|'free'|'panel'|'cabinet'){
     setNewMenu(false);if(kind==='panel'){setPanelDialog(true);return;}if(kind==='cabinet'){setCabinetDraft({...defaultCabinet});setCabinetDialog(true);return;}if(!mayReplace())return;

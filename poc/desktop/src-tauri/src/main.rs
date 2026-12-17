@@ -239,6 +239,7 @@ async fn core_open(app:AppHandle)->Res<serde_json::Value> {
 async fn core_save(
     app:AppHandle,
     documents:Vec<core_session::SaveDocument>,
+    equipment:Option<serde_json::Value>,
     command_id:String,
     save_as:bool,
     suggested:String,
@@ -262,7 +263,7 @@ async fn core_save(
         let store=app.state::<Mutex<CoreState>>();
         let mut state=store.lock().map_err(|_|core_session::SessionError::new("not-available","Состояние Project Core недоступно."))?;
         let session=state.session.as_mut().ok_or_else(||core_session::SessionError::new("not-available","Проект DINPROJ v2 не открыт."))?;
-        session.save(documents,&command_id,target).map(Some)
+        session.save(documents,equipment,&command_id,target).map(Some)
     }).await.map_err(|error|core_session::SessionError::new("transport",error.to_string()))?
 }
 /// Создать новую v2-копию из текущего проекта: вход — v1-контейнер, собранный

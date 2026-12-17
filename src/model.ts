@@ -308,13 +308,13 @@ const neutralModelId=(id:string)=>id.replace(/^glaydino-/, 'visio-');
 // Проектный overlay подключается без импорта: иначе загрузчик модели в Node
 // (data: URL) не смог бы разрешить относительный модуль. Пока overlay не
 // установлен, поведение каталога прежнее.
-let projectModelResolver: ((id: string) => Model | null) | null = null;
-export function setProjectModelResolver(resolver: ((id: string) => Model | null) | null) {
+let projectModelResolver: ((id: string, instanceId?: string) => Model | null) | null = null;
+export function setProjectModelResolver(resolver: ((id: string, instanceId?: string) => Model | null) | null) {
   projectModelResolver = resolver;
 }
-export function getModel(id: string) {
+export function getModel(id: string, instanceId?: string) {
   // Снимок открытого проекта приоритетен; overlay не меняет общий каталог.
-  return (projectModelResolver ? projectModelResolver(id) : null) ?? catalogById.get(neutralModelId(id));
+  return (projectModelResolver ? projectModelResolver(id, instanceId) : null) ?? catalogById.get(neutralModelId(id));
 }
 export function catalogBrand(model:Model):string{
  const text=((model.brand??'')+' '+model.name+' '+(model.series??'')).toLowerCase();
@@ -341,7 +341,7 @@ export function catalogType(model:Model):string{
  if(t.includes('щит')||t.includes('шкаф')||t.includes('рама')||t.includes('din-рейк'))return 'Корпуса и монтаж';
  return model.category||'Прочее';
 }
-export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m&&d.terminalPorts?{...m,contacts:deviceTerminalContacts(d,m)}:m;}
+export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model,d.id);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m&&d.terminalPorts?{...m,contacts:deviceTerminalContacts(d,m)}:m;}
 export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }

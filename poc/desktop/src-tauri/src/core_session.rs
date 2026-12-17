@@ -111,6 +111,9 @@ pub struct OpenedV2 {
     pub documents: Vec<OpenedDocument>,
     pub ifc: Option<String>,
     pub ifc_name: Option<String>,
+    /// Реестр оборудования `project.json`: снимки моделей, графика и привязки.
+    /// Без него редактор не мог бы использовать проектные ревизии.
+    pub equipment: Value,
     pub document_id: String,
     pub project_id: String,
     pub state: SessionState,
@@ -274,6 +277,19 @@ impl CoreSession {
         }
 
         let (ifc, ifc_name) = read_ifc(&container);
+        // Реестр оборудования проекта передаётся редактору как авторитетный
+        // источник снимков моделей. Без него Portable опирался бы на каталог.
+        let equipment = container
+            .entries
+            .get(din_storage::PROJECT_PATH)
+            .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+            .and_then(|project| project.get("equipment").cloned())
+            .ok_or_else(|| {
+                SessionError::new(
+                    "PROJECT_SCHEMA_INVALID",
+                    "project.json не содержит реестр оборудования.",
+                )
+            })?;
         let session = Self {
             core,
             active: Some(active),
@@ -315,6 +331,7 @@ impl CoreSession {
                 documents: opened_documents,
                 ifc,
                 ifc_name,
+                equipment,
                 document_id: state.document_id.clone(),
                 project_id: state.project_id.clone(),
                 state,
@@ -411,6 +428,7 @@ impl CoreSession {
     pub fn save(
         &mut self,
         documents: Vec<SaveDocument>,
+        equipment: Option<Value>,
         command_id: &str,
         target: SaveTarget,
     ) -> Result<SaveReport, SessionError> {
@@ -577,6 +595,7 @@ impl CoreSession {
                 &records,
                 &self.names,
                 &building_of,
+                equipment.as_ref(),
             )?;
             let bytes = din_storage::rebuild_with_project(
                 &self.opened.container,
@@ -1205,6 +1224,7 @@ fn reconcile_project_json(
     documents: &[din_storage::RebuildDocument],
     names: &BTreeMap<String, String>,
     building_of: &BTreeMap<String, String>,
+    provided_equipment: Option<&Value>,
 ) -> Result<Option<Vec<u8>>, SessionError> {
     let Some(current) = container.entries.get(din_storage::PROJECT_PATH) else {
         return Ok(None);
@@ -1214,11 +1234,14 @@ fn reconcile_project_json(
     let root = project
         .as_object_mut()
         .ok_or_else(|| SessionError::new("PROJECT_SCHEMA_INVALID", "project.json не объект."))?;
-    let mut equipment = root
-        .get("equipment")
-        .and_then(Value::as_object)
-        .cloned()
-        .ok_or_else(|| {            SessionError::new(
+    // TS строит снимки из общего каталога и передаёт реестр при сохранении:
+    // новые модели получают снимок сразу, а не остаются ссылкой на каталог.
+    let existing_equipment = root.get("equipment").and_then(Value::as_object).cloned();
+    let supplied_equipment = provided_equipment.and_then(Value::as_object).cloned();
+    let mut equipment = supplied_equipment
+        .or(existing_equipment)
+        .ok_or_else(|| {
+            SessionError::new(
                 "PROJECT_SCHEMA_INVALID",
                 "Некорректный реестр оборудования проекта.",
             )
@@ -1476,6 +1499,67 @@ mod tests {
         assert!(!session.state().dirty);
     }
 
+    // ALPHA8-J2-C-FIX · FIX-002: реестр оборудования проекта должен доходить до
+    // редактора, а присланный TS-реестр — записываться в новую ревизию.
+    #[test]
+    fn open_and_save_expose_project_equipment_registry() {
+        let (_dir, path) = fixture();
+        let (mut session, opened) = open(&path);
+        assert_eq!(opened.equipment["schema"], "din-studio-project-equipment");
+        assert!(opened.equipment["models"].is_array());
+
+        let mut content = opened.document.clone();
+        content["project"]["devices"] = json!([{
+            "id": "dev-1", "model": "visio-ekf-1", "x": 10, "y": 20,
+            "label": "", "notes": ""
+        }]);
+        let registry = json!({
+            "schema": "din-studio-project-equipment",
+            "schemaVersion": din_storage::PROJECT_SCHEMA_VERSION,
+            "models": [{
+                "modelId": "visio-ekf-1",
+                "revision": "0123456789abcdef",
+                "article": "EKF-1",
+                "name": "Автомат",
+                "code": "EKF-1",
+                "category": "automatic",
+                "width": 17.5,
+                "height": 80.0,
+                "mounting": {"width": 17.5, "height": 80.0, "depth": 0.0},
+                "contacts": [],
+                "artwork": null
+            }],
+            "graphics": [],
+            "instances": [{
+                "instanceId": "dev-1",
+                "documentId": "board-1",
+                "modelId": "visio-ekf-1",
+                "modelRevision": "0123456789abcdef",
+            }]
+        });
+        let report = session
+            .save(
+                vec![SaveDocument { document_id: "board-1".into(), content }],
+                Some(registry),
+                "cmd-equipment",
+                SaveTarget::InPlace,
+            )
+            .unwrap();
+        assert_eq!(report.project_revision, 2);
+
+        let reopened = din_storage::open(&path).unwrap();
+        let project: Value = serde_json::from_slice(
+            &reopened.container.entries[din_storage::PROJECT_PATH],
+        )
+        .unwrap();
+        assert_eq!(project["equipment"]["models"][0]["modelId"], "visio-ekf-1");
+        assert_eq!(
+            project["equipment"]["instances"][0]["modelRevision"],
+            "0123456789abcdef",
+            "привязка экземпляра сохраняет ревизию из присланного реестра"
+        );
+    }
+
     #[test]
     fn multi_document_structure_round_trip() {
         let (_dir, path) = fixture();
@@ -1507,7 +1591,7 @@ mod tests {
 
         // Реестр и содержимое пишутся одной ревизией проекта.
         let report = session
-            .save(Vec::new(), "cmd-save-structure", SaveTarget::InPlace)
+            .save(Vec::new(), None, "cmd-save-structure", SaveTarget::InPlace)
             .unwrap();
         assert_eq!(report.project_revision, 2);
         assert!(!report.dirty);
@@ -1531,7 +1615,7 @@ mod tests {
             .unwrap();
         assert!(state.documents.iter().all(|document| document.building_id.is_none()));
         session
-            .save(Vec::new(), "cmd-save-delete", SaveTarget::InPlace)
+            .save(Vec::new(), None, "cmd-save-delete", SaveTarget::InPlace)
             .unwrap();
         let reopened = din_storage::open(&path).unwrap();
         assert_eq!(reopened.container.manifest.documents.len(), 2);
@@ -1564,7 +1648,7 @@ mod tests {
         }];
         let broken = path.join("nested.dinproj");
         let error = session
-            .save(documents(), "cmd-fail", SaveTarget::SaveAs(broken))
+            .save(documents(), None, "cmd-fail", SaveTarget::SaveAs(broken))
             .unwrap_err();
         assert_eq!(error.code, "IO_ERROR");
 
@@ -1580,7 +1664,7 @@ mod tests {
 
         // Повтор с тем же commandId проходит и записывает и содержимое, и реестр.
         let report = session
-            .save(documents(), "cmd-fail", SaveTarget::InPlace)
+            .save(documents(), None, "cmd-fail", SaveTarget::InPlace)
             .unwrap();
         assert_eq!(report.project_revision, 2);
         assert!(!report.dirty);
@@ -1604,13 +1688,13 @@ mod tests {
         };
         let broken = path.join("nested.dinproj");
         let error = session
-            .save(documents(&content), "cmd-fail-as", SaveTarget::SaveAs(broken))
+            .save(documents(&content), None, "cmd-fail-as", SaveTarget::SaveAs(broken))
             .unwrap_err();
         assert_eq!(error.code, "IO_ERROR");
 
         let target = dir.path().join("copy.dinproj");
         let report = session
-            .save(documents(&content), "cmd-fail-as", SaveTarget::SaveAs(target))
+            .save(documents(&content), None, "cmd-fail-as", SaveTarget::SaveAs(target))
             .unwrap();
         assert!(report.copy);
         assert_eq!(report.project_revision, 2);
@@ -1637,7 +1721,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), before, "файл не изменён");
         // Правки после отказа сохраняются: щит на месте.
         let report = session
-            .save(Vec::new(), "cmd-save-after-refusal", SaveTarget::InPlace)
+            .save(Vec::new(), None, "cmd-save-after-refusal", SaveTarget::InPlace)
             .unwrap();
         assert_eq!(report.state.documents.len(), 1);
     }
@@ -1735,6 +1819,7 @@ mod tests {
         let report = session
             .save(
                 vec![SaveDocument { document_id: "board-1".into(), content }],
+                None,
                 "cmd-1",
                 SaveTarget::InPlace,
             )
@@ -1763,11 +1848,11 @@ mod tests {
         let content = opened.document.clone();
         let documents = || vec![SaveDocument { document_id: "board-1".into(), content: content.clone() }];
         let first = session
-            .save(documents(), "cmd-dup", SaveTarget::InPlace)
+            .save(documents(), None, "cmd-dup", SaveTarget::InPlace)
             .unwrap();
         // Повторная доставка той же команды и того же содержимого.
         let second = session
-            .save(documents(), "cmd-dup", SaveTarget::InPlace)
+            .save(documents(), None, "cmd-dup", SaveTarget::InPlace)
             .unwrap();
         assert_eq!(first.project_revision, 2);
         assert_eq!(second.project_revision, 2);
@@ -1782,12 +1867,12 @@ mod tests {
         let mut changed = opened.document.clone();
         changed["project"]["title"] = json!("A");
         session
-            .save(vec![SaveDocument { document_id: "board-1".into(), content: changed }], "cmd-reuse", SaveTarget::InPlace)
+            .save(vec![SaveDocument { document_id: "board-1".into(), content: changed }], None, "cmd-reuse", SaveTarget::InPlace)
             .unwrap();
         let mut other = opened.document.clone();
         other["project"]["title"] = json!("B");
         let error = session
-            .save(vec![SaveDocument { document_id: "board-1".into(), content: other }], "cmd-reuse", SaveTarget::InPlace)
+            .save(vec![SaveDocument { document_id: "board-1".into(), content: other }], None, "cmd-reuse", SaveTarget::InPlace)
             .unwrap_err();
         assert_eq!(error.code, "command-id-reused");
     }
@@ -1810,6 +1895,7 @@ mod tests {
         let report = session
             .save(
                 vec![SaveDocument { document_id: "board-1".into(), content: opened.document.clone() }],
+                None,
                 "cmd-as",
                 SaveTarget::SaveAs(occupied.clone()),
             )
@@ -1850,6 +1936,7 @@ mod tests {
         let report = session
             .save(
                 vec![SaveDocument { document_id: "board-1".into(), content: opened.document.clone() }],
+                None,
                 "cmd-ext",
                 SaveTarget::InPlace,
             )
