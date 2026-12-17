@@ -32,11 +32,19 @@ const uniqueEntities = (items: readonly EntityRef[]): EntityRef[] =>
   Array.from(new Map(items.map(e => [e.id, e])).values()).sort(byName);
 
 /** Изоляция экземпляров: вложенные структуры не делятся с устройством,
- *  другими экземплярами или сериализованной формой (REV-J-001). */
-function clone<T>(value: T): T {
+ *  другими экземплярами или сериализованной формой (REV-J-001).
+ *  REV-J1F-001: нативный DataCloneError не выходит за публичную границу —
+ *  несериализуемые значения заменяются диагностируемой ошибкой контракта. */
+function clone<T>(value: T, context = 'overrides/snapshot оборудования'): T {
   if (value === undefined || value === null) return value;
-  if (typeof structuredClone === 'function') return structuredClone(value);
-  return JSON.parse(JSON.stringify(value)) as T;
+  try {
+    if (typeof structuredClone === 'function') return structuredClone(value);
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Несериализуемое значение в ${context}: ${detail}. `
+      + 'Допустимы только данные JSON: числа, строки, булевы значения, массивы и объекты без функций и DOM-узлов.');
+  }
 }
 
 function toContacts(list: readonly editor.Contact[]): ElectricalContact[] {
@@ -162,6 +170,7 @@ export function buildLibraryIndex(): LibraryIndex {
 
 let cached: LibraryIndex | undefined;
 let cachedSignature = '';
+let cachedRevision = -1;
 
 /**
  * Подпись каталога: состав, порядок, замена моделей и их основные поля.
@@ -181,14 +190,33 @@ function catalogSignature(): string {
   ].join('~')).join('||');
 }
 
-/** Один индекс на приложение; инвалидация по подписи, а не только по длине. */
+/**
+ * Один индекс на приложение. Горячий путь читает только целочисленный токен
+ * ревизии каталога (REV-J1F-002): вычисление подписи больше не происходит при
+ * каждом обращении. Подпись остаётся проверкой при смене токена и защищает
+ * от изменения записей на месте без сброса каталога.
+ * Явная инвалидация — через invalidateLibraryIndex().
+ */
 export function getLibraryIndex(): LibraryIndex {
+  const revision = editor.catalogRevision();
+  if (cached && cachedRevision === revision) return cached;
   const signature = catalogSignature();
-  if (!cached || cachedSignature !== signature) {
-    cached = buildLibraryIndex();
-    cachedSignature = signature;
+  if (cached && cachedSignature === signature) {
+    cachedRevision = revision;
+    return cached;
   }
+  cached = buildLibraryIndex();
+  cachedSignature = signature;
+  cachedRevision = revision;
   return cached;
+}
+
+/** Управляемая инвалидация: вызывается только при фактическом изменении
+ *  исходного каталога вне обычного resetCatalog. */
+export function invalidateLibraryIndex(): void {
+  cached = undefined;
+  cachedSignature = '';
+  cachedRevision = -1;
 }
 
 export function getLibraryRecord(id: string, index: LibraryIndex = getLibraryIndex()): LibraryRecord | undefined {

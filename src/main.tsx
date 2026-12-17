@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, ArrowDownToLine, ArrowRight, Box, Building2, Cable, Check, CircleHelp, Crosshair, FilePlus2, FolderOpen, Grid2X2, Hand, Layers2, List, Magnet, Minus, MousePointer2, Plus, Printer, Redo2, Search, Trash2, Undo2, X, Zap } from 'lucide-react';
 import { Board, BoardArt, DeviceDrawing, initialView, maxZoom } from './Board';
 import type { Mode, Selection, View } from './Board';
-import { groupSelection, expandGroups, captureDevices, pasteDevices, type DeviceClipboard, arrangeSelection, type ArrangeAction, mountLayer, blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, getModel, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, snapGroupDelta, occupancyDevices, defaultCabinet, cabinetMountLabels, validateCabinet, newCabinetProject, changeCabinet, cabinetOverflow, projectMounts, createMount, duplicateMount, removeMount, changeMount, moveMount, mountOverflow, mountAttachments, bindDeviceMount, mountKindLabels, RAIL_HEIGHT } from './model';
+import { groupSelection, expandGroups, captureDevices, pasteDevices, type DeviceClipboard, arrangeSelection, type ArrangeAction, mountLayer, blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, snapGroupDelta, occupancyDevices, defaultCabinet, cabinetMountLabels, validateCabinet, newCabinetProject, changeCabinet, cabinetOverflow, projectMounts, createMount, duplicateMount, removeMount, changeMount, moveMount, mountOverflow, mountAttachments, bindDeviceMount, mountKindLabels, RAIL_HEIGHT } from './model';
 import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan, CabinetConfig, CabinetMount, MountElement, MountKind } from './model';
 import './styles.css';
 import { WireSettings } from './WireSettings';
@@ -36,6 +36,7 @@ import {
   type EditorAction, type EditorCapabilities, type EditorTarget,
   type PanelEditorHandle, type PanelEditorInfo, type PanelEditorSlots,
 } from './panel/editor-bridge';
+import { resolveCatalogEntry } from './library';
 
 /**
  * Снимок независимого документа проекта: содержимое щита, его собственная
@@ -351,7 +352,10 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     setPast([...past, project]); setFuture(future.slice(1)); setProject(next); resetTemporary(); dirty.current = true; revisionRef.current+=1;
   }
   function addDevice(modelId: string, requested?: Point): string | null {
-    const model = getModel(modelId);
+    // ALPHA8-J2-A: добавление устройства сверяет стабильный ID с единой
+    // библиотекой; геометрия и поведение остаются за редактором Щитовой.
+    const entry = resolveCatalogEntry(modelId);
+    const model = entry?.model;
     if (!model||!isCatalogModel(modelId)) return null;
     const layerId=deviceLayer;
     if (layerFlag(project,layerId,'locked')||layerFlag(project,layerId,'hidden')) {setError('Выберите видимый незаблокированный слой.');return null;}

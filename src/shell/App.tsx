@@ -18,9 +18,9 @@ import {
   type EditorCapabilities, type PanelEditorInfo, type PanelEditorSlots, type EditorTarget,
 } from '../panel/editor-bridge.ts';
 import {
-  catalog, deviceModel, getModel, preferredCatalogModel, projectMounts,
-  wireIndex, wireKindName, type Project,
+  deviceModel, projectMounts, wireIndex, wireKindName, type Project,
 } from '../model.ts';
+import { libraryEquipmentCandidates, sharedCatalogReader } from '../library';
 import { buildDefinitions, type CommandActions } from './commands/definitions.ts';
 import { commandIdForShortcut, routeKey, shortcutOf } from './commands/hotkeys.ts';
 import { createCommandRegistry } from './commands/registry.ts';
@@ -56,15 +56,9 @@ const EMPTY_CAPABILITIES: EditorCapabilities = {
   canUngroup: false, canAddEquipment: false,
 };
 
-/** Проекция авторитетного каталога: копии SKU и второй store не создаются. */
-const EQUIPMENT_CANDIDATES: readonly EquipmentCandidate[] = catalog
-  .filter(preferredCatalogModel)
-  .map((model) => ({
-    modelId: model.id,
-    name: model.name,
-    keywords: [model.code ?? '', model.brand ?? '', model.series ?? '',
-      model.category, model.prefix ?? '', model.id, 'sku', 'артикул'],
-  }));
+/** Проекция единой библиотеки: копии SKU и второй store не создаются.
+ *  Фильтр панели оборудования применяется к тому же каталогу редактора. */
+const EQUIPMENT_CANDIDATES: readonly EquipmentCandidate[] = libraryEquipmentCandidates();
 
 /** Проекция активного документа: только чтение, геометрия и история не меняются. */
 function projectObjects(project: Project | null): readonly ObjectCandidate[] {
@@ -265,13 +259,7 @@ export function App() {
 
   const host = useMemo<AdapterHost>(() => ({
     contractVersion: ADAPTER_CONTRACT_VERSION,
-    catalog: {
-      getModel(id) {
-        const model = getModel(id);
-        if (!model) return null;
-        return { id: model.id, name: model.name, width: model.width, height: model.height, prefix: model.prefix ?? '' };
-      },
-    },
+    catalog: sharedCatalogReader(),
     registerCommands(commands) {
       return integration.commands.register(commands.map((command) => ({
         id: command.name, title: command.title, hint: command.reason,

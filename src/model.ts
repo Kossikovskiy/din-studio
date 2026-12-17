@@ -274,7 +274,12 @@ function applyTerminalVisual(m:Model):Model{
  const v=terminalVisuals.get(m.id);if(!v)return m;
  return {...m,parameters:v.portHints?'Фронтальная CAD-проекция; для новых экземпляров доступна разметка центров вводов.':'Фронтальная проекция официальной CAD-геометрии. Точки подключения сохранены из модели редактора; сверка отверстий отдельно.',attributes:{...m.attributes,'Графика':'Локальная проекция STEP; цвет условный','Источник визуала':v.source,'CAD W/L':v.cadWidth.toFixed(3)+' × '+v.cadLength.toFixed(3)+' мм','Права визуала':v.license},artwork:{x:0,y:0,width:m.width,height:m.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(v.svg)}};
 }
-function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
+let catalogRevisionToken=0;
+/** ALPHA8-J2-A: дешёвая ревизия каталога. Растёт при каждом функциональном
+ *  изменении каталога (фигуры, CAD-визуалы) — все изменения идут через resetCatalog.
+ *  Потребители (единая библиотека) читают число вместо вычисления подписи. */
+export function catalogRevision():number{return catalogRevisionToken;}
+function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);catalogRevisionToken++;}
 export function setCustomFigures(figures:CustomFigure[]){resetCatalog(stripEmbeddedDuplicates(figures).flatMap(f=>figureModels(f,true)));}
 export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>3000)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>protectedIds.has(id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
 export function registerEmbeddedFigures(text:string){const figures=importFigureLibrary(text);const models=figures.flatMap(f=>figureModels(f,false));embeddedFigures.clear();for(const f of figures)embeddedFigures.set(f.id,f);embeddedModels=models;resetCatalog([]);}

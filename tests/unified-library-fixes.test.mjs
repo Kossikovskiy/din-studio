@@ -330,3 +330,51 @@ test('инвентаризация после исправлений: 412 / 29 /
   }
   assert.equal(new Set(lib.getLibraryIndex().records.map(r => r.id)).size, 441);
 });
+
+test('REV-J1F-001: несериализуемые значения дают диагностическую ошибку, не DOMException', () => {
+  const broken = device({
+    frame: { width: 10, height: 20, rails: [], handler: () => 1 },
+  });
+  let caught;
+  try { lib.createInstance(broken); } catch (error) { caught = error; }
+  assert.ok(caught instanceof Error);
+  assert.notEqual(caught?.name, 'DataCloneError', 'нативный DOMException не выходит наружу');
+  assert.match(caught?.message ?? '', /Несериализуемое значение.*frame|Несериализуемое значение.*overrides/s);
+  assert.match(caught?.message ?? '', /Допустимы только данные JSON/);
+  assert.doesNotThrow(() => lib.createInstance(device({ frame: { width: 10, height: 20, rails: [] } })));
+});
+
+test('REV-J1F-002: ревизия каталога инвалидирует индекс при любом изменении записей', () => {
+  resetFigures();
+  const before = lib.getLibraryIndex();
+  const revisionBefore = editor.catalogRevision();
+  const svgSameLengthA = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8"/></svg>';
+  const svgSameLengthB = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect x="2" y="2" width="7" height="7"/></svg>';
+  assert.equal(svgSameLengthA.length, svgSameLengthB.length);
+  const makeFigure = (source, svg, snapPoints) => editor.validateFigure({
+    id: 'j1f-fig', name: 'Фигура', brand: 'Тест', series: 'Серия', category: 'Прочее',
+    code: 'J1F', prefix: 'X', width: 10, height: 10, svg, source, license: 'тестовая',
+    contacts: [], snapPoints, snapLines: [],
+    variants: [{ id: 'v1', name: source, code: 'J1F-V', parameters: '' }],
+  });
+  try {
+    editor.setCustomFigures([makeFigure('источник-A', svgSameLengthA, [{ id: 'p1', name: '1', x: 1, y: 1 }])]);
+    const afterA = lib.getLibraryIndex();
+    assert.notStrictEqual(afterA, before);
+    assert.ok(editor.catalogRevision() > revisionBefore);
+    const recordA = lib.getLibraryRecord('j1f-fig', afterA);
+    assert.equal(lib.getLibraryRecord('j1f-fig--v1', afterA).technical.extra.variantName, 'источник-A');
+    assert.equal(recordA.sources[0].title, 'источник-A');
+
+    editor.setCustomFigures([makeFigure('источник-B', svgSameLengthB, [{ id: 'p2', name: '2', x: 2, y: 2 }])]);
+    const afterB = lib.getLibraryIndex();
+    assert.notStrictEqual(afterB, afterA, 'смена source/variantName/snapPoints и SVG той же длины обновляет индекс');
+    const recordB = lib.getLibraryRecord('j1f-fig', afterB);
+    assert.equal(lib.getLibraryRecord('j1f-fig--v1', afterB).technical.extra.variantName, 'источник-B');
+    assert.equal(recordB.sources[0].title, 'источник-B');
+    assert.notEqual(recordB.mounting.artwork.image, recordA.mounting.artwork.image);
+  } finally {
+    resetFigures();
+  }
+  assert.equal(lib.getLibraryIndex().records.length, 441);
+});
