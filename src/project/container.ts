@@ -45,6 +45,8 @@ export const MAX_DOCUMENT_BYTES = 64 * 1024 * 1024;
 export const MAX_RELATIONS_BYTES = 16 * 1024 * 1024;
 export const MAX_MANIFEST_BYTES = 1024 * 1024;
 export const MAX_IFC_BYTES = 64 * 1024 * 1024;
+/** Суммарный объём распакованных данных: защищает от архива из многих записей. */
+export const MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
 
 export interface ProjectDocumentPayload {
   readonly documentId: string;
@@ -161,7 +163,7 @@ function checkRecord(
     throw new ProjectFormatError('MANIFEST_INVALID', 'Некорректная запись manifest: ' + label + '.');
   }
   if (record.size !== data.length) {
-    throw new ProjectFormatError('SHA256_MISMATCH', 'Размер записи не совпадает: ' + label + '.');
+    throw new ProjectFormatError('SIZE_MISMATCH', 'Размер записи не совпадает: ' + label + '.');
   }
   if (sha256Hex(data) !== record.sha256) {
     throw new ProjectFormatError('SHA256_MISMATCH', 'SHA-256 записи не совпадает: ' + label + '.');
@@ -325,7 +327,9 @@ export function parseManifestV3(raw: unknown): ProjectManifestV3 {
     throw new ProjectFormatError('MANIFEST_INVALID', 'Некорректные поля manifest.');
   }
   const required = raw.features.required;
-  if (!Array.isArray(required) || !required.every(item => typeof item === 'string')) {
+  const optional = raw.features.optional;
+  if (!Array.isArray(required) || !required.every(item => typeof item === 'string')
+    || !Array.isArray(optional) || !optional.every(item => typeof item === 'string')) {
     throw new ProjectFormatError('MANIFEST_INVALID', 'Некорректный список возможностей.');
   }
   for (const feature of required) {
@@ -391,7 +395,7 @@ export function parseManifestV3(raw: unknown): ProjectManifestV3 {
     projectRevision: raw.projectRevision,
     createdAt: raw.createdAt,
     generator: typeof raw.generator === 'string' ? raw.generator : '',
-    features: { required: [...required], optional: [] },
+    features: { required: [...required], optional: [...optional] },
     library,
     project: {
       path: DINPROJ_PROJECT_PATH, schemaVersion: PROJECT_SCHEMA_VERSION,
@@ -442,6 +446,16 @@ export async function unpackProjectV3(
   }
   const manifestBytes = await archive.read('manifest.json', MAX_MANIFEST_BYTES);
   if (!manifestBytes) throw new ProjectFormatError('MANIFEST_INVALID', 'В архиве нет manifest.json.');
+  let unpackedTotal = 0;
+  const account = (bytes: Uint8Array, label: string): Uint8Array => {
+    unpackedTotal += bytes.length;
+    if (unpackedTotal > MAX_UNPACKED_BYTES) {
+      throw new ProjectFormatError('ARCHIVE_INVALID',
+        'Превышен суммарный объём распакованных данных: ' + label + '.');
+    }
+    return bytes;
+  };
+  account(manifestBytes, 'manifest.json');
   const manifest = parseManifestV3(parseJson(manifestBytes, 'manifest.json', 'MANIFEST_INVALID'));
 
   const declared = new Set<string>(['manifest.json', manifest.project.path, manifest.relations.path]);
@@ -455,6 +469,7 @@ export async function unpackProjectV3(
 
   const projectBytes = await archive.read(manifest.project.path, MAX_PROJECT_JSON_BYTES);
   if (!projectBytes) throw new ProjectFormatError('MANIFEST_INVALID', 'В архиве нет project.json.');
+  account(projectBytes, manifest.project.path);
   checkRecord(manifest.project, 'project.json', projectBytes);
   const project = parseProjectFile(parseJson(projectBytes, 'project.json', 'PROJECT_JSON_INVALID'));
   if (project.projectId !== manifest.projectId) {
@@ -465,6 +480,7 @@ export async function unpackProjectV3(
   for (const record of manifest.documents) {
     const bytes = await archive.read(record.path, MAX_DOCUMENT_BYTES);
     if (!bytes) throw new ProjectFormatError('DOCUMENT_REGISTRY_INVALID', 'Нет объявленного документа: ' + record.path + '.');
+    account(bytes, record.path);
     checkRecord(record, record.path, bytes);
     const content = parseJson(bytes, record.path, 'DOCUMENT_INVALID');
     if (!isRecord(content) || content.schema !== 'dinproj.' + record.kind
@@ -477,6 +493,7 @@ export async function unpackProjectV3(
 
   const relationsBytes = await archive.read(manifest.relations.path, MAX_RELATIONS_BYTES);
   if (!relationsBytes) throw new ProjectFormatError('MANIFEST_INVALID', 'В архиве нет relations.json.');
+  account(relationsBytes, manifest.relations.path);
   checkRecord(manifest.relations, 'relations.json', relationsBytes);
   const relations = parseJson(relationsBytes, 'relations.json', 'RELATIONS_INVALID');
   if (!isRecord(relations) || relations.schema !== 'dinproj.relations'
@@ -484,6 +501,13 @@ export async function unpackProjectV3(
     throw new ProjectFormatError('RELATIONS_INVALID', 'Некорректная схема relations.json.');
   }
 
+  // В контейнере допустимо не более одного IFC-вложения: выбрать одно
+  // значение из нескольких нельзя без потери данных.
+  const ifcRecords = manifest.attachments.filter(record => record.kind === 'ifc');
+  if (ifcRecords.length > 1) {
+    throw new ProjectFormatError('ATTACHMENT_INVALID',
+      'В контейнере больше одного IFC-вложения: выбор неоднозначен.');
+  }
   const attachments: { path: string; kind: string; bytes: Uint8Array; originalName?: string }[] = [];
   let ifcBytes: Uint8Array | null = null;
   let ifcName: string | null = null;
@@ -491,6 +515,7 @@ export async function unpackProjectV3(
     const limit = record.kind === 'ifc' ? MAX_IFC_BYTES : MAX_DOCUMENT_BYTES;
     const bytes = await archive.read(record.path, limit);
     if (!bytes) throw new ProjectFormatError('ATTACHMENT_INVALID', 'Нет объявленного вложения: ' + record.path + '.');
+    account(bytes, record.path);
     checkRecord(record, record.path, bytes);
     attachments.push({ path: record.path, kind: record.kind, bytes,
       ...(record.originalName ? { originalName: record.originalName } : {}) });
@@ -514,19 +539,39 @@ export async function unpackProjectV3(
     }
   }
   // relations.json обязан совпадать с project.modules: это производный индекс,
-  // расхождение означает повреждённый или подменённый проект.
+  // расхождение означает повреждённый или подменённый проект. Сравнивается
+  // полный набор (id, kind, from, to); повтор и подмена сторон — отказ.
+  const relationIdentity = (relation: unknown): string => {
+    if (!isRecord(relation) || typeof relation.id !== 'string'
+      || typeof relation.kind !== 'string'
+      || !isRecord(relation.from) || typeof relation.from.documentId !== 'string'
+      || !isRecord(relation.to) || typeof relation.to.documentId !== 'string') {
+      throw new ProjectFormatError('RELATIONS_INVALID', 'Некорректная междокументная связь.');
+    }
+    return JSON.stringify([relation.id, relation.kind, relation.from.documentId, relation.to.documentId]);
+  };
   const expectedRelations = buildRelations(project) as { relations: readonly unknown[] };
   const actualRelations = (relations as { relations: unknown[] }).relations;
   if (expectedRelations.relations.length !== actualRelations.length) {
     throw new ProjectFormatError('RELATIONS_INVALID',
       'relations.json не совпадает с принадлежностью документов project.json.');
   }
-  const expectedIds = new Set(expectedRelations.relations.map(item => (item as { id: string }).id));
+  const expectedKeys = new Set(expectedRelations.relations.map(relationIdentity));
+  const actualKeys = new Set<string>();
   for (const relation of actualRelations) {
-    if (!isRecord(relation) || typeof relation.id !== 'string' || !expectedIds.has(relation.id)) {
+    const key = relationIdentity(relation);
+    if (!expectedKeys.has(key)) {
       throw new ProjectFormatError('RELATIONS_INVALID',
         'relations.json содержит связь, отсутствующую в project.json.');
     }
+    if (actualKeys.has(key)) {
+      throw new ProjectFormatError('RELATIONS_INVALID', 'Повтор связи: ' + key + '.');
+    }
+    actualKeys.add(key);
+  }
+  if (actualKeys.size !== expectedKeys.size) {
+    throw new ProjectFormatError('RELATIONS_INVALID',
+      'relations.json не совпадает с принадлежностью документов project.json.');
   }
   // Привязки оборудования сверяются с фактическим содержимым документов.
   validateProjectAgainstDocuments(project, documents

@@ -58,6 +58,8 @@ export interface UnifiedOptions {
 
 /** ID проекта текущей сессии. Контейнер однодокументный: это метаданные, не модель. */
 let activeProjectId: string | null = null;
+/** Последняя сохранённая или открытая ревизия проекта: повторное сохранение повышает её. */
+let activeProjectRevision: number | null = null;
 /** Реестр открытого проекта: сохранённые снимки не переезжают на новую ревизию. */
 let activeEquipment: ProjectEquipmentRegistry | null = null;
 const DOCUMENT_ID = 'board-main';
@@ -67,8 +69,13 @@ function generatedProjectId(): string {
 }
 
 /** После открытия DINPROJ overlay и ID проекта принадлежат открытому файлу. */
-export function adoptUnifiedProject(equipment: ProjectEquipmentRegistry, projectId: string): void {
+export function adoptUnifiedProject(
+  equipment: ProjectEquipmentRegistry,
+  projectId: string,
+  projectRevision: number,
+): void {
   activeProjectId = projectId;
+  activeProjectRevision = projectRevision;
   activeEquipment = equipment;
   setProjectEquipmentOverlay(equipment, projectId);
 }
@@ -76,6 +83,7 @@ export function adoptUnifiedProject(equipment: ProjectEquipmentRegistry, project
 /** Новый JSON-проект или незаполненный редактор: чужое оборудование не наследуется. */
 export function resetUnifiedProject(): void {
   activeProjectId = null;
+  activeProjectRevision = null;
   activeEquipment = null;
   clearProjectEquipmentOverlay();
 }
@@ -111,6 +119,8 @@ export async function packUnifiedDinproj(
 ): Promise<PackedUnified> {
   const project = options.parseProject(JSON.stringify(panel));
   const projectId = activeProjectId ?? generatedProjectId();
+  // Ревизия проекта отражает изменения: первая запись — 1, повторная — +1.
+  const projectRevision = activeProjectRevision === null ? 1 : activeProjectRevision + 1;
   const equipment = devicesOf(project).length
     ? buildProjectEquipment({
       boards: [{ documentId: DOCUMENT_ID, devices: devicesOf(project) }],
@@ -152,9 +162,10 @@ export async function packUnifiedDinproj(
     ifcBytes: payload.ifcBytes ?? null,
     ifcName: payload.ifcBytes ? normalizeIfcName(payload.ifcName) : null,
     generator: 'din-studio/alpha-8',
-    projectRevision: 1,
+    projectRevision,
   });
   activeProjectId = projectId;
+  activeProjectRevision = projectRevision;
   activeEquipment = equipment;
   return { bytes, manifest };
 }
@@ -179,6 +190,7 @@ export async function unpackUnifiedDinproj(
     throw new Error('projectId документа и project.json не совпадают.');
   }
   activeProjectId = opened.project.projectId;
+  activeProjectRevision = opened.manifest.projectRevision;
   return {
     project,
     manifest: opened.manifest,

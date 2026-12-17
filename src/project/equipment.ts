@@ -186,7 +186,8 @@ export function resolveProjectEquipment(
     const pinned = snapshots.has(binding.modelId + '@' + binding.modelRevision);
     const record = index.records.find(item => item.id === binding.modelId);
     if (record) {
-      const snapshot = registry.models.find(item => item.modelId === binding.modelId);
+      const snapshot = registry.models.find(item => item.modelId === binding.modelId
+        && item.revision === binding.modelRevision);
       const state = record.status === 'custom' ? 'custom'
         : record.status === 'legacy' ? 'archived'
         : record.contentRevision === binding.modelRevision ? 'current' : 'changed';
@@ -201,7 +202,8 @@ export function resolveProjectEquipment(
       return { instanceId: binding.instanceId, documentId: binding.documentId,
         modelId: binding.modelId, state, pinned, warnings };
     }
-    const snapshot = registry.models.find(item => item.modelId === binding.modelId);
+    const snapshot = registry.models.find(item => item.modelId === binding.modelId
+      && item.revision === binding.modelRevision);
     const replacement = index.records.find(item => item.legacyIds.includes(binding.modelId));
     const code = snapshot?.code ?? '';
     const skuMatches = code
@@ -260,7 +262,7 @@ export function validateProjectEquipment(
   const models = new Map<string, ProjectModelSnapshot>();
   for (const model of modelsRaw) {
     if (!isRecord(model) || typeof model.modelId !== 'string' || !model.modelId
-      || typeof model.revision !== 'string' || typeof model.name !== 'string'
+      || typeof model.revision !== 'string' || !model.revision || typeof model.name !== 'string'
       || typeof model.code !== 'string' || typeof model.category !== 'string'
       || typeof model.width !== 'number' || !Number.isFinite(model.width)
       || typeof model.height !== 'number' || !Number.isFinite(model.height)
@@ -278,6 +280,7 @@ export function validateProjectEquipment(
     models.set(key, model as unknown as ProjectModelSnapshot);
   }
   const documents = new Set(modules.map(module => module.documentId));
+  const modelIds = new Set([...models.values()].map(model => model.modelId));
   const instances = new Set<string>();
   const result: ProjectEquipmentBinding[] = [];
   for (const binding of instancesRaw) {
@@ -296,9 +299,16 @@ export function validateProjectEquipment(
       throw new ProjectFormatError('DANGLING_DOCUMENT_REF',
         'Экземпляр ссылается на отсутствующий документ: ' + binding.documentId + '.');
     }
-    if (binding.modelRevision && !models.has(binding.modelId + '@' + binding.modelRevision)) {
+    // Пустая ревизия — маркер импорта без каталога; она недопустима, если
+    // снимок этой модели в проекте уже есть.
+    if (binding.modelRevision) {
+      if (!models.has(binding.modelId + '@' + binding.modelRevision)) {
+        throw new ProjectFormatError('DANGLING_MODEL_REF',
+          'Экземпляр ссылается на отсутствующий снимок модели: ' + binding.modelId + '.');
+      }
+    } else if (modelIds.has(binding.modelId)) {
       throw new ProjectFormatError('DANGLING_MODEL_REF',
-        'Экземпляр ссылается на отсутствующий снимок модели: ' + binding.modelId + '.');
+        'Экземпляр без ревизии при наличии снимка модели: ' + binding.modelId + '.');
     }
     result.push(binding as unknown as ProjectEquipmentBinding);
   }

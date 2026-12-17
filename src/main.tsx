@@ -760,7 +760,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       // Adopt the container's IFC data only after a successful open: a cancelled
       // or failed open leaves the current project and its model untouched.
       installProject(next as Project,result.name,false,{electrical,ifcBytes,ifcName},'dinproj');
-      adoptUnifiedProject(equipment,manifest.projectId);
+      adoptUnifiedProject(equipment,manifest.projectId,manifest.projectRevision);
       setNotice('Открыт проект DINPROJ «'+next.title+'»');refreshRecents();
     });
   }
@@ -782,7 +782,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
         const {project:next,electrical,ifcBytes,ifcName,equipment,manifest}=unpacked;
         await nativeFiles?.coreClose();
         installProject(next as Project,null,false,{electrical,ifcBytes,ifcName},'dinproj');
-        adoptUnifiedProject(equipment,manifest.projectId);
+        adoptUnifiedProject(equipment,manifest.projectId,manifest.projectRevision);
         setNotice('Открыт проект DINPROJ «'+next.title+'»');
         return;
       }
