@@ -1,0 +1,54 @@
+{
+  "format": "din-studio-equipment-instances",
+  "version": 1,
+  "note": "Демонстрация переносимости: два экземпляра в разных щитах ссылаются на одну запись библиотеки; полный каталог в проект не копируется.",
+  "libraryRevision": "alpha8-j.1",
+  "instances": [
+    {
+      "format": "din-studio-equipment-instance",
+      "version": 1,
+      "instanceId": "board-a-device-1",
+      "modelId": "visio-1-808",
+      "modelVersion": 1,
+      "modelRevision": 1,
+      "libraryRevision": "alpha8-j.1",
+      "overrides": {
+        "x": 20,
+        "y": 100,
+        "label": "QF1",
+        "notes": "щит здания A",
+        "layerId": "base"
+      },
+      "snapshot": {
+        "name": "Реле контроля напряжения K5B1A-32 innel",
+        "code": "K5B1A-32",
+        "category": "Защита",
+        "width": 36,
+        "height": 89.25
+      }
+    },
+    {
+      "format": "din-studio-equipment-instance",
+      "version": 1,
+      "instanceId": "board-b-device-1",
+      "modelId": "visio-1-808",
+      "modelVersion": 1,
+      "modelRevision": 1,
+      "libraryRevision": "alpha8-j.1",
+      "overrides": {
+        "x": 60,
+        "y": 220,
+        "label": "QF2",
+        "notes": "щит здания B",
+        "layerId": "base"
+      },
+      "snapshot": {
+        "name": "Реле контроля напряжения K5B1A-32 innel",
+        "code": "K5B1A-32",
+        "category": "Защита",
+        "width": 36,
+        "height": 89.25
+      }
+    }
+  ]
+}

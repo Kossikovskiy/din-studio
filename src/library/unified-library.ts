@@ -1,0 +1,361 @@
+// ALPHA8-J · единая библиотека оборудования.
+// Надстройка над единственным работающим каталогом Щитовой (src/model.ts):
+// данные не дублируются, создаются сущности, представления, экземпляры и
+// механизм подтверждённых исправлений. Редактор продолжает использовать
+// editor.catalog; новые модули используют индекс этой библиотеки.
+
+import equipmentLibrary from '../equipment-library.json';
+import * as editor from '../model';
+import * as contract from './types';
+import type {
+  BomData, ElectricalContact, EntityRef, EquipmentInstance, InstanceSnapshot,
+  LibraryIndex, LibraryPatch, LibraryRecord, MissingPolicy, MountingData,
+  PatchResult, ProjectOverride, Representation, ResolutionOutcome, SourceRef,
+  TechnicalData,
+} from './types';
+
+export const LIBRARY_REVISION = 'alpha8-j.1';
+
+const normalizeId = (id: string): string => String(id || '').replace(/^glaydino-/, 'visio-');
+const text = (value: unknown, fallback = ''): string =>
+  typeof value === 'string' ? value : fallback;
+const finite = (value: unknown, fallback = 0): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+const slug = (value: string): string => {
+  const s = String(value || '').toLowerCase().trim()
+    .replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-+|-+$/g, '');
+  return s || 'unknown';
+};
+const entity = (id: string, name: string): EntityRef => ({ id: slug(id), name: name || id });
+const byName = (a: EntityRef, b: EntityRef) => a.name.localeCompare(b.name, 'ru');
+const uniqueEntities = (items: readonly EntityRef[]): EntityRef[] =>
+  Array.from(new Map(items.map(e => [e.id, e])).values()).sort(byName);
+
+function toContacts(list: readonly editor.Contact[]): ElectricalContact[] {
+  const perSide: Record<'top' | 'bottom', number> = { top: 0, bottom: 0 };
+  return list.map(c => {
+    const side: 'top' | 'bottom' = c.side === 'top' ? 'top' : 'bottom';
+    const id = c.id ?? `${side}:${perSide[side]++}`;
+    return {
+      id, name: c.name, side, x: finite(c.x), y: finite(c.y),
+      ...(c.role ? { role: c.role } : {}),
+      ...(typeof c.maxSection === 'number' ? { maxSection: c.maxSection } : {}),
+    };
+  });
+}
+
+function toSources(model: editor.Model, attributes: Record<string, string>): SourceRef[] {
+  const result: SourceRef[] = [];
+  if (model.source) {
+    result.push(/^https?:\/\//i.test(model.source)
+      ? { kind: 'catalog', url: model.source, title: model.source }
+      : { kind: 'unknown', title: model.source });
+  }
+  const dimension = attributes['Источник размеров'];
+  if (dimension && dimension !== model.source) result.push({ kind: 'catalog', title: dimension });
+  const license = attributes['Права визуала'];
+  if (license) result.push({ kind: 'cad', title: 'Права визуала', license });
+  if (!result.length) result.push({ kind: 'unknown', title: 'Источник не указан в записи каталога' });
+  return result;
+}
+
+function toRepresentations(model: editor.Model, contacts: readonly ElectricalContact[]): Representation[] {
+  const artwork = model.artwork
+    ? { x: finite(model.artwork.x), y: finite(model.artwork.y), width: finite(model.artwork.width),
+        height: finite(model.artwork.height), image: model.artwork.image }
+    : undefined;
+  return contract.REPRESENTATION_KINDS.map(kind => {
+    if (kind === 'panel-mount') return { kind, available: !!artwork,
+      ...(artwork ? { artwork } : { reason: 'Монтажная графика отсутствует' }) };
+    if (kind === 'contact') return { kind, available: contacts.length > 0,
+      ...(contacts.length ? { contacts } : { reason: 'Контакты не заданы' }) };
+    if (kind === 'bom') return { kind, available: true };
+    return { kind, available: false, reason: 'Представление не предоставлено в Alpha 8' };
+  });
+}
+
+function toRecord(model: editor.Model, status: LibraryRecord['status']): LibraryRecord {
+  const contacts = toContacts(model.contacts || []);
+  const attributes: Record<string, string> = { ...(model.attributes ?? {}) };
+  const extra: Record<string, unknown> = {};
+  if (model.basic?.poles !== undefined) extra.poles = model.basic.poles;
+  if (model.basic?.cap) extra.cap = model.basic.cap;
+  if (model.basic?.bar) extra.bar = model.basic.bar;
+  if (model.variantName) extra.variantName = model.variantName;
+  const technical: TechnicalData = {
+    attributes,
+    extra,
+    ...(model.parameters ? { parameters: model.parameters } : {}),
+  };
+  const mounting: MountingData = {
+    width: finite(model.width), height: finite(model.height), prefix: text(model.prefix, 'X'),
+    graphic: model.graphic === true, din: model.din === true,
+    ...(model.artwork ? { artwork: {
+      x: finite(model.artwork.x), y: finite(model.artwork.y),
+      width: finite(model.artwork.width), height: finite(model.artwork.height),
+      image: model.artwork.image,
+    } } : {}),
+  };
+  const manufacturer = entity(editor.catalogBrand(model), editor.catalogBrand(model));
+  const series = entity(model.series || 'Без серии', model.series || 'Без серии');
+  const categoryName = model.category || 'Прочее';
+  const typeName = editor.catalogType(model);
+  const skuRecord = editor.terminalSkuRecord(model);
+  const bom: BomData = {
+    sku: model.code || '', label: model.name, category: categoryName,
+    manufacturerId: manufacturer.id, seriesId: series.id, unit: 'шт',
+    compatibleSku: [...(skuRecord?.compatible ?? [])],
+  };
+  const aliases = new Set<string>([model.id]);
+  if (model.id.startsWith('visio-')) aliases.add('glaydino-' + model.id.slice('visio-'.length));
+  return {
+    id: model.id, legacyIds: [...aliases], version: 1, revision: 1, status,
+    manufacturer, series, category: entity(categoryName, categoryName),
+    type: entity(typeName, typeName), name: model.name, code: model.code,
+    technical, mounting, contacts,
+    representations: toRepresentations(model, contacts), bom,
+    sources: toSources(model, attributes),
+    variants: editor.equipmentVariants(model).map(v => v.id),
+    ...(model.familyId ? { familyId: model.familyId } : {}),
+  };
+}
+
+/** Индекс строится из того же источника, что и каталог редактора: второго каталога нет. */
+export function buildLibraryIndex(): LibraryIndex {
+  const currentIds = new Set(equipmentLibrary.models.map(m => normalizeId(m.id)));
+  const legacyIds = new Set(equipmentLibrary.legacyModels.map(m => normalizeId(m.id)));
+  const models: editor.Model[] = [...editor.catalog];
+  const seen = new Set(models.map(m => m.id));
+  for (const raw of equipmentLibrary.legacyModels) {
+    const id = normalizeId(raw.id);
+    const model = editor.getModel(id);
+    if (model && !seen.has(id)) { models.push(model); seen.add(id); }
+  }
+  const records = models.map(model => {
+    const status: LibraryRecord['status'] = model.customId ? 'custom'
+      : currentIds.has(model.id) ? 'current'
+      : legacyIds.has(model.id) ? 'legacy' : 'generated';
+    return toRecord(model, status);
+  });
+  return {
+    format: contract.LIBRARY_FORMAT, version: contract.LIBRARY_VERSION,
+    revision: LIBRARY_REVISION,
+    manufacturers: uniqueEntities(records.map(r => r.manufacturer)),
+    series: uniqueEntities(records.map(r => r.series)),
+    categories: uniqueEntities(records.map(r => r.category)),
+    records, appliedPatches: [],
+  };
+}
+
+let cached: LibraryIndex | undefined;
+let cacheSize = -1;
+
+/** Один индекс на приложение; кесс сбрасывается при изменении состава каталога. */
+export function getLibraryIndex(): LibraryIndex {
+  if (!cached || cacheSize !== editor.catalog.length) {
+    cached = buildLibraryIndex();
+    cacheSize = editor.catalog.length;
+  }
+  return cached;
+}
+
+export function getLibraryRecord(id: string, index: LibraryIndex = getLibraryIndex()): LibraryRecord | undefined {
+  const canonical = normalizeId(id);
+  const legacy = id.startsWith('glaydino-') ? 'visio-' + id.slice('glaydino-'.length) : canonical;
+  return index.records.find(r => r.id === canonical || r.id === legacy
+    || r.legacyIds.includes(id) || r.legacyIds.includes(canonical));
+}
+
+export function findBySku(code: string, brand?: string, index: LibraryIndex = getLibraryIndex()): LibraryRecord | undefined {
+  const needle = code.trim().toLowerCase();
+  if (!needle) return undefined;
+  return index.records.find(r => r.code.toLowerCase() === needle
+    && (!brand || r.manufacturer.name.toLowerCase() === brand.toLowerCase()));
+}
+
+export function getRepresentation(id: string, kind: contract.RepresentationKind, index: LibraryIndex = getLibraryIndex()): Representation | undefined {
+  return getLibraryRecord(id, index)?.representations.find(r => r.kind === kind);
+}
+
+// --- Экземпляры: ссылка на общую модель + параметры проекта -----------------
+
+export function createInstance(device: editor.Device, libraryRevision = LIBRARY_REVISION, index?: LibraryIndex): EquipmentInstance {
+  const idx = index ?? getLibraryIndex();
+  const modelId = normalizeId(device.model);
+  const model = editor.getModel(device.model) ?? editor.deviceModel(device);
+  const record = getLibraryRecord(modelId, idx);
+  const snapshot: InstanceSnapshot = model
+    ? { name: model.name, code: model.code, category: model.category,
+        width: finite(model.width), height: finite(model.height) }
+    : { name: device.label || modelId, code: '', category: '', width: 0, height: 0 };
+  const overrides: ProjectOverride = {
+    x: finite(device.x), y: finite(device.y),
+    label: text(device.label), notes: text(device.notes),
+    ...(device.layerId ? { layerId: device.layerId } : {}),
+    ...(device.frame !== undefined ? { frame: device.frame } : {}),
+    ...(device.bus !== undefined ? { bus: device.bus } : {}),
+    ...(device.cross !== undefined ? { cross: device.cross } : {}),
+    ...(device.terminalExtras !== undefined ? { terminalExtras: device.terminalExtras } : {}),
+    ...(device.terminalPorts !== undefined ? { terminalPorts: device.terminalPorts } : {}),
+    ...(device.mountId ? { mountId: device.mountId } : {}),
+  };
+  return {
+    instanceId: device.id, modelId, modelVersion: 1,
+    modelRevision: record?.revision ?? 0, libraryRevision, overrides, snapshot,
+  };
+}
+
+/** Экземпляр переносимого проекта: только ссылка, ревизия и параметры. */
+export function serializeInstance(instance: EquipmentInstance): Record<string, unknown> {
+  return {
+    format: 'din-studio-equipment-instance', version: 1,
+    instanceId: instance.instanceId, modelId: instance.modelId,
+    modelVersion: instance.modelVersion, modelRevision: instance.modelRevision,
+    libraryRevision: instance.libraryRevision,
+    overrides: instance.overrides, snapshot: instance.snapshot,
+  };
+}
+
+export function readInstance(raw: unknown): EquipmentInstance {
+  const valid = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw as Record<string, unknown> : undefined;
+  const overrides = valid?.overrides && typeof valid.overrides === 'object' && !Array.isArray(valid.overrides)
+    ? valid.overrides as Record<string, unknown> : undefined;
+  const snapshot = valid?.snapshot && typeof valid.snapshot === 'object' && !Array.isArray(valid.snapshot)
+    ? valid.snapshot as Record<string, unknown> : undefined;
+  if (!valid || valid.format !== 'din-studio-equipment-instance' || valid.version !== 1
+    || typeof valid.instanceId !== 'string' || typeof valid.modelId !== 'string'
+    || typeof valid.modelRevision !== 'number' || typeof valid.libraryRevision !== 'string'
+    || !overrides || typeof overrides.x !== 'number' || typeof overrides.y !== 'number'
+    || typeof overrides.label !== 'string' || typeof overrides.notes !== 'string'
+    || !snapshot || typeof snapshot.name !== 'string' || typeof snapshot.code !== 'string'
+    || typeof snapshot.category !== 'string' || typeof snapshot.width !== 'number'
+    || typeof snapshot.height !== 'number') throw new Error('Некорректная ссылка на оборудование проекта.');
+  return {
+    instanceId: valid.instanceId, modelId: normalizeId(valid.modelId), modelVersion: 1,
+    modelRevision: valid.modelRevision, libraryRevision: valid.libraryRevision,
+    overrides: overrides as unknown as ProjectOverride,
+    snapshot: snapshot as unknown as InstanceSnapshot,
+  };
+}
+
+/**
+ * Разрешение ссылки проекта. `placeholder` даёт рабочую заглушку с тем же ID,
+ * `snapshot` — только снимок из проекта, `reject` — отказ без подмены модели.
+ */
+export function resolveInstance(instance: EquipmentInstance, options: {
+  index?: LibraryIndex; policy?: MissingPolicy } = {}): ResolutionOutcome {
+  const index = options.index ?? getLibraryIndex();
+  const policy: MissingPolicy = options.policy ?? 'placeholder';
+  const record = getLibraryRecord(instance.modelId, index);
+  if (record) {
+    if (record.revision !== instance.modelRevision) return {
+      kind: 'changed', modelId: record.id, record, overrides: instance.overrides,
+      snapshot: instance.snapshot,
+      warnings: ['Запись библиотеки изменилась с ' + instance.modelRevision + ' на ' + record.revision
+        + '; параметры проекта сохранены, характеристики взяты из текущей записи.'],
+    };
+    return { kind: 'resolved', modelId: record.id, record,
+      overrides: instance.overrides, snapshot: instance.snapshot, warnings: [] };
+  }
+  if (policy === 'reject') return {
+    kind: 'missing', modelId: instance.modelId, overrides: instance.overrides,
+    snapshot: instance.snapshot, warnings: ['Оборудование отсутствует в библиотеке.'],
+  };
+  if (policy === 'snapshot') return {
+    kind: 'missing', modelId: instance.modelId, overrides: instance.overrides,
+    snapshot: instance.snapshot,
+    warnings: ['Оборудование отсутствует в библиотеке; использован снимок проекта.'],
+  };
+  const s = instance.snapshot;
+  const placeholder: LibraryRecord = {
+    id: instance.modelId, legacyIds: [], version: 1, revision: 0, status: 'legacy',
+    manufacturer: { id: 'unknown', name: 'Неизвестный производитель' },
+    series: { id: 'unknown', name: 'Без серии' },
+    category: entity(s.category || 'Прочее', s.category || 'Прочее'),
+    type: entity('Прочее', 'Прочее'), name: s.name, code: s.code,
+    technical: { attributes: {}, extra: {} },
+    mounting: { width: s.width, height: s.height, prefix: 'X', graphic: false, din: false },
+    contacts: [], representations: contract.REPRESENTATION_KINDS.map(kind => ({
+      kind, available: false, reason: 'Запись отсутствует в библиотеке',
+    })),
+    bom: { sku: s.code, label: s.name, category: s.category, manufacturerId: 'unknown',
+      seriesId: 'unknown', unit: 'шт', compatibleSku: [] },
+    sources: [{ kind: 'project', title: 'Снимок проекта' }], variants: [],
+  };
+  return {
+    kind: 'missing', modelId: instance.modelId, record: placeholder,
+    overrides: instance.overrides, snapshot: s,
+    warnings: ['Оборудование отсутствует в библиотеке; создана заглушка с сохранённым ID.'],
+  };
+}
+
+// --- Подтверждённые исправления (механизм ожидания AUD-0003) ----------------
+
+function applyChange(record: LibraryRecord, change: { path: contract.PatchPath; value: unknown }): LibraryRecord {
+  const path = change.path;
+  if (path === 'name' || path === 'code' || path === 'category') {
+    const value = text(change.value);
+    if (path === 'category') return { ...record, category: entity(value, value), bom: { ...record.bom, category: value } };
+    if (path === 'code') return { ...record, code: value, bom: { ...record.bom, sku: value } };
+    return { ...record, name: value, bom: { ...record.bom, label: value } };
+  }
+  if (path === 'technical.parameters') return {
+    ...record, technical: { ...record.technical, parameters: text(change.value) },
+  };
+  if (path.startsWith('technical.attributes.')) {
+    const key = path.slice('technical.attributes.'.length);
+    if (!key || key.length > 60 || typeof change.value !== 'string') throw new Error('Некорректное исправление атрибута.');
+    return { ...record, technical: { ...record.technical,
+      attributes: { ...record.technical.attributes, [key]: change.value } } };
+  }
+  if (path === 'mounting.width' || path === 'mounting.height') {
+    const value = finite(change.value);
+    if (value <= 0 || value > 10000) throw new Error('Некорректный габарит исправления.');
+    return { ...record, mounting: { ...record.mounting,
+      [path === 'mounting.width' ? 'width' : 'height']: value } };
+  }
+  if (path === 'contacts') {
+    if (!Array.isArray(change.value)) throw new Error('Некорректный список контактов исправления.');
+    const contacts = toContacts(change.value as editor.Contact[]);
+    return { ...record, contacts, representations: record.representations.map(r =>
+      r.kind === 'contact' ? { ...r, available: contacts.length > 0,
+        ...(contacts.length ? { contacts } : { reason: 'Контакты не заданы' }) } : r) };
+  }
+  if (path === 'sources') {
+    if (!Array.isArray(change.value)) throw new Error('Некорректный список источников исправления.');
+    return { ...record, sources: change.value as SourceRef[] };
+  }
+  throw new Error('Неподдерживаемый путь исправления: ' + path);
+}
+
+/** Неподтверждённые записи возвращаются в `pending` и не меняют библиотеку. */
+export function applyConfirmedPatches(index: LibraryIndex, patches: readonly LibraryPatch[]): PatchResult {
+  const applied: string[] = [];
+  const pending: LibraryPatch[] = [];
+  const seen = new Set(index.appliedPatches);
+  const byId = new Map(index.records.map(r => [r.id, r]));
+  let records = index.records;
+  for (const patch of patches) {
+    const valid = patch && typeof patch === 'object' && patch.verified === true
+      && typeof patch.id === 'string' && !!patch.id
+      && typeof patch.reason === 'string' && !!patch.reason
+      && typeof patch.source === 'string' && !!patch.source
+      && typeof patch.modelId === 'string' && Array.isArray(patch.changes) && patch.changes.length > 0;
+    const target = valid ? byId.get(normalizeId(patch.modelId)) : undefined;
+    if (!valid || !target || seen.has(patch.id)) { pending.push(patch); continue; }
+    let next = target;
+    for (const change of patch.changes) next = applyChange(next, change);
+    next = { ...next, revision: next.revision + 1 };
+    records = records.map(r => r.id === target.id ? next : r);
+    byId.set(target.id, next);
+    seen.add(patch.id);
+    applied.push(patch.id);
+  }
+  return {
+    index: { ...index, records, appliedPatches: [...index.appliedPatches, ...applied] },
+    applied, pending,
+  };
+}
+
+export const libraryContract = contract;
