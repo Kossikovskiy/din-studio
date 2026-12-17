@@ -10,8 +10,8 @@ import * as contract from './types';
 import type {
   BomData, ElectricalContact, EntityRef, EquipmentInstance, InstanceSnapshot,
   LibraryIndex, LibraryPatch, LibraryRecord, MissingPolicy, MountingData,
-  PatchResult, ProjectOverride, Representation, ResolutionOutcome, SourceRef,
-  TechnicalData,
+  PatchOutcome, PatchResult, PatchStatus, ProjectOverride, Representation,
+  ResolutionOutcome, SkuLookup, SourceRef, TechnicalData,
 } from './types';
 
 export const LIBRARY_REVISION = 'alpha8-j.1';
@@ -30,6 +30,14 @@ const entity = (id: string, name: string): EntityRef => ({ id: slug(id), name: n
 const byName = (a: EntityRef, b: EntityRef) => a.name.localeCompare(b.name, 'ru');
 const uniqueEntities = (items: readonly EntityRef[]): EntityRef[] =>
   Array.from(new Map(items.map(e => [e.id, e])).values()).sort(byName);
+
+/** Изоляция экземпляров: вложенные структуры не делятся с устройством,
+ *  другими экземплярами или сериализованной формой (REV-J-001). */
+function clone<T>(value: T): T {
+  if (value === undefined || value === null) return value;
+  if (typeof structuredClone === 'function') return structuredClone(value);
+  return JSON.parse(JSON.stringify(value)) as T;
+}
 
 function toContacts(list: readonly editor.Contact[]): ElectricalContact[] {
   const perSide: Record<'top' | 'bottom', number> = { top: 0, bottom: 0 };
@@ -106,8 +114,12 @@ function toRecord(model: editor.Model, status: LibraryRecord['status']): Library
     manufacturerId: manufacturer.id, seriesId: series.id, unit: 'шт',
     compatibleSku: [...(skuRecord?.compatible ?? [])],
   };
-  const aliases = new Set<string>([model.id]);
+  // Канонический ID не дублируется в legacyIds: он уже является id записи (REV-J-007).
+  const aliases = new Set<string>();
   if (model.id.startsWith('visio-')) aliases.add('glaydino-' + model.id.slice('visio-'.length));
+  const rawId = [...equipmentLibrary.models, ...equipmentLibrary.legacyModels]
+    .find(item => normalizeId(item.id) === model.id)?.id;
+  if (rawId && rawId !== model.id) aliases.add(rawId);
   return {
     id: model.id, legacyIds: [...aliases], version: 1, revision: 1, status,
     manufacturer, series, category: entity(categoryName, categoryName),
@@ -133,6 +145,7 @@ export function buildLibraryIndex(): LibraryIndex {
   }
   const records = models.map(model => {
     const status: LibraryRecord['status'] = model.customId ? 'custom'
+      : model.familyId ? 'embedded'
       : currentIds.has(model.id) ? 'current'
       : legacyIds.has(model.id) ? 'legacy' : 'generated';
     return toRecord(model, status);
@@ -148,13 +161,32 @@ export function buildLibraryIndex(): LibraryIndex {
 }
 
 let cached: LibraryIndex | undefined;
-let cacheSize = -1;
+let cachedSignature = '';
 
-/** Один индекс на приложение; кесс сбрасывается при изменении состава каталога. */
+/**
+ * Подпись каталога: состав, порядок, замена моделей и их основные поля.
+ * Не hashes 5 МБ SVG целиком — инженерная оценка: модель.ts меняет каталог
+ * функционально (resetCatalog создаёт новые объекты), поэтому смена
+ * регистрации фигур/визуалов всегда меняет подпись. Длина artwork входит
+ * в подпись как дешёвый индикатор замены графики (REV-J-005).
+ */
+function catalogSignature(): string {
+  return editor.catalog.map(m => [
+    m.id, m.name, m.code, m.width, m.height, m.category, m.brand ?? '',
+    m.series ?? '', m.prefix, m.graphic ? 1 : 0, m.din ? 1 : 0,
+    m.parameters ?? '', m.familyId ?? '', m.customId ?? '',
+    m.contacts.map(c => `${c.id ?? ''}/${c.name}/${c.side}/${c.x}/${c.y}`).join(';'),
+    m.artwork ? `${m.artwork.width}x${m.artwork.height}:${m.artwork.image.length}` : '-',
+    m.attributes ? JSON.stringify(m.attributes) : '-',
+  ].join('~')).join('||');
+}
+
+/** Один индекс на приложение; инвалидация по подписи, а не только по длине. */
 export function getLibraryIndex(): LibraryIndex {
-  if (!cached || cacheSize !== editor.catalog.length) {
+  const signature = catalogSignature();
+  if (!cached || cachedSignature !== signature) {
     cached = buildLibraryIndex();
-    cacheSize = editor.catalog.length;
+    cachedSignature = signature;
   }
   return cached;
 }
@@ -166,11 +198,23 @@ export function getLibraryRecord(id: string, index: LibraryIndex = getLibraryInd
     || r.legacyIds.includes(id) || r.legacyIds.includes(canonical));
 }
 
-export function findBySku(code: string, brand?: string, index: LibraryIndex = getLibraryIndex()): LibraryRecord | undefined {
+/** Полный результат поиска: неоднозначность не скрывается (REV-J-004). */
+export function lookupBySku(code: string, brand?: string, index: LibraryIndex = getLibraryIndex()): SkuLookup {
   const needle = code.trim().toLowerCase();
-  if (!needle) return undefined;
-  return index.records.find(r => r.code.toLowerCase() === needle
-    && (!brand || r.manufacturer.name.toLowerCase() === brand.toLowerCase()));
+  const brandNeedle = brand?.trim().toLowerCase();
+  const records = needle ? index.records.filter(r => r.code.toLowerCase() === needle
+    && (!brandNeedle || r.manufacturer.name.toLowerCase() === brandNeedle)) : [];
+  return {
+    code: needle, ...(brandNeedle ? { brand: brandNeedle } : {}),
+    records: [...records], ambiguous: records.length > 1,
+    ...(records[0] ? { record: records[0] } : {}),
+  };
+}
+
+/** Совместимая обёртка: возвращает первое совпадение. Для различения дублей
+ *  используйте lookupBySku и проверяйте `ambiguous`. */
+export function findBySku(code: string, brand?: string, index: LibraryIndex = getLibraryIndex()): LibraryRecord | undefined {
+  return lookupBySku(code, brand, index).record;
 }
 
 export function getRepresentation(id: string, kind: contract.RepresentationKind, index: LibraryIndex = getLibraryIndex()): Representation | undefined {
@@ -182,13 +226,21 @@ export function getRepresentation(id: string, kind: contract.RepresentationKind,
 export function createInstance(device: editor.Device, libraryRevision = LIBRARY_REVISION, index?: LibraryIndex): EquipmentInstance {
   const idx = index ?? getLibraryIndex();
   const modelId = normalizeId(device.model);
-  const model = editor.getModel(device.model) ?? editor.deviceModel(device);
+  // Мёртвая ветка `getModel ?? deviceModel` устранена: deviceModel — единственный
+  // источник эффективных параметров (frame/bus/cross/terminalPorts) (REV-J-002).
+  const effective = editor.deviceModel(device);
   const record = getLibraryRecord(modelId, idx);
-  const snapshot: InstanceSnapshot = model
-    ? { name: model.name, code: model.code, category: model.category,
-        width: finite(model.width), height: finite(model.height) }
+  const contacts = effective ? toContacts(effective.contacts || []) : [];
+  const snapshot: InstanceSnapshot = effective
+    ? {
+        name: effective.name, code: effective.code, category: effective.category,
+        width: finite(effective.width), height: finite(effective.height),
+        prefix: text(effective.prefix, 'X'), graphic: effective.graphic === true,
+        din: effective.din === true,
+        ...(contacts.length ? { contacts } : {}),
+      }
     : { name: device.label || modelId, code: '', category: '', width: 0, height: 0 };
-  const overrides: ProjectOverride = {
+  const overrides: ProjectOverride = clone({
     x: finite(device.x), y: finite(device.y),
     label: text(device.label), notes: text(device.notes),
     ...(device.layerId ? { layerId: device.layerId } : {}),
@@ -198,10 +250,11 @@ export function createInstance(device: editor.Device, libraryRevision = LIBRARY_
     ...(device.terminalExtras !== undefined ? { terminalExtras: device.terminalExtras } : {}),
     ...(device.terminalPorts !== undefined ? { terminalPorts: device.terminalPorts } : {}),
     ...(device.mountId ? { mountId: device.mountId } : {}),
-  };
+  });
   return {
     instanceId: device.id, modelId, modelVersion: 1,
-    modelRevision: record?.revision ?? 0, libraryRevision, overrides, snapshot,
+    modelRevision: record?.revision ?? 0, libraryRevision,
+    overrides, snapshot: clone(snapshot),
   };
 }
 
@@ -212,8 +265,35 @@ export function serializeInstance(instance: EquipmentInstance): Record<string, u
     instanceId: instance.instanceId, modelId: instance.modelId,
     modelVersion: instance.modelVersion, modelRevision: instance.modelRevision,
     libraryRevision: instance.libraryRevision,
-    overrides: instance.overrides, snapshot: instance.snapshot,
+    overrides: clone(instance.overrides), snapshot: clone(instance.snapshot),
   };
+}
+
+/** Минимальная защита вложенных структур: без универсального валидатора
+ *  предметных конфигураций (REV-J-008; полная типизация — J2). */
+function validOverridesShape(overrides: Record<string, unknown>): boolean {
+  if (!Number.isFinite(overrides.x) || !Number.isFinite(overrides.y)
+    || typeof overrides.label !== 'string' || typeof overrides.notes !== 'string') return false;
+  for (const key of ['layerId', 'mountId'] as const) {
+    if (overrides[key] !== undefined && typeof overrides[key] !== 'string') return false;
+  }
+  for (const key of ['frame', 'bus', 'cross', 'terminalPorts'] as const) {
+    const value = overrides[key];
+    if (value !== undefined && (value === null || typeof value !== 'object' || Array.isArray(value))) return false;
+  }
+  if (overrides.terminalExtras !== undefined && !Array.isArray(overrides.terminalExtras)) return false;
+  return true;
+}
+
+function validSnapshotContacts(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length > 200) return false;
+  return value.every(c => c && typeof c === 'object' && !Array.isArray(c)
+    && typeof (c as Record<string, unknown>).id === 'string'
+    && typeof (c as Record<string, unknown>).name === 'string'
+    && ['top', 'bottom'].includes(String((c as Record<string, unknown>).side))
+    && Number.isFinite((c as Record<string, unknown>).x)
+    && Number.isFinite((c as Record<string, unknown>).y));
 }
 
 export function readInstance(raw: unknown): EquipmentInstance {
@@ -225,17 +305,19 @@ export function readInstance(raw: unknown): EquipmentInstance {
     ? valid.snapshot as Record<string, unknown> : undefined;
   if (!valid || valid.format !== 'din-studio-equipment-instance' || valid.version !== 1
     || typeof valid.instanceId !== 'string' || typeof valid.modelId !== 'string'
-    || typeof valid.modelRevision !== 'number' || typeof valid.libraryRevision !== 'string'
-    || !overrides || typeof overrides.x !== 'number' || typeof overrides.y !== 'number'
-    || typeof overrides.label !== 'string' || typeof overrides.notes !== 'string'
+    || typeof valid.modelRevision !== 'number' || !Number.isFinite(valid.modelRevision)
+    || typeof valid.libraryRevision !== 'string'
+    || !overrides || !validOverridesShape(overrides)
     || !snapshot || typeof snapshot.name !== 'string' || typeof snapshot.code !== 'string'
-    || typeof snapshot.category !== 'string' || typeof snapshot.width !== 'number'
-    || typeof snapshot.height !== 'number') throw new Error('Некорректная ссылка на оборудование проекта.');
+    || typeof snapshot.category !== 'string' || !Number.isFinite(snapshot.width)
+    || !Number.isFinite(snapshot.height) || !validSnapshotContacts(snapshot.contacts)) {
+    throw new Error('Некорректная ссылка на оборудование проекта.');
+  }
   return {
     instanceId: valid.instanceId, modelId: normalizeId(valid.modelId), modelVersion: 1,
     modelRevision: valid.modelRevision, libraryRevision: valid.libraryRevision,
-    overrides: overrides as unknown as ProjectOverride,
-    snapshot: snapshot as unknown as InstanceSnapshot,
+    overrides: clone(overrides) as unknown as ProjectOverride,
+    snapshot: clone(snapshot) as unknown as InstanceSnapshot,
   };
 }
 
@@ -248,23 +330,23 @@ export function resolveInstance(instance: EquipmentInstance, options: {
   const index = options.index ?? getLibraryIndex();
   const policy: MissingPolicy = options.policy ?? 'placeholder';
   const record = getLibraryRecord(instance.modelId, index);
+  const overrides = clone(instance.overrides);
+  const snapshot = clone(instance.snapshot);
   if (record) {
     if (record.revision !== instance.modelRevision) return {
-      kind: 'changed', modelId: record.id, record, overrides: instance.overrides,
-      snapshot: instance.snapshot,
+      kind: 'changed', modelId: record.id, record, overrides, snapshot,
       warnings: ['Запись библиотеки изменилась с ' + instance.modelRevision + ' на ' + record.revision
         + '; параметры проекта сохранены, характеристики взяты из текущей записи.'],
     };
     return { kind: 'resolved', modelId: record.id, record,
-      overrides: instance.overrides, snapshot: instance.snapshot, warnings: [] };
+      overrides, snapshot, warnings: [] };
   }
   if (policy === 'reject') return {
-    kind: 'missing', modelId: instance.modelId, overrides: instance.overrides,
-    snapshot: instance.snapshot, warnings: ['Оборудование отсутствует в библиотеке.'],
+    kind: 'missing', modelId: instance.modelId, overrides, snapshot,
+    warnings: ['Оборудование отсутствует в библиотеке.'],
   };
   if (policy === 'snapshot') return {
-    kind: 'missing', modelId: instance.modelId, overrides: instance.overrides,
-    snapshot: instance.snapshot,
+    kind: 'missing', modelId: instance.modelId, overrides, snapshot,
     warnings: ['Оборудование отсутствует в библиотеке; использован снимок проекта.'],
   };
   const s = instance.snapshot;
@@ -275,86 +357,176 @@ export function resolveInstance(instance: EquipmentInstance, options: {
     category: entity(s.category || 'Прочее', s.category || 'Прочее'),
     type: entity('Прочее', 'Прочее'), name: s.name, code: s.code,
     technical: { attributes: {}, extra: {} },
-    mounting: { width: s.width, height: s.height, prefix: 'X', graphic: false, din: false },
-    contacts: [], representations: contract.REPRESENTATION_KINDS.map(kind => ({
-      kind, available: false, reason: 'Запись отсутствует в библиотеке',
-    })),
+    mounting: { width: s.width, height: s.height, prefix: s.prefix ?? 'X',
+      graphic: s.graphic === true, din: s.din === true },
+    contacts: clone(s.contacts ?? []),
+    representations: contract.REPRESENTATION_KINDS.map(kind => {
+      if (kind === 'contact' && s.contacts?.length) {
+        return { kind, available: true, contacts: clone(s.contacts) };
+      }
+      return { kind, available: false, reason: 'Запись отсутствует в библиотеке' };
+    }),
     bom: { sku: s.code, label: s.name, category: s.category, manufacturerId: 'unknown',
       seriesId: 'unknown', unit: 'шт', compatibleSku: [] },
     sources: [{ kind: 'project', title: 'Снимок проекта' }], variants: [],
   };
   return {
     kind: 'missing', modelId: instance.modelId, record: placeholder,
-    overrides: instance.overrides, snapshot: s,
+    overrides, snapshot,
     warnings: ['Оборудование отсутствует в библиотеке; создана заглушка с сохранённым ID.'],
   };
 }
 
 // --- Подтверждённые исправления (механизм ожидания AUD-0003) ----------------
 
-function applyChange(record: LibraryRecord, change: { path: contract.PatchPath; value: unknown }): LibraryRecord {
+const PATCH_PATHS = new Set<string>([
+  'name', 'code', 'category', 'technical.parameters',
+  'mounting.width', 'mounting.height', 'contacts', 'sources',
+]);
+const isPatchPath = (path: string): path is contract.PatchPath =>
+  PATCH_PATHS.has(path) || path.startsWith('technical.attributes.');
+
+function patchContacts(value: unknown): ElectricalContact[] {
+  if (!Array.isArray(value) || value.length > 200) throw new Error('Некорректный список контактов исправления.');
+  const contacts = value.map((raw, i) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Некорректный контакт исправления.');
+    const c = raw as Record<string, unknown>;
+    if (typeof c.name !== 'string' || !c.name.trim()) throw new Error('Контакт исправления без названия.');
+    if (c.side !== 'top' && c.side !== 'bottom') throw new Error('Некорректная сторона контакта исправления.');
+    if (typeof c.x !== 'number' || !Number.isFinite(c.x)
+      || typeof c.y !== 'number' || !Number.isFinite(c.y)) throw new Error('Некорректные координаты контакта исправления.');
+    if (c.id !== undefined && typeof c.id !== 'string') throw new Error('Некорректный ID контакта исправления.');
+    if (c.role !== undefined && !['input', 'output', 'bidirectional'].includes(String(c.role))) throw new Error('Некорректная роль контакта.');
+    if (c.maxSection !== undefined && (typeof c.maxSection !== 'number' || !Number.isFinite(c.maxSection) || c.maxSection <= 0)) throw new Error('Некорректное сечение контакта.');
+    return {
+      id: typeof c.id === 'string' ? c.id : `${c.side}:${i}`,
+      name: c.name, side: c.side as ElectricalContact['side'], x: c.x, y: c.y,
+      ...(c.role ? { role: c.role as ElectricalContact['role'] } : {}),
+      ...(typeof c.maxSection === 'number' ? { maxSection: c.maxSection } : {}),
+    };
+  });
+  if (new Set(contacts.map(c => c.id)).size !== contacts.length) throw new Error('Повтор ID контакта исправления.');
+  return clone(contacts);
+}
+
+function patchSources(value: unknown): SourceRef[] {
+  if (!Array.isArray(value) || value.length > 20) throw new Error('Некорректный список источников исправления.');
+  return clone(value.map(raw => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Некорректный источник исправления.');
+    const s = raw as Record<string, unknown>;
+    const kind = String(s.kind ?? 'unknown');
+    if (!['manufacturer', 'catalog', 'cad', 'project', 'unknown'].includes(kind)) throw new Error('Неизвестный вид источника.');
+    const fields: Record<string, string> = {};
+    for (const key of ['title', 'url', 'license'] as const) {
+      if (s[key] === undefined) continue;
+      if (typeof s[key] !== 'string') throw new Error('Некорректное поле источника.');
+      fields[key] = s[key] as string;
+    }
+    return { kind: kind as SourceRef['kind'], ...fields };
+  }));
+}
+
+function applyChange(record: LibraryRecord, change: { path: string; value: unknown }): LibraryRecord {
   const path = change.path;
+  if (!isPatchPath(path)) throw new Error('Неподдерживаемый путь исправления: ' + path);
   if (path === 'name' || path === 'code' || path === 'category') {
-    const value = text(change.value);
+    if (typeof change.value !== 'string' || !change.value.trim() || change.value.length > 200) throw new Error('Некорректная строка исправления.');
+    const value = change.value;
     if (path === 'category') return { ...record, category: entity(value, value), bom: { ...record.bom, category: value } };
     if (path === 'code') return { ...record, code: value, bom: { ...record.bom, sku: value } };
     return { ...record, name: value, bom: { ...record.bom, label: value } };
   }
-  if (path === 'technical.parameters') return {
-    ...record, technical: { ...record.technical, parameters: text(change.value) },
-  };
+  if (path === 'technical.parameters') {
+    if (typeof change.value !== 'string' || change.value.length > 1000) throw new Error('Некорректные параметры исправления.');
+    return { ...record, technical: { ...record.technical, parameters: change.value } };
+  }
   if (path.startsWith('technical.attributes.')) {
     const key = path.slice('technical.attributes.'.length);
-    if (!key || key.length > 60 || typeof change.value !== 'string') throw new Error('Некорректное исправление атрибута.');
+    if (!key || key.length > 60 || typeof change.value !== 'string' || change.value.length > 250) throw new Error('Некорректное исправление атрибута.');
     return { ...record, technical: { ...record.technical,
       attributes: { ...record.technical.attributes, [key]: change.value } } };
   }
   if (path === 'mounting.width' || path === 'mounting.height') {
-    const value = finite(change.value);
-    if (value <= 0 || value > 10000) throw new Error('Некорректный габарит исправления.');
+    if (typeof change.value !== 'number' || !Number.isFinite(change.value)
+      || change.value <= 0 || change.value > 10000) throw new Error('Некорректный габарит исправления.');
     return { ...record, mounting: { ...record.mounting,
-      [path === 'mounting.width' ? 'width' : 'height']: value } };
+      [path === 'mounting.width' ? 'width' : 'height']: change.value } };
   }
   if (path === 'contacts') {
-    if (!Array.isArray(change.value)) throw new Error('Некорректный список контактов исправления.');
-    const contacts = toContacts(change.value as editor.Contact[]);
+    const contacts = patchContacts(change.value);
     return { ...record, contacts, representations: record.representations.map(r =>
       r.kind === 'contact' ? { ...r, available: contacts.length > 0,
         ...(contacts.length ? { contacts } : { reason: 'Контакты не заданы' }) } : r) };
   }
-  if (path === 'sources') {
-    if (!Array.isArray(change.value)) throw new Error('Некорректный список источников исправления.');
-    return { ...record, sources: change.value as SourceRef[] };
-  }
-  throw new Error('Неподдерживаемый путь исправления: ' + path);
+  const sources = patchSources(change.value);
+  return { ...record, sources };
 }
 
-/** Неподтверждённые записи возвращаются в `pending` и не меняют библиотеку. */
+/**
+ * Патч обрабатывается изолированно: ошибка одного не прерывает пакет и не
+ * оставляет частично изменённой записи. Явный статус каждого патча — в outcomes;
+ * `pending` сохраняет прежний контракт всех неприменённых записей (REV-J-003).
+ */
 export function applyConfirmedPatches(index: LibraryIndex, patches: readonly LibraryPatch[]): PatchResult {
   const applied: string[] = [];
   const pending: LibraryPatch[] = [];
+  const outcomes: PatchOutcome[] = [];
   const seen = new Set(index.appliedPatches);
   const byId = new Map(index.records.map(r => [r.id, r]));
+  const touched = new Map<string, Set<string>>();
   let records = index.records;
+
   for (const patch of patches) {
-    const valid = patch && typeof patch === 'object' && patch.verified === true
-      && typeof patch.id === 'string' && !!patch.id
-      && typeof patch.reason === 'string' && !!patch.reason
-      && typeof patch.source === 'string' && !!patch.source
-      && typeof patch.modelId === 'string' && Array.isArray(patch.changes) && patch.changes.length > 0;
-    const target = valid ? byId.get(normalizeId(patch.modelId)) : undefined;
-    if (!valid || !target || seen.has(patch.id)) { pending.push(patch); continue; }
+    const id = patch && typeof patch.id === 'string' ? patch.id : '';
+    const finish = (status: PatchStatus, reason?: string) => {
+      outcomes.push({ id: id || '(без ID)', status, ...(reason ? { reason } : {}) });
+      if (status !== 'applied') pending.push(patch);
+    };
+    if (!patch || typeof patch !== 'object' || !id
+      || typeof patch.reason !== 'string' || !patch.reason
+      || typeof patch.source !== 'string' || !patch.source
+      || typeof patch.modelId !== 'string' || !patch.modelId
+      || !Array.isArray(patch.changes) || patch.changes.length === 0) {
+      finish('rejected', 'Неполная структура исправления');
+      continue;
+    }
+    if (patch.verified !== true) { finish('pending', 'Ожидает подтверждения'); continue; }
+    if (seen.has(id)) { finish('conflict', 'Исправление уже применено'); continue; }
+    const recordId = normalizeId(patch.modelId);
+    const target = byId.get(recordId);
+    if (!target) { finish('missing', 'Запись библиотеки не найдена'); continue; }
+    if (patch.expectedRevision !== undefined
+      && (!Number.isInteger(patch.expectedRevision) || patch.expectedRevision !== target.revision)) {
+      finish('conflict', 'Ревизия записи не совпадает');
+      continue;
+    }
+    const paths = new Set<string>();
+    if (patch.changes.some(change => change && typeof change.path === 'string'
+      && touched.get(recordId)?.has(change.path))) {
+      finish('conflict', 'Пересекающиеся изменения в пакете');
+      continue;
+    }
     let next = target;
-    for (const change of patch.changes) next = applyChange(next, change);
+    try {
+      for (const change of patch.changes) {
+        next = applyChange(next, change);
+        paths.add(change.path);
+      }
+    } catch (error) {
+      finish('invalid', error instanceof Error ? error.message : String(error));
+      continue;
+    }
     next = { ...next, revision: next.revision + 1 };
     records = records.map(r => r.id === target.id ? next : r);
     byId.set(target.id, next);
-    seen.add(patch.id);
-    applied.push(patch.id);
+    touched.set(recordId, new Set([...(touched.get(recordId) ?? []), ...paths]));
+    seen.add(id);
+    applied.push(id);
+    finish('applied');
   }
   return {
     index: { ...index, records, appliedPatches: [...index.appliedPatches, ...applied] },
-    applied, pending,
+    applied, pending, outcomes,
   };
 }
 

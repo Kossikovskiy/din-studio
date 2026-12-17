@@ -2,6 +2,6 @@
 export * from './types';
 export {
   LIBRARY_REVISION, buildLibraryIndex, getLibraryIndex, getLibraryRecord,
-  findBySku, getRepresentation, createInstance, serializeInstance, readInstance,
+  findBySku, lookupBySku, getRepresentation, createInstance, serializeInstance, readInstance,
   resolveInstance, applyConfirmedPatches, libraryContract,
 } from './unified-library';

@@ -90,7 +90,10 @@ export interface BomData {
   readonly compatibleSku: readonly string[];
 }
 
-export type RecordStatus = 'current' | 'legacy' | 'generated' | 'custom';
+/** current — исходные модели, legacy — архивные, generated — параметрические
+ *  модели каталога клемм, embedded — модели встроенного приватного пакета
+ *  фигур (без customId), custom — пользовательские фигуры проекта. */
+export type RecordStatus = 'current' | 'legacy' | 'generated' | 'embedded' | 'custom';
 
 /** Каноническая запись изделия общей библиотеки. */
 export interface LibraryRecord {
@@ -149,6 +152,11 @@ export interface InstanceSnapshot {
   readonly category: string;
   readonly width: number;
   readonly height: number;
+  readonly prefix?: string;
+  readonly graphic?: boolean;
+  readonly din?: boolean;
+  /** Эффективные контакты переопределений bus/cross/terminalPorts. */
+  readonly contacts?: readonly ElectricalContact[];
 }
 
 /** Экземпляр изделия в проекте/щите/модуле: ссылка + свои параметры. */
@@ -188,10 +196,33 @@ export interface LibraryPatch {
   readonly modelId: LibraryId;
   readonly verified: boolean;
   readonly changes: readonly { readonly path: PatchPath; readonly value: unknown }[];
+  /** Ожидаемая ревизия записи; несовпадение — конфликт, а не применение. */
+  readonly expectedRevision?: number;
 }
 
+export type PatchStatus =
+  | 'applied' | 'pending' | 'rejected' | 'conflict' | 'invalid' | 'missing';
+
+export interface PatchOutcome {
+  readonly id: string;
+  readonly status: PatchStatus;
+  readonly reason?: string;
+}
+
+/** `pending` сохраняет прежний контракт (все неприменённые патчи);
+ *  `outcomes` даёт явный результат по каждому патчу. */
 export interface PatchResult {
   readonly index: LibraryIndex;
   readonly applied: readonly string[];
   readonly pending: readonly LibraryPatch[];
+  readonly outcomes: readonly PatchOutcome[];
+}
+
+/** Явная обработка неоднозначности бренд + артикул. */
+export interface SkuLookup {
+  readonly code: string;
+  readonly brand?: string;
+  readonly records: readonly LibraryRecord[];
+  readonly ambiguous: boolean;
+  readonly record?: LibraryRecord;
 }
