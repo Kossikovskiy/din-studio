@@ -86,3 +86,27 @@ test('v3 layout: project.json, relations.json, board document and IFC attachment
   assert.deepEqual(opened.electrical, electrical());
   assert.equal(opened.manifest.project.sha256.length, 64);
 });
+
+test('projectRevision растёт при повторном сохранении и переживает открытие', async () => {
+  app.resetUnifiedProject();
+  const first = await app.packUnifiedDinproj(blank('Ревизия проекта'), {}, { parseProject });
+  assert.equal(first.manifest.projectRevision, 1);
+
+  const opened = await app.unpackUnifiedDinproj(first.bytes, { parseProject });
+  assert.equal(opened.manifest.projectRevision, 1);
+  const second = await app.packUnifiedDinproj(opened.project, {}, { parseProject });
+  assert.equal(second.manifest.projectRevision, 2, 'повторное сохранение повышает ревизию');
+  assert.equal(second.manifest.projectId, first.manifest.projectId, 'ID проекта не меняется');
+
+  // Открытие следующей копии продолжает ревизию, а не начинает с 1.
+  const reopened = await app.unpackUnifiedDinproj(second.bytes, { parseProject });
+  assert.equal(reopened.manifest.projectRevision, 2);
+  const third = await app.packUnifiedDinproj(reopened.project, {}, { parseProject });
+  assert.equal(third.manifest.projectRevision, 3);
+
+  // Отдельный проект не наследует чужую ревизию.
+  app.resetUnifiedProject();
+  const fresh = await app.packUnifiedDinproj(blank('Новый проект'), {}, { parseProject });
+  assert.equal(fresh.manifest.projectRevision, 1);
+  app.resetUnifiedProject();
+});

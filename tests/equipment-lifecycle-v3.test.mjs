@@ -168,3 +168,78 @@ test('очистка неиспользуемых ресурсов не повр
   assert.deepEqual(trimmed.graphics.map(asset => asset.hash), [hashOf(modelA)]);
   assert.equal(trimmed.graphics[0].data, both.graphics.find(asset => asset.hash === hashOf(modelA)).data);
 });
+
+test('две ревизии одной модели: каждый экземпляр остаётся на своей ревизии', async () => {
+  const oldRevision = modelA.contentRevision;
+  const first = equip.buildProjectEquipment({
+    boards: [board('board-a', [device('dev-1', modelA.id)])], index,
+  });
+  const oldSnapshot = first.models[0];
+  // Библиотека обновила модель: другие размеры, контакты и графика.
+  const records = index.records.map(record => structuredClone(record));
+  const changed = records.find(record => record.id === modelA.id);
+  changed.mounting.width = oldSnapshot.width + 25;
+  changed.contacts = changed.contacts.slice(0, Math.max(0, changed.contacts.length - 1));
+  changed.mounting.artwork = { ...changed.mounting.artwork, image: modelB.mounting.artwork.image };
+  changed.contentRevision = '2222222222222222';
+  const next = { ...index, records };
+
+  // Новый экземпляр получает новую ревизию, сохранённый остаётся на старой.
+  const devices = [device('dev-1', modelA.id), device('dev-2', modelA.id)];
+  const second = equip.buildProjectEquipment({
+    boards: [board('board-a', devices)], index: next, previous: first,
+  });
+  const byInstance = new Map(second.instances.map(binding => [binding.instanceId, binding]));
+  assert.equal(byInstance.get('dev-1').modelRevision, oldRevision);
+  assert.equal(byInstance.get('dev-2').modelRevision, '2222222222222222');
+  assert.equal(second.models.length, 2);
+  assert.equal(second.graphics.length, 2);
+  const old = second.models.find(model => model.revision === oldRevision);
+  const fresh = second.models.find(model => model.revision === '2222222222222222');
+  assert.equal(old.width, oldSnapshot.width);
+  assert.equal(fresh.width, oldSnapshot.width + 25);
+  assert.equal(old.artwork.graphicsHash, hashOf(modelA));
+  assert.equal(fresh.artwork.graphicsHash, hashOf(modelB));
+  // Ни одна из ревизий не подменена: разрешение видит старую как changed.
+  const resolution = new Map(equip.resolveProjectEquipment(second, next)
+    .map(item => [item.instanceId, item]));
+  assert.equal(resolution.get('dev-1').state, 'changed');
+  assert.equal(resolution.get('dev-2').state, 'current');
+
+  // Сохранение и повторное открытие сохраняют обе ревизии.
+  const modules = projectDoc.projectModules([
+    { documentId: 'board-a', kind: 'board', name: 'Щит A', buildingId: null },
+  ]);
+  const file = projectDoc.createProjectFile({
+    projectId: 'lifecycle-j2b',
+    name: 'Две ревизии',
+    modules,
+    library: { format: next.format, version: next.version, revision: next.revision },
+    equipment: second,
+  });
+  const documents = [{
+    documentId: 'board-a', kind: 'board', content: {
+      schema: 'dinproj.board', schemaVersion: 1, documentId: 'board-a', projectId: file.projectId,
+      project: {
+        format: 'panel-workbench', version: 4, title: 'Щит A', devices, wires: [], customFigures: [],
+      },
+      extensions: {},
+    },
+  }];
+  const { bytes } = await pack(file, documents);
+  const opened = await container.unpackProjectV3(bytes);
+  const reopened = new Map(opened.project.equipment.instances
+    .map(binding => [binding.instanceId, binding]));
+  assert.equal(reopened.get('dev-1').modelRevision, oldRevision);
+  assert.equal(reopened.get('dev-2').modelRevision, '2222222222222222');
+  assert.equal(opened.project.equipment.models.length, 2);
+  assert.equal(opened.project.equipment.graphics.length, 2);
+  const reopenedOld = opened.project.equipment.models.find(model => model.revision === oldRevision);
+  const reopenedFresh = opened.project.equipment.models
+    .find(model => model.revision === '2222222222222222');
+  assert.equal(reopenedOld.width, oldSnapshot.width);
+  assert.equal(reopenedFresh.width, oldSnapshot.width + 25);
+  assert.equal(reopenedOld.contacts.length, oldSnapshot.contacts.length);
+  assert.equal(reopenedFresh.contacts.length, changed.contacts.length);
+  assert.notEqual(reopenedOld.artwork.graphicsHash, reopenedFresh.artwork.graphicsHash);
+});

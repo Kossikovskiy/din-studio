@@ -109,5 +109,128 @@
     "Привет": "6fe36adb7235edff",
     "<svg xmlns=\"http://www.w3.org/2000/svg\"/>": "93e3f09ac2a0614e",
     "line\nbreak": "d37e5d1660dd4a22"
-  }
+  },
+  "canonicalJson": [
+    {
+      "value": "Привет, мир",
+      "revision": "b1b2fae14a06d66d"
+    },
+    {
+      "value": "quote \" and backslash \\",
+      "revision": "ac05333c2e2d3558"
+    },
+    {
+      "value": "\u0000\u001f",
+      "revision": "8ec51daccc2d4548"
+    },
+    {
+      "value": true,
+      "revision": "4db211e5983bfd61"
+    },
+    {
+      "value": false,
+      "revision": "0b069958e940d01c"
+    },
+    {
+      "value": null,
+      "revision": "77074ba4f73b50b8"
+    },
+    {
+      "value": 0,
+      "revision": "350ca8af9a5452ab"
+    },
+    {
+      "value": 42,
+      "revision": "87e3858303c7be1f"
+    },
+    {
+      "value": -17,
+      "revision": "dac6ea1405c64a80"
+    },
+    {
+      "value": 17.5,
+      "revision": "320db2e8e9497c14"
+    },
+    {
+      "value": 0.5,
+      "revision": "5480b4d2e9f34bde"
+    },
+    {
+      "value": 1000000,
+      "revision": "44c1039cf7e4c158"
+    },
+    {
+      "value": 1e+21,
+      "revision": "b6a7b1f5b4f74bc9"
+    },
+    {
+      "value": [
+        1,
+        "two",
+        null
+      ],
+      "revision": "99c9770f963e4eb3"
+    },
+    {
+      "value": {},
+      "revision": "5465b825c94aee81"
+    },
+    {
+      "value": [],
+      "revision": "741638a5a99a6e01"
+    },
+    {
+      "value": {
+        "b": {
+          "z": 1,
+          "a": [
+            true,
+            {
+              "k": "v"
+            }
+          ]
+        },
+        "a": "x"
+      },
+      "revision": "e9138bc9c3932f45"
+    },
+    {
+      "value": {
+        "a": "x",
+        "b": {
+          "a": [
+            true,
+            {
+              "k": "v"
+            }
+          ],
+          "z": 1
+        }
+      },
+      "revision": "e9138bc9c3932f45"
+    }
+  ],
+  "canonicalKnownDivergences": [
+    {
+      "json": "1.0",
+      "tsStable": "1",
+      "tsRevision": "340ca71c99545118",
+      "rustStable": "1.0",
+      "rustRevision": "eb421bf2e8b556b6"
+    },
+    {
+      "json": "-0.0",
+      "tsStable": "0",
+      "tsRevision": "350ca8af9a5452ab",
+      "rustStable": "-0.0",
+      "rustRevision": "1aab9a367688268a"
+    },
+    {
+      "json": "9007199254740993",
+      "tsStable": "9007199254740992",
+      "tsRevision": "adb18b3e2e8bf16a",
+      "rustStable": "9007199254740993",
+      "rustRevision": "aeb18cd12f8bf2fd"
+    }
+  ]
 }

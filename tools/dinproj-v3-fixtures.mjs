@@ -92,6 +92,66 @@ const canonicalInputs = [
 const canonical = {};
 for (const input of canonicalInputs) canonical[input] = canonicalModule.contentRevision(input);
 
+// Значения, представимые одинаково в JSON: строки (Unicode, escape-последовательности),
+// логические, null, массивы, вложенные объекты и числа, которые JS и Rust
+// сериализуют идентично. Порядок ключей в исходном объекте не важен: две
+// последние записи — один и тот же объект с разным порядком ключей.
+const sameOrderA = { b: { z: 1, a: [true, { k: 'v' }] }, a: 'x' };
+const sameOrderB = { a: 'x', b: { a: [true, { k: 'v' }], z: 1 } };
+const canonicalValues = [
+  'Привет, мир',
+  'quote " and backslash \\',
+  '\u0000\u001f',
+  true,
+  false,
+  null,
+  0,
+  42,
+  -17,
+  17.5,
+  0.5,
+  1000000,
+  1e21,
+  [1, 'two', null],
+  {},
+  [],
+  sameOrderA,
+  sameOrderB,
+];
+const canonicalJson = canonicalValues.map(value => ({
+  value,
+  revision: canonicalModule.contentRevision(value),
+}));
+
+// Известные числовые расхождения документированы, а не замаскированы: JS
+// нормализует интегральные float, отрицательный ноль и целые больше 2^53
+// иначе, чем serde_json. Эти значения не входят в гарантированный паритет
+// ревизий, но их фактическое поведение остаётся проверяемым с обеих сторон.
+const fnvRevision = text => {
+  const fnv = seed => {
+    let hash = seed;
+    for (let index = 0; index < text.length; index += 1) {
+      hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0;
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  };
+  return fnv(0x811c9dc5) + fnv(0x9e3779b9);
+};
+const canonicalKnownDivergences = [
+  { json: '1.0', rustStable: '1.0' },
+  { json: '-0.0', rustStable: '-0.0' },
+  { json: '9007199254740993', rustStable: '9007199254740993' },
+].map(({ json, rustStable }) => {
+  const parsed = JSON.parse(json);
+  return {
+    json,
+    tsStable: canonicalModule.stableStringify(parsed),
+    tsRevision: canonicalModule.contentRevision(parsed),
+    rustStable,
+    rustRevision: fnvRevision(rustStable),
+  };
+});
+
 const expected = {
   projectId,
   projectRevision: 1,
@@ -133,6 +193,8 @@ const expected = {
   projectSha256: manifest.project.sha256,
   projectSize: manifest.project.size,
   canonical,
+  canonicalJson,
+  canonicalKnownDivergences,
 };
 
 const root = path.dirname(fileURLToPath(import.meta.url));

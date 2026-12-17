@@ -86,3 +86,25 @@ test('канонические векторы совпадают в TS и Rust',
     assert.equal(canonical.contentRevision(input), revision, 'contentRevision(' + JSON.stringify(input) + ')');
   }
 });
+
+test('канонические векторы значений: строки, числа, массивы, вложенные объекты', () => {
+  const entries = expected.canonicalJson;
+  assert.ok(entries.length >= 15, 'набор векторов не сокращён');
+  for (const entry of entries) {
+    assert.equal(canonical.contentRevision(entry.value), entry.revision,
+      'contentRevision(' + JSON.stringify(entry.value) + ')');
+  }
+  // Две последние записи — один объект с разным порядком ключей.
+  assert.equal(entries[entries.length - 1].revision, entries[entries.length - 2].revision);
+});
+
+test('известные числовые расхождения остаются явными, а не выдаются за паритет', () => {
+  const entries = expected.canonicalKnownDivergences;
+  assert.ok(entries.length >= 3, 'числовые расхождения задокументированы');
+  for (const entry of entries) {
+    const value = JSON.parse(entry.json);
+    assert.equal(canonical.stableStringify(value), entry.tsStable, entry.json);
+    assert.equal(canonical.contentRevision(value), entry.tsRevision, entry.json);
+    assert.notEqual(entry.tsRevision, entry.rustRevision, 'расхождение ' + entry.json + ' не скрыто');
+  }
+});

@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 
 use din_storage::{
-    content_revision, graphics_revision, rebuild, verify, RebuildDocument,
+    content_revision, graphics_revision, rebuild, stable_stringify, verify, RebuildDocument,
 };
 use serde_json::Value;
 
@@ -202,8 +202,50 @@ fn rust_opens_ts_container_and_matches_expected_inventory() {
 }
 
 #[test]
-fn rust_rebuilds_ts_container_and_keeps_domain_data() {
-    let bytes = read_fixture("ts-built.dinproj");
+fn canonical_value_vectors_match_ts() {
+    let expected = expected();
+    let entries = expected["canonicalJson"]
+        .as_array()
+        .expect("canonicalJson — массив векторов");
+    assert!(entries.len() >= 15, "набор векторов не сокращён");
+    for entry in entries {
+        assert_eq!(
+            content_revision(&entry["value"]),
+            text(entry, "revision"),
+            "contentRevision({:?})",
+            entry["value"]
+        );
+    }
+    // Две последние записи — один объект с разным порядком ключей.
+    let last = entries.len() - 1;
+    assert_eq!(
+        entries[last]["revision"], entries[last - 1]["revision"],
+        "порядок ключей не меняет ревизию"
+    );
+}
+
+#[test]
+fn known_numeric_divergences_stay_documented() {
+    let expected = expected();
+    let entries = expected["canonicalKnownDivergences"]
+        .as_array()
+        .expect("числовые расхождения задокументированы");
+    assert!(entries.len() >= 3);
+    for entry in entries {
+        let json = text(entry, "json");
+        let value: Value = serde_json::from_str(json).expect("корректный JSON");
+        assert_eq!(stable_stringify(&value), text(entry, "rustStable"), "стабильная форма Rust: {json}");
+        assert_eq!(content_revision(&value), text(entry, "rustRevision"), "ревизия Rust: {json}");
+        assert_ne!(
+            text(entry, "rustRevision"),
+            text(entry, "tsRevision"),
+            "расхождение {json} не скрыто"
+        );
+    }
+}
+
+#[test]
+fn rust_rebuilds_ts_container_and_keeps_domain_data() {    let bytes = read_fixture("ts-built.dinproj");
     let expected = expected();
     let container = verify(&bytes).expect("исходный контейнер");
 

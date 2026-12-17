@@ -45,6 +45,7 @@ const containerUrl = asData(read('project/container.ts')
   .replace("from './document'", `from '${documentUrl}'`)
   .replace("from './types'", `from '${projectTypesUrl}'`));
 
+const sha = await import(shaUrl);
 const lib = await import(libraryUrl);
 const projectDoc = await import(documentUrl);
 const equip = await import(equipmentUrl);
@@ -124,6 +125,53 @@ async function roundTrip(documents, options = {}) {
   const opened = await container.unpackProjectV3(packed.bytes);
   return { file, packed, opened };
 }
+
+/** Перечитать архив с изменённым relations.json и обновлённым его дайджестом. */
+async function repackRelations(packed, mutate) {
+  const poc = await import(pocUrl);
+  const archive = poc.DinprojArchive.open(packed.bytes);
+  const files = new Map();
+  for (const name of archive.names) files.set(name, await archive.read(name, 200 * 1024 * 1024));
+  const relations = JSON.parse(new TextDecoder().decode(files.get('relations.json')));
+  mutate(relations);
+  const relationsBytes = new TextEncoder().encode(JSON.stringify(relations, null, 2));
+  files.set('relations.json', relationsBytes);
+  const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json')));
+  manifest.relations.size = relationsBytes.length;
+  manifest.relations.sha256 = sha.sha256Hex(relationsBytes);
+  files.set('manifest.json', new TextEncoder().encode(JSON.stringify(manifest, null, 2)));
+  return poc.packArchiveFiles([...files].map(([name, data]) => ({ name, data })),
+    { createdAt: '2026-12-17T00:00:00.000Z' });
+}
+
+/** Перечитать архив с изменённым manifest: проверяются его поля, не записи. */
+async function repackManifest(packed, mutate) {
+  const poc = await import(pocUrl);
+  const archive = poc.DinprojArchive.open(packed.bytes);
+  const files = [];
+  for (const name of archive.names) {
+    const data = await archive.read(name, 200 * 1024 * 1024);
+    if (name !== 'manifest.json') { files.push({ name, data }); continue; }
+    const manifest = JSON.parse(new TextDecoder().decode(data));
+    mutate(manifest);
+    files.unshift({ name, data: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) });
+  }
+  return poc.packArchiveFiles(files, { createdAt: '2026-12-17T00:00:00.000Z' });
+}
+
+const equipmentSnapshot = revision => ({
+  modelId: 'visio-1-808', revision, libraryVersion: 3, status: 'active', name: 'Модель',
+  code: 'CODE', category: 'Автоматы', manufacturer: 'Производитель', series: 'Серия',
+  type: 'Тип', width: 17.5, height: 90, prefix: 'QF', graphic: false, din: true, contacts: [],
+});
+const equipmentBinding = revision => ({
+  instanceId: 'dev-1', documentId: 'board-1', modelId: 'visio-1-808',
+  modelRevision: revision, libraryVersion: 3,
+});
+const equipmentRegistry = (models, instances) => ({
+  schema: 'din-studio-project-equipment', schemaVersion: 3,
+  models, graphics: [], instances,
+});
 
 function indexWith(mutate) {
   // Записи библиотеки заморожены глубоко; копия должна быть независимой,
@@ -490,4 +538,102 @@ test('снимок модели фиксирует границы, контак�
   assert.equal(snapshot.din, model.mounting.din);
   assert.equal(snapshot.contacts.length, model.contacts.length);
   assert.equal(snapshot.contacts[0].side, model.contacts[0].side);
+});
+
+test('relations.json: повтор связи отклоняется', async () => {
+  const documents = [
+    building('building-1', 'Здание A'),
+    { ...board('board-1', []), buildingId: 'building-1' },
+    { ...board('board-2', []), buildingId: 'building-1' },
+  ];
+  const { packed } = await roundTrip(documents);
+  const broken = await repackRelations(packed, relations => {
+    // Ожидаются две разные связи; вместо второй повторена первая.
+    relations.relations = [relations.relations[0], relations.relations[0]];
+  });
+  await assert.rejects(() => container.unpackProjectV3(broken),
+    error => error.code === 'RELATIONS_INVALID');
+});
+
+test('relations.json: подмена from/to отклоняется', async () => {
+  const documents = [
+    building('building-1', 'Здание A'),
+    { ...board('board-1', []), buildingId: 'building-1' },
+  ];
+  const { packed } = await roundTrip(documents);
+  const broken = await repackRelations(packed, relations => {
+    const [relation] = relations.relations;
+    [relation.from, relation.to] = [relation.to, relation.from];
+  });
+  await assert.rejects(() => container.unpackProjectV3(broken),
+    error => error.code === 'RELATIONS_INVALID');
+});
+
+test('relations.json: пропущенная связь отклоняется', async () => {
+  const documents = [
+    building('building-1', 'Здание A'),
+    { ...board('board-1', []), buildingId: 'building-1' },
+  ];
+  const { packed } = await roundTrip(documents);
+  const broken = await repackRelations(packed, relations => { relations.relations = []; });
+  await assert.rejects(() => container.unpackProjectV3(broken),
+    error => error.code === 'RELATIONS_INVALID');
+});
+
+test('необязательные возможности manifest сохраняются, а не теряются', async () => {
+  const documents = [board('board-1', [])];
+  const { packed } = await roundTrip(documents);
+  const flagged = await repackManifest(packed, manifest => {
+    manifest.features.optional = ['core/future-flag'];
+  });
+  const opened = await container.unpackProjectV3(flagged);
+  assert.deepEqual(opened.manifest.features.optional, ['core/future-flag']);
+  assert.deepEqual(opened.manifest.features.required, packed.manifest.features.required);
+});
+
+test('несовпадение размера записи диагностируется как SIZE_MISMATCH', async () => {
+  const documents = [board('board-1', [])];
+  const { packed } = await roundTrip(documents);
+  const broken = await repackManifest(packed, manifest => {
+    manifest.project.size = manifest.project.size + 1;
+  });
+  await assert.rejects(() => container.unpackProjectV3(broken),
+    error => error.code === 'SIZE_MISMATCH');
+});
+
+test('несколько IFC-вложений отклоняются: выбор неоднозначен', async () => {
+  const documents = [board('board-1', [])];
+  const ifc = new TextEncoder().encode('ISO-10303-21;');
+  const { packed } = await roundTrip(documents, { ifcBytes: ifc });
+  const broken = await repackManifest(packed, manifest => {
+    manifest.attachments.push({
+      ...manifest.attachments[0],
+      path: 'buildings/board-1/model.ifc',
+      documentId: 'board-1',
+    });
+  });
+  await assert.rejects(() => container.unpackProjectV3(broken),
+    error => error.code === 'ATTACHMENT_INVALID');
+});
+
+test('пустая ревизия снимка модели отклоняется', () => {
+  assert.throws(
+    () => equip.validateProjectEquipment(
+      equipmentRegistry([equipmentSnapshot('')], []), [{ documentId: 'board-1' }]),
+    error => error.code === 'PROJECT_SCHEMA_INVALID',
+  );
+});
+
+test('пустая ревизия привязки допустима только без снимка модели', () => {
+  // Импорт без каталога: снимков нет, пустая ревизия — явный маркер.
+  const legacy = equip.validateProjectEquipment(
+    equipmentRegistry([], [equipmentBinding('')]), [{ documentId: 'board-1' }]);
+  assert.equal(legacy.instances[0].modelRevision, '');
+  // Снимок этой модели уже есть: пустая ревизия не должна ссылаться «вообще».
+  assert.throws(
+    () => equip.validateProjectEquipment(
+      equipmentRegistry([equipmentSnapshot('r1')], [equipmentBinding('')]),
+      [{ documentId: 'board-1' }]),
+    error => error.code === 'DANGLING_MODEL_REF',
+  );
 });
