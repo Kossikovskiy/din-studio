@@ -305,7 +305,17 @@ export function prepareFigureImport(files:FigurePackageFile[],existing:CustomFig
 }
 export function exportFigureLibrary(figures:CustomFigure[]){return JSON.stringify({format:'panel-workbench-figures',version:1,figures},null,2);}
 const neutralModelId=(id:string)=>id.replace(/^glaydino-/, 'visio-');
-export function getModel(id: string) { return catalogById.get(neutralModelId(id)); }
+// Проектный overlay подключается без импорта: иначе загрузчик модели в Node
+// (data: URL) не смог бы разрешить относительный модуль. Пока overlay не
+// установлен, поведение каталога прежнее.
+let projectModelResolver: ((id: string) => Model | null) | null = null;
+export function setProjectModelResolver(resolver: ((id: string) => Model | null) | null) {
+  projectModelResolver = resolver;
+}
+export function getModel(id: string) {
+  // Снимок открытого проекта приоритетен; overlay не меняет общий каталог.
+  return (projectModelResolver ? projectModelResolver(id) : null) ?? catalogById.get(neutralModelId(id));
+}
 export function catalogBrand(model:Model):string{
  const text=((model.brand??'')+' '+model.name+' '+(model.series??'')).toLowerCase();
  for(const [canonical,aliases] of [['Systeme Electric',['systeme electric','systeme9','city9']],['Schneider Electric',['schneider electric','schneider']],['Wiren Board',['wirenboard','wiren board']],['Mean Well',['mean well','meanwell']],['EKF',['ekf']],['IEK',['iek']],['ABB',['abb']],['DKC',['dkc']],['WAGO',['wago']],['Legrand',['legrand']],['Chint',['chint']],['Welrok',['welrok']],['Innel',['innel']],['Стример',['стример']]] as [string,string[]][])if(aliases.some(a=>text.includes(a)))return canonical;

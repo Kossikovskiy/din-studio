@@ -16,12 +16,9 @@ import {
   isCurrentGeneration,
   setElectrical,
 } from '../src/session.ts';
-import {
-  packUnifiedDinproj,
-  unpackUnifiedDinproj,
-  DINPROJ_IFC_PATH,
-  DEFAULT_IFC_NAME,
-} from '../src/dinproj-integration.ts';
+import { loadAppV3 } from './load-app-v3.mjs';
+
+const { app, container } = await loadAppV3();
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(root, rel), 'utf8').replace(/\r\n?/g, '\n');
@@ -82,24 +79,25 @@ test('INT-0002-02: сохранение нового DINPROJ не перенос
   const snap = sessionSnapshot();
   assert.equal(snap.ifcBytes, null);
 
-  const { bytes } = await packUnifiedDinproj(fresh, snap, { parseProject });
-  const opened = await unpackUnifiedDinproj(bytes, { parseProject });
+  const { bytes } = await app.packUnifiedDinproj(fresh, snap, { parseProject });
+  const opened = await app.unpackUnifiedDinproj(bytes, { parseProject });
   assert.equal(opened.project.title, 'Новый щит без IFC');
   assert.equal(opened.ifcBytes, null);
   assert.equal(opened.electrical, null);
-  assert.equal(opened.ifcName, DEFAULT_IFC_NAME);
+  assert.equal(opened.ifcName, app.DEFAULT_IFC_NAME);
 
-  const { unpackDinproj } = await import('../poc/dinproj-format/src/dinproj.ts');
-  const { preserved } = await unpackDinproj(bytes, { parseProject });
-  assert.ok(!preserved.some((entry) => entry.name === DINPROJ_IFC_PATH));
+  // IFC-вложения в контейнере нет: чужая модель не переносится в новый проект.
+  const raw = await container.unpackProjectV3(bytes);
+  assert.equal(raw.ifcBytes, null);
+  assert.equal(raw.manifest.attachments.length, 0);
 });
 
 test('INT-0002-03: корректное открытие DINPROJ сохраняет IFC, electrical и имя файла', async () => {
   const source = panel('Проект с моделью');
   const model = ifcBytes();
   const points = electrical();
-  const { bytes } = await packUnifiedDinproj(source, { electrical: points, ifcBytes: model, ifcName: 'План.ifc' }, { parseProject });
-  const unpacked = await unpackUnifiedDinproj(bytes, { parseProject });
+  const { bytes } = await app.packUnifiedDinproj(source, { electrical: points, ifcBytes: model, ifcName: 'План.ifc' }, { parseProject });
+  const unpacked = await app.unpackUnifiedDinproj(bytes, { parseProject });
 
   // ad-hoc открытие контейнера: вся нагрузка из одного проекта adopts atomically.
   const token = adoptProject({
@@ -112,8 +110,8 @@ test('INT-0002-03: корректное открытие DINPROJ сохраня�
   assert.equal(getSession().ifcName, 'План.ifc');
   assert.deepEqual(Array.from(getSession().ifcBytes), Array.from(model));
 
-  const { bytes: saved } = await packUnifiedDinproj(getSession().panel, sessionSnapshot(), { parseProject });
-  const reopened = await unpackUnifiedDinproj(saved, { parseProject });
+  const { bytes: saved } = await app.packUnifiedDinproj(getSession().panel, sessionSnapshot(), { parseProject });
+  const reopened = await app.unpackUnifiedDinproj(saved, { parseProject });
   assert.equal(reopened.ifcName, 'План.ifc');
   assert.deepEqual(reopened.electrical, points);
   assert.deepEqual(Array.from(reopened.ifcBytes), Array.from(model));

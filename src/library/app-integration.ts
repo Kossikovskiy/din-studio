@@ -6,6 +6,7 @@ import type { CatalogModelView, CatalogReader } from '../adapter/contract';
 import * as editor from '../model';
 import type { LibraryIndex, LibraryRecord } from './types';
 import { getLibraryIndex, getLibraryRecord, invalidateLibraryIndex } from './unified-library';
+import { projectCatalogView } from './project-overlay';
 
 /** Проекция записи для палитры команд: структурно совпадает с EquipmentCandidate. */
 export interface LibraryCandidate {
@@ -31,6 +32,9 @@ export function sharedCatalogReader(): CatalogReader {
   if (reader) return reader;
   reader = {
     getModel(id: string): CatalogModelView | null {
+      // Проектный снимок приоритетен; при его отсутствии — общий каталог.
+      const pinned = projectCatalogView(id);
+      if (pinned) return pinned;
       const record = getLibraryRecord(id, getLibraryIndex());
       if (!record) return null;
       // Возвращается новая проекция: живая запись индекса не публикуется.

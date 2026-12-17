@@ -11,6 +11,10 @@ import type { Mode, Selection, View } from './Board';
 import { groupSelection, expandGroups, captureDevices, pasteDevices, type DeviceClipboard, arrangeSelection, type ArrangeAction, mountLayer, blankProject, catalog, catalogBrand, catalogType, wireStyle, defaultWireDraft, validateWireDraft, normalizeWireIndices, nextWireIndex, wireIndex, wireKindName, wireLabel, ferrulePresent, ferruleSize, ferruleSummary, sharedFerrule, profileSection, resolveFerruleColor, isCatalogModel, setCustomFigures, registerEmbeddedFigures, translateSelection, duplicateSelection, equipmentVariants, changeEquipmentVariant, routeConflicts, deviceModel, isFrameDevice, frameFromDevice, convertFrame, changeFrame, frameRailAttachments, isBusDevice, busFromDevice, changeBus, isCrossDevice, convertCross, changeCross, equipmentSummary, validateLibrary, figureModelIds, prepareFigureImport, exportFigureLibrary, clamp, defaultPanel, defaultLayer, generatePanel, guideSnap, mechanicalSnap, edgeSnap, resolvePhaseColor, visibleDevice, layerFlag, includedWire, deviceFits, endpointName, equalEndpoint, exampleProject, findEndpointAt, retargetWire, END_SNAP_RADIUS, findSlot, parseProject, positionDevice, projectEnclosure, routeLength, sections, uid, wireColors, snapGroupDelta, occupancyDevices, defaultCabinet, cabinetMountLabels, validateCabinet, newCabinetProject, changeCabinet, cabinetOverflow, projectMounts, createMount, duplicateMount, removeMount, changeMount, moveMount, mountOverflow, mountAttachments, bindDeviceMount, mountKindLabels, RAIL_HEIGHT } from './model';
 import type { Device, Endpoint, Point, Project, Wire, PanelConfig, Layer, CustomFigure, WireDraft, ImportPlan, CabinetConfig, CabinetMount, MountElement, MountKind } from './model';
 import './styles.css';
+import { setProjectModelResolver } from './model';
+import { projectEditorModel } from './library/project-overlay';
+// Проектный overlay: снимки открытого проекта приоритетнее общего каталога.
+setProjectModelResolver(projectEditorModel);
 import { WireSettings } from './WireSettings';
 import { FrameEditor } from './FrameEditor';
 import { BusEditor } from './BusEditor';
@@ -24,7 +28,7 @@ import type {RecentProject} from './nativeFiles';
 import IfcWorkspace from './IfcWorkspace';
 import type {IfcWorkspaceHandle, IfcSnapshot} from './IfcWorkspace';
 import {adoptProject, beginProjectSwitch, getSession, isSaveCurrent, setPanel} from './session';
-import {packUnifiedDinproj, unpackUnifiedDinproj} from './dinproj-integration';
+import {adoptUnifiedProject, packUnifiedDinproj, resetUnifiedProject, unpackUnifiedDinproj} from './project/app-file';
 import type {CoreDocumentInfo, CoreSessionState, OpenedDocument, OpenedProject, OpenedV2, ProjectFormat} from './dinproj-v2';
 import {coreErrorMessage, electricalOf, isOpenedV2, isZipBytes, saveCommandId, saveRoute} from './dinproj-v2';
 import {buildProjectTree} from './shell/project-tree';
@@ -664,6 +668,9 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     // начинается без прежних зданий и щитов.
     documentsRef.current=new Map();setDocuments([]);activeDocumentRef.current=null;setActiveDocumentId(null);
     formatRef.current=file?format:null;
+    // Проектный overlay оборудования принадлежит только что открытому файлу:
+    // JSON/новый проект не наследует снимки предыдущего контейнера.
+    if(format!=='dinproj')resetUnifiedProject();
   }
   function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
   function currentTitle(){return (document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;}
@@ -747,12 +754,13 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       }catch(reason){
         throw new Error('Не удалось открыть DINPROJ: '+(reason instanceof Error?reason.message:String(reason)));
       }
-      const {project:next,electrical,ifcBytes,ifcName}=unpacked;
+      const {project:next,electrical,ifcBytes,ifcName,equipment,manifest}=unpacked;
       await nativeFiles!.coreClose();
       await nativeFiles!.accept();
       // Adopt the container's IFC data only after a successful open: a cancelled
       // or failed open leaves the current project and its model untouched.
       installProject(next as Project,result.name,false,{electrical,ifcBytes,ifcName},'dinproj');
+      adoptUnifiedProject(equipment,manifest.projectId);
       setNotice('Открыт проект DINPROJ «'+next.title+'»');refreshRecents();
     });
   }
@@ -771,9 +779,10 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
           if(/Неподдерживаемая версия контейнера DINPROJ/.test(message))throw new Error('DINPROJ v2 открывается в Windows-приложении DIN Studio (Portable).');
           throw new Error('Не удалось открыть DINPROJ: '+message);
         }
-        const {project:next,electrical,ifcBytes,ifcName}=unpacked;
+        const {project:next,electrical,ifcBytes,ifcName,equipment,manifest}=unpacked;
         await nativeFiles?.coreClose();
         installProject(next as Project,null,false,{electrical,ifcBytes,ifcName},'dinproj');
+        adoptUnifiedProject(equipment,manifest.projectId);
         setNotice('Открыт проект DINPROJ «'+next.title+'»');
         return;
       }

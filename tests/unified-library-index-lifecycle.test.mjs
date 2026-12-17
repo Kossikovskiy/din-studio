@@ -23,9 +23,11 @@ const libraryUrl = asData(read('library/unified-library.ts')
   .replace("import * as editor from '../model';", `import * as editor from '${modelUrl}';`)
   .replace("from '../shared/canonical'", `from '${canonicalUrl}'`)
   .replaceAll("from './types'", `from '${typesUrl}'`));
+const projectOverlayUrl = asData(read('library/project-overlay.ts'));
 const integrationUrl = asData(read('library/app-integration.ts')
   .replace("import * as editor from '../model';", `import * as editor from '${modelUrl}';`)
-  .replace("from './unified-library'", `from '${libraryUrl}'`));
+  .replace("from './unified-library'", `from '${libraryUrl}'`)
+  .replace("from './project-overlay'", `from '${projectOverlayUrl}'`));
 
 const editor = await import(modelUrl);
 const lib = await import(libraryUrl);

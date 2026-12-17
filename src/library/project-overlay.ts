@@ -1,0 +1,124 @@
+// ALPHA8-J2-B · проектный overlay оборудования.
+//
+// Снимок модели проекта приоритетен над обновлённой библиотекой: открытый
+// проект показывает характеристики, сохранённые в `project.json`, а не
+// подменяет их новыми данными каталога. Overlay — только представление
+// открытого проекта; глобальный каталог (`editor.catalog`) не изменяется,
+// второй модели состояния редактора не создаётся. Закрытие/открытие другого
+// проекта заменяет overlay целиком, поэтому экземпляры с одинаковыми ID в
+// разных проектах не пересекаются.
+
+import type { CatalogModelView } from '../adapter/contract';
+import type { Model } from '../model';
+import type { ProjectEquipmentRegistry, ProjectModelSnapshot } from '../project/types';
+
+interface Overlay {
+  readonly projectId: string;
+  readonly models: Map<string, ProjectModelSnapshot>;
+  readonly images: Map<string, string>;
+}
+
+let overlay: Overlay | null = null;
+
+const normalize = (id: string): string => String(id || '').replace(/^glaydino-/, 'visio-');
+
+function imageUrl(mime: string, data: string): string {
+  if (/^data:/i.test(data)) return data;
+  return mime === 'image/png'
+    ? 'data:image/png;base64,' + data
+    : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data);
+}
+
+/**
+ * Установить реестр открытого проекта. Снимки с одинаковым `modelId` на разных
+ * ревизиях не сливаются: побеждает ревизия, выбранная первым экземпляром
+ * (закрепление конкретной ревизии остаётся в привязке экземпляра).
+ */
+export function setProjectEquipmentOverlay(registry: ProjectEquipmentRegistry | null, projectId = ''): void {
+  if (!registry) {
+    overlay = null;
+    return;
+  }
+  const images = new Map<string, string>();
+  const byHash = new Map(registry.graphics.map(asset => [asset.hash, asset]));
+  const models = new Map<string, ProjectModelSnapshot>();
+  const pinned = new Map<string, string>();
+  for (const binding of registry.instances) {
+    if (!pinned.has(binding.modelId)) pinned.set(binding.modelId, binding.modelRevision);
+  }
+  for (const model of registry.models) {
+    const revision = pinned.get(model.modelId);
+    const chosen = models.get(model.modelId);
+    if (!chosen || (revision && model.revision === revision)) {
+      models.set(model.modelId, model);
+    }
+    if (model.artwork) {
+      const asset = byHash.get(model.artwork.graphicsHash);
+      if (asset) images.set(model.artwork.graphicsHash, imageUrl(asset.mime, asset.data));
+    }
+  }
+  overlay = { projectId, models, images };
+}
+
+/** Сбросить overlay: новый проект/JSON-файл не наследует чужое оборудование. */
+export function clearProjectEquipmentOverlay(): void {
+  overlay = null;
+}
+
+/** ID открытого проекта — только метаданные контейнера, не модель редактора. */
+export function projectEquipmentId(): string | null {
+  return overlay ? overlay.projectId : null;
+}
+
+/** Снимок модели проекта для указанного стабильного ID. */
+export function projectSnapshot(modelId: string): ProjectModelSnapshot | undefined {
+  return overlay ? overlay.models.get(normalize(modelId)) : undefined;
+}
+
+/** Проекция для оболочки: те же поля, что у общего каталога. */
+export function projectCatalogView(modelId: string): CatalogModelView | null {
+  const snapshot = projectSnapshot(modelId);
+  if (!snapshot) return null;
+  return {
+    id: snapshot.modelId,
+    name: snapshot.name,
+    width: snapshot.width,
+    height: snapshot.height,
+    prefix: snapshot.prefix,
+  };
+}
+
+/** Проекция снимка в модель редактора для отрисовки без обращения к каталогу. */
+export function projectEditorModel(modelId: string): Model | null {
+  const snapshot = projectSnapshot(modelId);
+  if (!snapshot) return null;
+  const artwork = snapshot.artwork ? {
+    x: snapshot.artwork.x,
+    y: snapshot.artwork.y,
+    width: snapshot.artwork.width,
+    height: snapshot.artwork.height,
+    image: overlay?.images.get(snapshot.artwork.graphicsHash) ?? '',
+  } : undefined;
+  return {
+    id: snapshot.modelId,
+    name: snapshot.name,
+    category: snapshot.category,
+    code: snapshot.code,
+    width: snapshot.width,
+    height: snapshot.height,
+    prefix: snapshot.prefix,
+    contacts: snapshot.contacts.map(contact => ({ ...contact })),
+    graphic: snapshot.graphic,
+    din: snapshot.din,
+    brand: snapshot.manufacturer,
+    series: snapshot.series,
+    ...(snapshot.status === 'custom' ? { customId: snapshot.modelId } : {}),
+    ...(snapshot.type ? { variantName: snapshot.type } : {}),
+    ...(snapshot.attributes ? { attributes: { ...snapshot.attributes } } : {}),
+    ...(snapshot.parameters ? { parameters: snapshot.parameters } : {}),
+    ...(snapshot.source ? { source: snapshot.source } : {}),
+    ...(snapshot.snapPoints ? { snapPoints: snapshot.snapPoints.map(point => ({ ...point })) } : {}),
+    ...(snapshot.snapLines ? { snapLines: snapshot.snapLines.map(line => ({ ...line })) } : {}),
+    ...(artwork ? { artwork } : {}),
+  };
+}

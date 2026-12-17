@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { packUnifiedDinproj, unpackUnifiedDinproj } from '../src/dinproj-integration.ts';
+import { loadAppV3 } from './load-app-v3.mjs';
+
+const { app } = await loadAppV3();
 
 const source=fs.readFileSync(new URL('../src/model.ts',import.meta.url),'utf8')
   .replace("import equipmentLibrary from './equipment-library.json';",'const equipmentLibrary = '+fs.readFileSync(new URL('../src/equipment-library.json',import.meta.url),'utf8')+';')
@@ -59,8 +61,8 @@ test('JSON and DINPROJ roundtrip keeps mounts, bindings and old projects readabl
   assert.deepEqual(m.projectMounts(q),m.projectMounts(withMounts));
   assert.deepEqual(q.devices.map(d=>d.mountId),[rail.id,rail.id]);
   assert.deepEqual(q.wires[0].from.device,'a');
-  const {bytes}=await packUnifiedDinproj(q,{electrical:null,ifcBytes:null,ifcName:null},{parseProject:m.parseProject});
-  const unpacked=await unpackUnifiedDinproj(bytes,{parseProject:m.parseProject});
+  const {bytes}=await app.packUnifiedDinproj(q,{electrical:null,ifcBytes:null,ifcName:null},{parseProject:m.parseProject});
+  const unpacked=await app.unpackUnifiedDinproj(bytes,{parseProject:m.parseProject});
   assert.deepEqual(m.projectMounts(unpacked.project),m.projectMounts(q));
   assert.deepEqual(unpacked.project.devices,q.devices);
   const legacy=round(m.blankProject('Старый проект'));
