@@ -150,11 +150,18 @@ export function buildProjectEquipment(input: {
       });
     }
   }
+  // Неиспользуемые ресурсы не переезжают в новый реестр: графика остаётся
+  // только для снимков, которые на нее ссылаются (общие модели и общая
+  // графика не дублируются).
+  const referenced = new Set<string>();
+  for (const snapshot of models.values()) {
+    if (snapshot.artwork?.graphicsHash) referenced.add(snapshot.artwork.graphicsHash);
+  }
   return {
     schema: PROJECT_EQUIPMENT_SCHEMA,
     schemaVersion: PROJECT_SCHEMA_VERSION,
     models: [...models.values()],
-    graphics: [...graphics.values()],
+    graphics: [...graphics.values()].filter(asset => referenced.has(asset.hash)),
     instances,
   };
 }

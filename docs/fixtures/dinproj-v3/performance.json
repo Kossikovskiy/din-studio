@@ -1,0 +1,65 @@
+{
+  "generatedAt": "2026-12-17T15:25:38.317Z",
+  "node": "v26.14.0",
+  "scenarios": [
+    {
+      "instances": 100,
+      "boards": 3,
+      "models": 15,
+      "customs": 100,
+      "graphics": 10,
+      "bindings": 100,
+      "containerBytes": 6477,
+      "buildMs": 3.47,
+      "saveMs": 59.71,
+      "openMs": 21.5,
+      "resolveMs": 1.71,
+      "switchMs": 2.01,
+      "states": [
+        "current"
+      ]
+    },
+    {
+      "instances": 500,
+      "boards": 3,
+      "models": 55,
+      "customs": 100,
+      "graphics": 10,
+      "bindings": 500,
+      "containerBytes": 13730,
+      "buildMs": 15,
+      "saveMs": 34.69,
+      "openMs": 30.02,
+      "resolveMs": 2.76,
+      "switchMs": 9.11,
+      "states": [
+        "current"
+      ]
+    },
+    {
+      "instances": 1000,
+      "boards": 3,
+      "models": 105,
+      "customs": 100,
+      "graphics": 10,
+      "bindings": 1000,
+      "containerBytes": 21765,
+      "buildMs": 15.48,
+      "saveMs": 71.46,
+      "openMs": 64.05,
+      "resolveMs": 5.07,
+      "switchMs": 13.08,
+      "states": [
+        "current"
+      ]
+    }
+  ],
+  "hot": {
+    "getLibraryIndex1000Ms": 1.252,
+    "getModel1000Ms": 1.324,
+    "rebuildLibraryIndexMs": 449.02,
+    "catalogRebuildMs": 276.28,
+    "records": 541,
+    "revision": "2ed155faf91ac856"
+  }
+}
