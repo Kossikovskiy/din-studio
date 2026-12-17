@@ -91,10 +91,58 @@ test('фильтры панели оборудования сохранены п
   assert.deepEqual(candidates.map(c => c.modelId), expected);
   assert.equal(candidates.length, 410, 'состав панели не изменился');
   const first = candidates[0];
-  const record = lib.getLibraryRecord(first.modelId, app.sharedLibrary());
-  assert.ok(first.keywords.includes(record.code));
-  assert.ok(first.keywords.includes(record.manufacturer.name));
-  assert.ok(first.keywords.includes(record.category.name));
+  const model = editor.getModel(first.modelId);
+  assert.equal(first.keywords[0], model.code ?? '');
+  assert.equal(first.keywords[1], model.brand ?? '');
+  assert.equal(first.keywords[2], model.series ?? '');
+  assert.equal(first.keywords[3], model.category ?? '');
+  assert.equal(first.keywords[4], model.prefix ?? '');
+  assert.equal(first.keywords[5], first.modelId);
+  assert.ok(first.keywords.includes('sku'));
+  assert.ok(first.keywords.includes('артикул'));
+});
+
+test('REV-J2A-005: ключевые слова палитры совпадают с прежней формулой', () => {
+  // Формула палитры до ALPHA8-J2-A (src/shell/App.tsx): пустые brand/series
+  // остаются пустыми строками, raw-поля не заменяются подписями по умолчанию.
+  const expected = editor.catalog.filter(editor.preferredCatalogModel).map(m => [
+    m.code ?? '', m.brand ?? '', m.series ?? '', m.category ?? '',
+    m.prefix ?? '', m.id, 'sku', 'артикул']);
+  const candidates = app.libraryEquipmentCandidates();
+  assert.equal(candidates.length, expected.length);
+  for (let i = 0; i < candidates.length; i += 1) {
+    assert.equal(candidates[i].modelId, expected[i][5]);
+    assert.deepEqual([...candidates[i].keywords], expected[i], candidates[i].modelId);
+  }
+});
+
+test('REV-J2A-005: поиск палитры по артикулу, названию, производителю, серии и регистру', () => {
+  const candidates = app.libraryEquipmentCandidates();
+  const haystack = candidate => [candidate.name, ...candidate.keywords].join(' ').toLowerCase();
+  const find = raw => candidates.filter(candidate => haystack(candidate).includes(raw.trim().toLowerCase()));
+  const record = lib.getLibraryRecord('visio-1-808', app.sharedLibrary());
+  const model = editor.getModel('visio-1-808');
+
+  const byCode = find(record.code);
+  assert.ok(byCode.some(c => c.modelId === 'visio-1-808'), 'поиск по артикулу');
+  const byName = find(model.name);
+  assert.ok(byName.some(c => c.modelId === 'visio-1-808'), 'поиск по названию');
+  if (model.brand) {
+    const byBrand = find(model.brand);
+    assert.ok(byBrand.some(c => c.modelId === 'visio-1-808'), 'поиск по производителю');
+  }
+  if (model.series) {
+    const bySeries = find(model.series);
+    assert.ok(bySeries.some(c => c.modelId === 'visio-1-808'), 'поиск по серии');
+  }
+  assert.ok(find('sku').length >= candidates.length, 'прежние ключевые слова');
+  assert.deepEqual(find('VISIO-1-808').map(c => c.modelId), find('visio-1-808').map(c => c.modelId),
+    'регистронезависимый поиск');
+  assert.deepEqual(find('QF'), find('qf'), 'регистронезависимый поиск по артикулу');
+  // Совместимость: модели без производителя не находятся по подписи по умолчанию.
+  const emptyBrand = candidates.filter(candidate => candidate.keywords[1] === '');
+  assert.ok(emptyBrand.length > 0, 'в каталоге есть модели без производителя');
+  assert.equal(emptyBrand.some(candidate => haystack(candidate).includes('без производителя')), false);
 });
 
 test('неоднозначный артикул не скрывается', () => {
@@ -168,7 +216,7 @@ test('стандартный npm test детерминированно вклю�
   const matched = fs.globSync('tests/**/*.test.mjs', { cwd: repoRoot })
     .map(path => path.replace(/\\/g, '/'));
   for (const required of ['tests/unified-library.test.mjs', 'tests/unified-library-fixes.test.mjs',
-    'tests/unified-library-integration.test.mjs']) {
+    'tests/unified-library-integration.test.mjs', 'tests/unified-library-index-lifecycle.test.mjs']) {
     assert.ok(fs.existsSync(new URL('../' + required, import.meta.url)), required);
     assert.ok(matched.includes(required.replace(/\\/g, '/')), 'glob не включает ' + required);
   }

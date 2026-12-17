@@ -7,9 +7,12 @@ import { sharedCatalogReader, sharedLibrary } from '../library';
 import './shell.css';
 
 /**
- * ALPHA8-J2-A: читаемый мост к тому же индексу для модулей вне React-дерева
- * (IFC, электроточки). Не копирует каталог: index() возвращает ту же ссылку,
- * которую используют редактор и адаптер оболочки.
+ * ALPHA8-J2-A: диагностический мост к тому же индексу для модулей вне
+ * React-дерева (IFC, электроточки). Не копирует каталог: index() возвращает
+ * ту же глубоко замороженную ссылку, которую используют редактор и адаптер.
+ * Публичная поверхность ограничена диагностикой; потребителей в коде
+ * приложения нет. `recordCount`/`revision` — геттеры текущего индекса,
+ * чтобы сведения не устаревали после открытия проекта (REV-J2A-004).
  */
 export interface EquipmentLibraryBridge {
   readonly format: string;
@@ -27,8 +30,8 @@ const library = sharedLibrary();
 Object.defineProperty(window, '__dinEquipmentLibrary', {
   value: Object.freeze({
     format: library.format,
-    revision: library.revision,
-    recordCount: library.records.length,
+    get revision() { return sharedLibrary().revision; },
+    get recordCount() { return sharedLibrary().records.length; },
     getModel: (id: string) => sharedCatalogReader().getModel(id),
     index: () => sharedLibrary(),
   } satisfies EquipmentLibraryBridge),

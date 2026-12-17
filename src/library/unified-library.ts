@@ -140,6 +140,23 @@ function toRecord(model: editor.Model, status: LibraryRecord['status']): Library
   };
 }
 
+/**
+ * Глубокая защита от мутации: замораживаются не только объект индекса, но и
+ * записи, массивы, вложенные technical/mounting, контакты, представления,
+ * legacyIds, источники и варианты. `Object.freeze` верхнего уровня недостаточен
+ * для вложенных структур, поэтому защита рекурсивная (REV-J2A-002).
+ * Данные индекса — копии полей моделей, поэтому заморозка не затрагивает
+ * сам каталог редактора.
+ */
+function freezeDeep<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value;
+  Object.freeze(value);
+  for (const key of Object.keys(value)) {
+    freezeDeep((value as Record<string, unknown>)[key]);
+  }
+  return value;
+}
+
 /** Индекс строится из того же источника, что и каталог редактора: второго каталога нет. */
 export function buildLibraryIndex(): LibraryIndex {
   const currentIds = new Set(equipmentLibrary.models.map(m => normalizeId(m.id)));
@@ -158,65 +175,65 @@ export function buildLibraryIndex(): LibraryIndex {
       : legacyIds.has(model.id) ? 'legacy' : 'generated';
     return toRecord(model, status);
   });
-  return {
+  return freezeDeep({
     format: contract.LIBRARY_FORMAT, version: contract.LIBRARY_VERSION,
     revision: LIBRARY_REVISION,
     manufacturers: uniqueEntities(records.map(r => r.manufacturer)),
     series: uniqueEntities(records.map(r => r.series)),
     categories: uniqueEntities(records.map(r => r.category)),
     records, appliedPatches: [],
-  };
+  });
 }
 
 let cached: LibraryIndex | undefined;
-let cachedSignature = '';
 let cachedRevision = -1;
+let cachedComposition = '';
 
 /**
- * Подпись каталога: состав, порядок, замена моделей и их основные поля.
- * Не hashes 5 МБ SVG целиком — инженерная оценка: модель.ts меняет каталог
- * функционально (resetCatalog создаёт новые объекты), поэтому смена
- * регистрации фигур/визуалов всегда меняет подпись. Длина artwork входит
- * в подпись как дешёвый индикатор замены графики (REV-J-005).
+ * Дешёвая структурная проба каталога: длина и крайние ID. Нужна только для
+ * обнаружения внешней замены состава массива (push/pop/сортировка) без полной
+ * подписи; поля записей на месте не проверяются — такие мутации не являются
+ * поддерживаемым способом изменения каталога (см. контракт ниже).
  */
-function catalogSignature(): string {
-  return editor.catalog.map(m => [
-    m.id, m.name, m.code, m.width, m.height, m.category, m.brand ?? '',
-    m.series ?? '', m.prefix, m.graphic ? 1 : 0, m.din ? 1 : 0,
-    m.parameters ?? '', m.familyId ?? '', m.customId ?? '',
-    m.contacts.map(c => `${c.id ?? ''}/${c.name}/${c.side}/${c.x}/${c.y}`).join(';'),
-    m.artwork ? `${m.artwork.width}x${m.artwork.height}:${m.artwork.image.length}` : '-',
-    m.attributes ? JSON.stringify(m.attributes) : '-',
-  ].join('~')).join('||');
+function catalogComposition(): string {
+  const list = editor.catalog;
+  return `${list.length}|${list[0]?.id ?? ''}|${list[list.length - 1]?.id ?? ''}`;
 }
 
 /**
- * Один индекс на приложение. Горячий путь читает только целочисленный токен
- * ревизии каталога (REV-J1F-002): вычисление подписи больше не происходит при
- * каждом обращении. Подпись остаётся проверкой при смене токена и защищает
- * от изменения записей на месте без сброса каталога.
- * Явная инвалидация — через invalidateLibraryIndex().
+ * Один индекс на приложение.
+ *
+ * Контракт изменения каталога (REV-J2A-003): поддерживаемый путь — функции
+ * `src/model.ts`, которые вызывают `resetCatalog` и увеличивают
+ * `catalogRevision()`. Любое изменение токена ревизии безусловно перестраивает
+ * индекс: полная подпись каталога не вычисляется ни на горячем пути, ни при
+ * инвалидации, поэтому сокращённая сигнатура не может вернуть устаревшие
+ * `source`, `snapPoints`, `snapLines`, SVG или записи другого проекта.
+ *
+ * Горячий путь без изменений читает только число ревизии и O(1)-пробу состава.
+ * Прямая мутация экспортируемого `editor.catalog` не поддерживается: изменение
+ * полей записи на месте без `resetCatalog` не обнаруживается. Для осознанных
+ * внешних изменений предусмотрена явная `invalidateLibraryIndex()`.
+ *
+ * Возвращаемый индекс глубоко заморожен (REV-J2A-002).
  */
 export function getLibraryIndex(): LibraryIndex {
   const revision = editor.catalogRevision();
-  if (cached && cachedRevision === revision) return cached;
-  const signature = catalogSignature();
-  if (cached && cachedSignature === signature) {
-    cachedRevision = revision;
+  if (cached && cachedRevision === revision && cachedComposition === catalogComposition()) {
     return cached;
   }
   cached = buildLibraryIndex();
-  cachedSignature = signature;
   cachedRevision = revision;
+  cachedComposition = catalogComposition();
   return cached;
 }
 
-/** Управляемая инвалидация: вызывается только при фактическом изменении
- *  исходного каталога вне обычного resetCatalog. */
+/** Управляемая инвалидация: только для осознанного изменения исходного каталога
+ *  вне `resetCatalog`. Штатные изменения обязаны увеличивать `catalogRevision()`. */
 export function invalidateLibraryIndex(): void {
   cached = undefined;
-  cachedSignature = '';
   cachedRevision = -1;
+  cachedComposition = '';
 }
 
 export function getLibraryRecord(id: string, index: LibraryIndex = getLibraryIndex()): LibraryRecord | undefined {

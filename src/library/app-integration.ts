@@ -33,6 +33,7 @@ export function sharedCatalogReader(): CatalogReader {
     getModel(id: string): CatalogModelView | null {
       const record = getLibraryRecord(id, getLibraryIndex());
       if (!record) return null;
+      // Возвращается новая проекция: живая запись индекса не публикуется.
       return {
         id: record.id,
         name: record.name,
@@ -61,16 +62,31 @@ export function resolveCatalogEntry(modelId: string): { readonly record: Library
  * Кандидаты палитры команд строятся из записей библиотеки, но фильтр панели
  * оборудования (`preferredCatalogModel`) применяется к тому же каталогу
  * редактора — состав и порядок фильтрации не меняются.
+ *
+ * Совместимость поиска (REV-J2A-005): ключевые слова повторяют прежнюю формулу
+ * палитры. Пустые `brand`/`series` остаются пустыми строками, а не подписями
+ * «Без производителя»/«Без серии»; это сохраняет прежние результаты поиска по
+ * производителю, серии и регистру. Записи библиотеки при этом остаются
+ * источником ID и названий, а состав и порядок — из `preferredCatalogModel`.
  */
 export function libraryEquipmentCandidates(): readonly LibraryCandidate[] {
   const index = getLibraryIndex();
   const preferred = new Set(editor.catalog.filter(editor.preferredCatalogModel).map(m => m.id));
-  return index.records.filter(record => preferred.has(record.id)).map(record => ({
-    modelId: record.id,
-    name: record.name,
-    keywords: [record.code, record.manufacturer.name, record.series.name,
-      record.category.name, record.mounting.prefix, record.id, 'sku', 'артикул'],
-  }));
+  return index.records.filter(record => preferred.has(record.id)).map(record => {
+    const model = editor.getModel(record.id);
+    return {
+      modelId: record.id,
+      name: record.name,
+      keywords: [
+        model?.code ?? record.code ?? '',
+        model?.brand ?? '',
+        model?.series ?? '',
+        model?.category ?? '',
+        model?.prefix ?? '',
+        record.id, 'sku', 'артикул',
+      ],
+    };
+  });
 }
 
 /** Инвалидация только при фактическом изменении исходного каталога вне resetCatalog. */
