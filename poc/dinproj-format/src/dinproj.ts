@@ -28,6 +28,7 @@ export const DINPROJ_VERSION = 1;
 
 export const DINPROJ_DIRECTORIES = [
   'architecture',
+  'buildings',
   'electrical',
   'panels',
   'catalog',
@@ -563,7 +564,9 @@ function buildArchive(entries: OutEntry[], createdAt: string): Uint8Array {
 
   for (const entry of entries) {
     const nameBytes = utf8(entry.name + (entry.directory ? '/' : ''));
-    const flags = /[^\x20-\x7e]/.test(entry.name) ? 0x0800 : 0;
+    // Флаг UTF-8 (0x0800) ставится всегда: имена записей пишутся в UTF-8,
+    // а строгие читатели (din-storage) требуют явного флага даже для ASCII.
+    const flags = 0x0800;
     const local = new Uint8Array(30 + nameBytes.length);
     writeU32(local, 0, LOCAL_SIGNATURE);
     writeU16(local, 4, 20);

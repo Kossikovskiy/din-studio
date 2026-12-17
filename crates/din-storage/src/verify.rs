@@ -737,11 +737,11 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
         let data = decompress(entry, limit, "SHA256_MISMATCH")?;
         check_digest(&Value::Object(record.clone()), &data, path)?;
         if matches!(kind, AttachmentKind::Ifc) {
-            let expected = format!(
-                "buildings/{}/model.ifc",
-                string_field(record, "documentId").unwrap_or_default()
-            );
-            if path != expected {
+            // IFC — либо проектное вложение, либо модель конкретного здания.
+            let document_id = string_field(record, "documentId").unwrap_or_default();
+            let accepted = path == "architecture/model.ifc"
+                || (!document_id.is_empty() && path == format!("buildings/{document_id}/model.ifc"));
+            if !accepted {
                 return Err(Diagnostic::fatal("ATTACHMENT_INVALID", "Некорректный путь IFC-вложения."));
             }
         }

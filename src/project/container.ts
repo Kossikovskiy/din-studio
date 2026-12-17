@@ -253,11 +253,14 @@ export async function packProjectV3(input: PackProjectV3Input): Promise<{
     files.push({ name: documentPath(file.document.kind, file.document.documentId), data: file.text });
   }
   if (input.ifcBytes && input.ifcBytes.length) {
-    const path = 'architecture/model.ifc';
+    // IFC принадлежит зданию, если оно есть в проекте; иначе остаётся
+    // проектным вложением. Оба пути принимает din-storage (v3).
+    const buildingId = project.modules.find(module => module.kind === 'building')?.documentId;
+    const path = buildingId ? `buildings/${buildingId}/model.ifc` : 'architecture/model.ifc';
     files.push({ name: path, data: input.ifcBytes });
     attachmentRecords.push({
       path, kind: 'ifc', sha256: sha256Hex(input.ifcBytes), size: input.ifcBytes.length,
-      documentId: project.modules.find(module => module.kind === 'board')?.documentId,
+      ...(buildingId ? { documentId: buildingId } : {}),
       ...(input.ifcName ? { originalName: input.ifcName } : {}),
     });
   }

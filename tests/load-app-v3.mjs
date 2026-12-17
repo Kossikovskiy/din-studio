@@ -52,11 +52,12 @@ export async function loadAppV3() {
     .replace("from '../library/project-overlay'", `from '${overlayUrl}'`));
 
   const editor = await import(modelUrl);
+  const canonical = await import(canonicalUrl);
   const projectDoc = await import(documentUrl);
   const equip = await import(equipmentUrl);
   const container = await import(containerUrl);
   const library = await import(libraryUrl);
   const overlay = await import(overlayUrl);
   const app = await import(appFileUrl);
-  return { editor, app, projectDoc, equip, container, library, overlay };
+  return { editor, app, projectDoc, equip, container, library, overlay, canonical };
 }
