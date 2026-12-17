@@ -11,6 +11,35 @@ pub const MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 2000;
 pub const MAX_NAME_BYTES: usize = 512;
 
+/// Суммарный бюджет распакованных байт. Заявленные размеры ZIP-записей
+/// принадлежат файлу и не гарантируют фактический объём; бюджет считает
+/// реально полученные данные и останавливает обработку при превышении.
+#[derive(Clone, Debug, Default)]
+pub struct UnpackBudget {
+    used: u64,
+}
+
+impl UnpackBudget {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn account(&mut self, size: usize, label: &str) -> Result<(), Diagnostic> {
+        self.used = self.used.saturating_add(size as u64);
+        if self.used > MAX_TOTAL_BYTES as u64 {
+            return Err(Diagnostic::fatal(
+                "ARCHIVE_INVALID",
+                format!("Превышен суммарный объём распакованных данных: {label}."),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn used(&self) -> u64 {
+        self.used
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ZipEntry {
     pub name: String,
@@ -196,12 +225,16 @@ pub fn decompress(entry: &ZipEntry, limit: usize, code: &'static str) -> Result<
         return Err(Diagnostic::fatal("SIZE_MISMATCH", format!("Запись превышает лимит: {}.", entry.name)));
     }
     let data = if entry.method == 0 {
-        if entry.compressed.len() != entry.uncompressed_size as usize {
+        if entry.compressed.len() != entry.uncompressed_size as usize
+            || entry.compressed.len() > limit
+        {
             return Err(Diagnostic::fatal("SIZE_MISMATCH", format!("Размеры записи не согласованы: {}.", entry.name)));
         }
         entry.compressed.clone()
     } else {
-        let mut decoder = DeflateDecoder::new(entry.compressed.as_slice());
+        // Лимит применяется к фактически прочитанным байтам: `take` прекращает
+        // распаковку после `limit + 1`, не доверяя заявленному размеру записи.
+        let mut decoder = DeflateDecoder::new(entry.compressed.as_slice()).take(limit as u64 + 1);
         let mut out = Vec::with_capacity(entry.uncompressed_size as usize);
         decoder
             .read_to_end(&mut out)
@@ -294,4 +327,57 @@ fn put16(out: &mut Vec<u8>, value: u16) {
 }
 fn put32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::write::DeflateEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    fn deflate(data: &[u8]) -> Vec<u8> {
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn entry_for(name: &str, expanded: &[u8], compressed: Vec<u8>, declared: u32) -> ZipEntry {
+        ZipEntry {
+            name: name.into(),
+            method: 8,
+            crc: crc32fast::hash(expanded),
+            compressed,
+            uncompressed_size: declared,
+        }
+    }
+
+    #[test]
+    fn declared_size_cannot_bypass_unpack_limit() {
+        // Небольшой детерминированный «bomb»: 1 МиБ нулей при заявленных 64 Б.
+        let expanded = vec![0u8; 1024 * 1024];
+        let compressed = deflate(&expanded);
+        assert!(compressed.len() < 4096, "сжатая нагрузка должна быть маленькой");
+        let entry = entry_for("bomb.bin", &expanded, compressed, 64);
+        let error = decompress(&entry, 4096, "TEST").expect_err("лимит должен сработать");
+        assert_eq!(error.code, "SIZE_MISMATCH");
+    }
+
+    #[test]
+    fn valid_deflate_within_limit_is_unpacked() {
+        let expanded = b"<svg/>".repeat(32);
+        let compressed = deflate(&expanded);
+        let entry = entry_for("ok.svg", &expanded, compressed, expanded.len() as u32);
+        let data = decompress(&entry, 4096, "TEST").expect("запись в пределах лимита");
+        assert_eq!(data, expanded);
+    }
+
+    #[test]
+    fn cumulative_budget_stops_oversized_archive() {
+        let mut budget = UnpackBudget::new();
+        budget.account(200 * 1024 * 1024, "a").unwrap();
+        let error = budget.account(60 * 1024 * 1024, "b").expect_err("бюджет исчерпан");
+        assert_eq!(error.code, "ARCHIVE_INVALID");
+        assert_eq!(budget.used(), 260 * 1024 * 1024);
+    }
 }

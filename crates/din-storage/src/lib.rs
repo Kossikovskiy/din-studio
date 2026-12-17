@@ -237,6 +237,8 @@ pub(crate) const MANIFEST_BYTES: usize = 1024 * 1024;
 pub(crate) const DOCUMENT_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const PROJECT_BYTES: usize = 150 * 1024 * 1024;
 pub(crate) const IFC_BYTES: usize = 64 * 1024 * 1024;
+/// `relations.json` — производный индекс: тот же лимит, что в TS (16 МиБ).
+pub(crate) const RELATIONS_BYTES: usize = 16 * 1024 * 1024;
 
 pub(crate) fn is_id(value: &str) -> bool {
     let mut chars = value.chars();

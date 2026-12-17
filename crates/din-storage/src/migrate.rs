@@ -3,7 +3,7 @@
 //! отдельный файл. Оригинальный JSON/DINPROJ v1 не изменяется.
 
 use crate::verify::verify;
-use crate::zip::{decompress, read_zip, write_zip};
+use crate::zip::{decompress, read_zip, write_zip, UnpackBudget};
 use crate::{
     is_id, sha256_hex, AttachmentKind, AttachmentRecord, Diagnostic, DocumentKind, DocumentRecord,
     Features, Manifest, ProjectRef, RelationsRef, DOCUMENT_BYTES, FORMAT_ID, IFC_BYTES,
@@ -313,13 +313,16 @@ pub fn migrate_v1(source: &[u8], options: &MigrateOptions) -> Result<(Vec<u8>, M
         .map(|entry| (entry.name.as_str(), entry))
         .collect();
     let project_entry = by_name.get("project.json").ok_or_else(|| err("В v1 нет project.json."))?;
+    let mut budget = UnpackBudget::new();
     let project_bytes = decompress(project_entry, DOCUMENT_BYTES, "CRC_MISMATCH")?;
+    budget.account(project_bytes.len(), "project.json")?;
     let project: Value = serde_json::from_slice(&project_bytes).map_err(|_| err("project.json повреждён."))?;
     let (devices, wires, figures) = census(&project)?;
 
     let mut extensions = serde_json::Map::new();
     if let Some(entry) = by_name.get("electrical/electrical.json") {
         let bytes = decompress(entry, DOCUMENT_BYTES, "CRC_MISMATCH")?;
+        budget.account(bytes.len(), "electrical/electrical.json")?;
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| err("electrical.json повреждён."))?;
         extensions.insert("electrical".into(), value);
     }
@@ -337,13 +340,18 @@ pub fn migrate_v1(source: &[u8], options: &MigrateOptions) -> Result<(Vec<u8>, M
             return Err(err("IFC-вложение превышает лимит."));
         }
         let ifc = decompress(entry, IFC_BYTES, "CRC_MISMATCH")?;
-        let original = by_name
-            .get("architecture/model.ifc-name")
-            .map(|e| decompress(e, 1024, "CRC_MISMATCH"))
-            .transpose()?
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-            .map(|s| basename(s.trim()))
-            .unwrap_or_else(|| "model.ifc".into());
+        budget.account(ifc.len(), "architecture/model.ifc")?;
+        let original = match by_name.get("architecture/model.ifc-name") {
+            Some(entry) => {
+                let bytes = decompress(entry, 1024, "CRC_MISMATCH")?;
+                budget.account(bytes.len(), "architecture/model.ifc-name")?;
+                String::from_utf8(bytes)
+                    .ok()
+                    .map(|s| basename(s.trim()))
+                    .unwrap_or_else(|| "model.ifc".into())
+            }
+            None => "model.ifc".into(),
+        };
 
         let building = json!({
             "schema": "dinproj.building",

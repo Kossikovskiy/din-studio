@@ -94,9 +94,9 @@ fn relations() -> Vec<u8> {
     .unwrap()
 }
 
-fn container_bytes(project: Vec<u8>, document: Vec<u8>, relations: Vec<u8>) -> Vec<u8> {
+fn manifest_for(project: &[u8], document: &[u8], relations: &[u8]) -> Value {
     let document_path = "documents/boards/board-1/document.json";
-    let manifest = json!({
+    json!({
         "schema": "dinproj.manifest",
         "format": "din-studio-dinproj",
         "version": din_storage::CONTAINER_VERSION,
@@ -109,7 +109,7 @@ fn container_bytes(project: Vec<u8>, document: Vec<u8>, relations: Vec<u8>) -> V
         "project": {
             "path": "project.json",
             "schemaVersion": din_storage::PROJECT_SCHEMA_VERSION,
-            "sha256": sha256_hex(&project),
+            "sha256": sha256_hex(project),
             "size": project.len(),
         },
         "features": {
@@ -127,17 +127,22 @@ fn container_bytes(project: Vec<u8>, document: Vec<u8>, relations: Vec<u8>) -> V
             "kind": "board",
             "schemaVersion": 1,
             "path": document_path,
-            "sha256": sha256_hex(&document),
+            "sha256": sha256_hex(document),
             "size": document.len(),
         }],
         "attachments": [],
         "relations": {
             "path": "relations.json",
             "schemaVersion": 1,
-            "sha256": sha256_hex(&relations),
+            "sha256": sha256_hex(relations),
             "size": relations.len(),
         },
-    });
+    })
+}
+
+fn container_bytes(project: Vec<u8>, document: Vec<u8>, relations: Vec<u8>) -> Vec<u8> {
+    let document_path = "documents/boards/board-1/document.json";
+    let manifest = manifest_for(&project, &document, &relations);
     din_storage::zip::write_zip(&[
         ("manifest.json", serde_json::to_vec(&manifest).unwrap()),
         ("project.json", project),
@@ -145,6 +150,24 @@ fn container_bytes(project: Vec<u8>, document: Vec<u8>, relations: Vec<u8>) -> V
         (document_path, document),
     ])
     .unwrap()
+}
+
+fn container_bytes_omitting(
+    project: Vec<u8>,
+    document: Vec<u8>,
+    relations: Vec<u8>,
+    omit: &str,
+) -> Vec<u8> {
+    let document_path = "documents/boards/board-1/document.json";
+    let manifest = manifest_for(&project, &document, &relations);
+    let mut files: Vec<(&str, Vec<u8>)> = vec![
+        ("manifest.json", serde_json::to_vec(&manifest).unwrap()),
+        ("project.json", project),
+        ("relations.json", relations),
+        (document_path, document),
+    ];
+    files.retain(|(name, _)| *name != omit);
+    din_storage::zip::write_zip(&files).unwrap()
 }
 
 fn valid_container() -> Vec<u8> {
@@ -421,4 +444,208 @@ fn undeclared_entry_is_rejected() {
     ])
     .unwrap();
     assert_eq!(code_of(&bytes), "UNDECLARED_ENTRY");
+}
+
+#[test]
+fn missing_declared_document_is_rejected_without_panic() {
+    let hash = graphics_revision(SVG);
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808" }]);
+    let bytes = container_bytes_omitting(
+        project_json(devices.clone(), &hash, binding(&hash)),
+        board_document(devices),
+        relations(),
+        "documents/boards/board-1/document.json",
+    );
+    assert_eq!(code_of(&bytes), "DOCUMENT_REGISTRY_INVALID");
+}
+
+#[test]
+fn missing_relations_entry_is_rejected_without_panic() {
+    let hash = graphics_revision(SVG);
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808" }]);
+    let bytes = container_bytes_omitting(
+        project_json(devices.clone(), &hash, binding(&hash)),
+        board_document(devices),
+        relations(),
+        "relations.json",
+    );
+    assert_eq!(code_of(&bytes), "MANIFEST_INVALID");
+}
+
+#[test]
+fn multiple_ifc_attachments_are_rejected() {
+    // Portable и TS выбирают единственный IFC: два вложения делают выбор
+    // неоднозначным, поэтому контейнер отвергается, а не «побеждает последнее».
+    let hash = graphics_revision(SVG);
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808" }]);
+    let project = project_json(devices.clone(), &hash, binding(&hash));
+    let document = board_document(devices);
+    let relations = relations();
+    let document_path = "documents/boards/board-1/document.json";
+    let ifc = b"ISO-10303-21;".to_vec();
+    let mut manifest = manifest_for(&project, &document, &relations);
+    manifest["attachments"] = json!([
+        { "path": "architecture/model.ifc", "kind": "ifc",
+          "sha256": sha256_hex(&ifc), "size": ifc.len() },
+        { "path": "buildings/board-1/model.ifc", "kind": "ifc", "documentId": BOARD_ID,
+          "sha256": sha256_hex(&ifc), "size": ifc.len() },
+    ]);
+    let bytes = din_storage::zip::write_zip(&[
+        ("manifest.json", serde_json::to_vec(&manifest).unwrap()),
+        ("project.json", project),
+        ("relations.json", relations),
+        (document_path, document),
+        ("architecture/model.ifc", ifc.clone()),
+        ("buildings/board-1/model.ifc", ifc),
+    ])
+    .unwrap();
+    assert_eq!(code_of(&bytes), "ATTACHMENT_INVALID");
+}
+
+#[test]
+fn open_corrupted_container_returns_diagnostic() {
+    let hash = graphics_revision(SVG);
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808" }]);
+    let bytes = container_bytes_omitting(
+        project_json(devices.clone(), &hash, binding(&hash)),
+        board_document(devices),
+        relations(),
+        "documents/boards/board-1/document.json",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.dinproj");
+    std::fs::write(&path, bytes).unwrap();
+    match din_storage::open(&path) {
+        Err(error) => assert_eq!(error.code, "DOCUMENT_REGISTRY_INVALID"),
+        Ok(_) => panic!("повреждённый контейнер не должен открываться"),
+    }
+}
+
+#[test]
+fn empty_model_revision_with_snapshot_is_rejected() {
+    let hash = graphics_revision(SVG);
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808" }]);
+    let bytes = container_bytes(
+        project_json(devices.clone(), &hash, binding("")),
+        board_document(devices),
+        relations(),
+    );
+    assert_eq!(code_of(&bytes), "DANGLING_MODEL_REF");
+}
+
+#[test]
+fn empty_revision_without_snapshot_is_accepted_for_legacy_import() {
+    // Импорт v1 не знает каталога: снимков нет, ревизия пустая. Это явный
+    // маркер, а не обход проверки — при появлении снимка он недопустим.
+    let hash = graphics_revision(SVG);
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808" }]);
+    let mut project: Value = serde_json::from_slice(
+        &project_json(devices.clone(), &hash, binding("")),
+    )
+    .unwrap();
+    project["equipment"]["models"] = json!([]);
+    project["equipment"]["graphics"] = json!([]);
+    let bytes = container_bytes(
+        serde_json::to_vec(&project).unwrap(),
+        board_document(devices),
+        relations(),
+    );
+    assert_eq!(code_of(&bytes), "OK");
+}
+
+fn building_document() -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "schema": "dinproj.building",
+        "schemaVersion": 1,
+        "documentId": "building-1",
+        "projectId": PROJECT_ID,
+        "storeys": [],
+        "extensions": {},
+    }))
+    .unwrap()
+}
+
+fn two_module_project(devices: Value, hash: &str, instances: Value) -> Vec<u8> {
+    let mut project: Value = serde_json::from_slice(&project_json(devices, hash, instances)).unwrap();
+    project["modules"] = json!([
+        { "documentId": "building-1", "kind": "building", "name": "Здание", "buildingId": null },
+        { "documentId": BOARD_ID, "kind": "board", "name": "Щит 1", "buildingId": "building-1" },
+    ]);
+    serde_json::to_vec(&project).unwrap()
+}
+
+fn two_module_container(project: Vec<u8>, board: Vec<u8>, building: Vec<u8>, relations: Vec<u8>) -> Vec<u8> {
+    let board_path = "documents/boards/board-1/document.json";
+    let building_path = "documents/buildings/building-1/document.json";
+    let mut manifest = manifest_for(&project, &board, &relations);
+    manifest["documents"].as_array_mut().unwrap().push(json!({
+        "id": "building-1",
+        "kind": "building",
+        "schemaVersion": 1,
+        "path": building_path,
+        "sha256": sha256_hex(&building),
+        "size": building.len(),
+    }));
+    din_storage::zip::write_zip(&[
+        ("manifest.json", serde_json::to_vec(&manifest).unwrap()),
+        ("project.json", project),
+        ("relations.json", relations),
+        (board_path, board),
+        (building_path, building),
+    ])
+    .unwrap()
+}
+
+fn building_relation(from: &str, to: &str) -> Value {
+    json!({
+        "id": "building-board:building-1:board-1",
+        "kind": "building-board",
+        "from": { "documentId": from },
+        "to": { "documentId": to },
+    })
+}
+
+fn relations_bytes(relations: Value) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "schema": "dinproj.relations",
+        "schemaVersion": 1,
+        "relations": relations,
+    }))
+    .unwrap()
+}
+
+fn two_module_container_with(relations: Value) -> Vec<u8> {
+    let hash = graphics_revision(SVG);
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808" }]);
+    two_module_container(
+        two_module_project(devices.clone(), &hash, binding(&hash)),
+        board_document(devices),
+        building_document(),
+        relations_bytes(relations),
+    )
+}
+
+#[test]
+fn matching_building_relations_are_accepted() {
+    let bytes = two_module_container_with(json!([building_relation("building-1", "board-1")]));
+    assert_eq!(code_of(&bytes), "OK");
+}
+
+#[test]
+fn duplicate_relation_id_is_rejected() {
+    let relation = building_relation("building-1", "board-1");
+    let bytes = two_module_container_with(json!([relation.clone(), relation]));
+    assert_eq!(code_of(&bytes), "RELATION_INVALID");
+}
+
+#[test]
+fn swapped_relation_ends_are_rejected() {
+    let bytes = two_module_container_with(json!([building_relation("board-1", "building-1")]));
+    assert_eq!(code_of(&bytes), "RELATIONS_INVALID");
+}
+
+#[test]
+fn missing_building_relation_is_rejected() {
+    let bytes = two_module_container_with(json!([]));
+    assert_eq!(code_of(&bytes), "RELATIONS_INVALID");
 }

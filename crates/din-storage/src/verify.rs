@@ -1,10 +1,11 @@
 //! Проверка DINPROJ v2. Порядок проверок и коды диагностики повторяют
 //! референсный `tools/dinproj-v2-verify.mjs` и `docs/specs/DINPROJ-v2.md` §4.
 
-use crate::zip::{decompress, read_zip, validate_entry_name};
+use crate::zip::{decompress, read_zip, validate_entry_name, UnpackBudget};
 use crate::{
     is_hex_sha, is_id, sha256_hex, AttachmentKind, Container, Diagnostic, DocumentKind, Manifest,
-    DOCUMENT_BYTES, IFC_BYTES, MANIFEST_BYTES, MANIFEST_PATH, PROJECT_BYTES, RELATIONS_PATH,
+    DOCUMENT_BYTES, IFC_BYTES, MANIFEST_BYTES, MANIFEST_PATH, PROJECT_BYTES, RELATIONS_BYTES,
+    RELATIONS_PATH,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -56,8 +57,11 @@ fn check_digest(record: &Value, data: &[u8], label: &str) -> Result<(), Diagnost
     let Some(size) = u64_field(record, "size") else {
         return Err(Diagnostic::fatal("MANIFEST_INVALID", format!("Нет размера: {label}.")));
     };
-    if size != data.len() as u64 || sha256_hex(data) != hash {
-        return Err(Diagnostic::fatal("SHA256_MISMATCH", format!("SHA-256/размер не совпадает: {label}.")));
+    if size != data.len() as u64 {
+        return Err(Diagnostic::fatal("SIZE_MISMATCH", format!("Размер не совпадает: {label}.")));
+    }
+    if sha256_hex(data) != hash {
+        return Err(Diagnostic::fatal("SHA256_MISMATCH", format!("SHA-256 не совпадает: {label}.")));
     }
     Ok(())
 }
@@ -141,6 +145,7 @@ fn validate_equipment(
     }
 
     let mut model_keys: HashSet<String> = HashSet::new();
+    let mut model_ids: HashSet<String> = HashSet::new();
     let mut used_graphics: HashSet<String> = HashSet::new();
     for model in models_raw {
         let Some(model) = as_record(model) else {
@@ -157,7 +162,7 @@ fn validate_equipment(
         };
         let width = model.get("width").and_then(Value::as_f64);
         let height = model.get("height").and_then(Value::as_f64);
-        if model_id.is_empty() || name.is_empty() || code.is_empty() || category.is_empty()
+        if model_id.is_empty() || revision.is_empty() || name.is_empty() || code.is_empty() || category.is_empty()
             || width.is_none_or(|v| !v.is_finite())
             || height.is_none_or(|v| !v.is_finite())
             || model.get("contacts").and_then(Value::as_array).is_none()
@@ -180,6 +185,7 @@ fn validate_equipment(
         if !model_keys.insert(key.clone()) {
             return Err(Diagnostic::fatal("DUPLICATE_MODEL_REVISION", format!("Повтор снимка модели: {key}.")));
         }
+        model_ids.insert(model_id.to_string());
     }
     for hash in &graphics {
         if !used_graphics.contains(hash) {
@@ -207,7 +213,16 @@ fn validate_equipment(
         if instance_id.is_empty() || model_id.is_empty() || !module_ids.contains(document_id) {
             return Err(Diagnostic::fatal("PROJECT_SCHEMA_INVALID", "Некорректная привязка экземпляра."));
         }
-        if !revision.is_empty() && !model_keys.contains(&format!("{model_id}@{revision}")) {
+        // Пустая ревизия — явный маркер импорта без каталога: снимка ещё нет.
+        // Если снимок этой модели в проекте есть, пустая ревизия недопустима.
+        if revision.is_empty() {
+            if model_ids.contains(model_id) {
+                return Err(Diagnostic::fatal(
+                    "DANGLING_MODEL_REF",
+                    format!("Экземпляр без ревизии при наличии снимка модели: {model_id}."),
+                ));
+            }
+        } else if !model_keys.contains(&format!("{model_id}@{revision}")) {
             return Err(Diagnostic::fatal(
                 "DANGLING_MODEL_REF",
                 format!("Экземпляр ссылается на отсутствующий снимок модели: {model_id}."),
@@ -293,7 +308,9 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
     let manifest_entry = by_name.get(MANIFEST_PATH).ok_or_else(|| {
         Diagnostic::fatal("MANIFEST_INVALID", "Нет записи manifest.json.")
     })?;
+    let mut budget = UnpackBudget::new();
     let manifest_bytes = decompress(manifest_entry, MANIFEST_BYTES, "MANIFEST_INVALID")?;
+    budget.account(manifest_bytes.len(), MANIFEST_PATH)?;
     let manifest_value = parse_json(&manifest_bytes, "MANIFEST_INVALID", MANIFEST_PATH)?;
     let manifest = as_record(&manifest_value).ok_or_else(|| {
         Diagnostic::fatal("MANIFEST_INVALID", "manifest.json не объект.")
@@ -453,15 +470,28 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
     let mut board_devices: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     let mut board_wires: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     extracted.insert(MANIFEST_PATH.to_string(), manifest_bytes);
-    let project_id = string_field(manifest, "projectId").unwrap();
+    let project_id = string_field(manifest, "projectId").ok_or_else(|| {
+        Diagnostic::fatal("MANIFEST_INVALID", "Некорректные поля manifest.")
+    })?;
 
     for (id, kind, path) in &document_meta {
-        let entry = by_name.get(path.as_str()).unwrap();
+        let entry = by_name.get(path.as_str()).ok_or_else(|| {
+            Diagnostic::fatal(
+                "DOCUMENT_REGISTRY_INVALID",
+                format!("Нет объявленной записи документа: {path}."),
+            )
+        })?;
         let data = decompress(entry, DOCUMENT_BYTES, "CRC_MISMATCH")?;
+        budget.account(data.len(), path)?;
         let record = documents_raw
             .iter()
             .find(|r| r.get("id").and_then(Value::as_str) == Some(id.as_str()))
-            .unwrap();
+            .ok_or_else(|| {
+                Diagnostic::fatal(
+                    "DOCUMENT_REGISTRY_INVALID",
+                    format!("Нет записи документа в manifest: {id}."),
+                )
+            })?;
         check_digest(record, &data, path)?;
         let doc = parse_json(&data, "DOCUMENT_SCHEMA_INVALID", path)?;
         let Some(doc) = as_record(&doc) else {
@@ -532,13 +562,15 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
                 board_wires.insert(id.clone(), wires);
             }
             DocumentKind::Points => {
+                let points = doc.get("points").and_then(Value::as_array).ok_or_else(|| {
+                    Diagnostic::fatal("DOCUMENT_SCHEMA_INVALID", format!("Некорректный документ точек {id}."))
+                })?;
                 if string_field(doc, "buildingDocumentId").is_none()
                     || string_field(doc, "units") != Some("mm")
-                    || doc.get("points").and_then(Value::as_array).is_none()
                 {
                     return Err(Diagnostic::fatal("DOCUMENT_SCHEMA_INVALID", format!("Некорректный документ точек {id}.")));
                 }
-                for point in doc["points"].as_array().unwrap() {
+                for point in points {
                     let Some(point) = as_record(point) else {
                         return Err(Diagnostic::fatal("DOCUMENT_SCHEMA_INVALID", format!("Некорректная точка в {id}.")));
                     };
@@ -565,11 +597,14 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
     // принадлежность зданий задаётся только `modules`.
     let mut module_buildings: Vec<(String, Option<String>)> = Vec::new();
     if container_version == crate::CONTAINER_VERSION {
-        let project_record = manifest.get("project").and_then(as_record).unwrap();
+        let project_record = manifest.get("project").and_then(as_record).ok_or_else(|| {
+            Diagnostic::fatal("MANIFEST_INVALID", "Некорректная запись project.json.")
+        })?;
         let entry = by_name.get(crate::PROJECT_PATH).ok_or_else(|| {
             Diagnostic::fatal("MANIFEST_INVALID", "Нет записи project.json.")
         })?;
         let project_bytes = decompress(entry, PROJECT_BYTES, "PROJECT_JSON_INVALID")?;
+        budget.account(project_bytes.len(), crate::PROJECT_PATH)?;
         check_digest(&Value::Object(project_record.clone()), &project_bytes, crate::PROJECT_PATH)?;
         let project_value = parse_json(&project_bytes, "PROJECT_JSON_INVALID", crate::PROJECT_PATH)?;
         let project = as_record(&project_value).ok_or_else(|| {
@@ -637,33 +672,38 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
         extracted.insert(crate::PROJECT_PATH.to_string(), project_bytes);
     }
 
-    let relations_entry = by_name.get(RELATIONS_PATH).unwrap();
-    let relations_bytes = decompress(relations_entry, DOCUMENT_BYTES, "CRC_MISMATCH")?;
+    let relations_entry = by_name.get(RELATIONS_PATH).ok_or_else(|| {
+        Diagnostic::fatal("MANIFEST_INVALID", "Нет записи relations.json.")
+    })?;
+    let relations_bytes = decompress(relations_entry, RELATIONS_BYTES, "CRC_MISMATCH")?;
+    budget.account(relations_bytes.len(), RELATIONS_PATH)?;
     check_digest(&Value::Object(relations.clone()), &relations_bytes, RELATIONS_PATH)?;
-    let relations_doc = parse_json(&relations_bytes, "DOCUMENT_SCHEMA_INVALID", RELATIONS_PATH)?;
-    let Some(relations_doc) = as_record(&relations_doc) else {
+    let relations_value = parse_json(&relations_bytes, "DOCUMENT_SCHEMA_INVALID", RELATIONS_PATH)?;
+    let Some(relations_doc) = as_record(&relations_value) else {
         return Err(Diagnostic::fatal("DOCUMENT_SCHEMA_INVALID", "Некорректная схема relations.json."));
     };
+    let relations_list = relations_doc.get("relations").and_then(Value::as_array).ok_or_else(|| {
+        Diagnostic::fatal("DOCUMENT_SCHEMA_INVALID", "Некорректная схема relations.json.")
+    })?;
     if string_field(relations_doc, "schema") != Some("dinproj.relations")
         || u64_field(relations_doc, "schemaVersion") != Some(1)
-        || relations_doc.get("relations").and_then(Value::as_array).is_none()
     {
         return Err(Diagnostic::fatal("DOCUMENT_SCHEMA_INVALID", "Некорректная схема relations.json."));
     }
-    let mut relation_ids = HashSet::new();
-    for relation in relations_doc["relations"].as_array().unwrap() {
+    // Отношения сравниваются полным набором (id, kind, from, to): повтор id и
+    // подмена сторон при тех же id — повреждённый проект, а не допустимый вариант.
+    let mut actual_relations: BTreeMap<String, (String, String, String)> = BTreeMap::new();
+    for relation in relations_list {
         let Some(relation) = as_record(relation) else {
             return Err(Diagnostic::fatal("RELATION_INVALID", "Некорректная междокументная связь."));
         };
         let Some(id) = string_field(relation, "id") else {
             return Err(Diagnostic::fatal("RELATION_INVALID", "Некорректная междокументная связь."));
         };
-        if !relation_ids.insert(id.to_string()) {
-            return Err(Diagnostic::fatal("RELATION_INVALID", format!("Повтор ID связи: {id}.")));
-        }
-        if string_field(relation, "kind").is_none() {
+        let Some(kind) = string_field(relation, "kind") else {
             return Err(Diagnostic::fatal("RELATION_INVALID", "Некорректная междокументная связь."));
-        }
+        };
+        let mut ends = Vec::new();
         for side_key in ["from", "to"] {
             let Some(side) = relation.get(side_key).and_then(as_record) else {
                 return Err(Diagnostic::fatal("RELATION_INVALID", "Ссылка на неизвестный документ."));
@@ -679,18 +719,26 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
                     return Err(Diagnostic::fatal("RELATION_INVALID", format!("Ссылка на неизвестный локальный ID: {local}.")));
                 }
             }
+            ends.push(document_id.to_string());
+        }
+        if actual_relations
+            .insert(id.to_string(), (kind.to_string(), ends[0].clone(), ends[1].clone()))
+            .is_some()
+        {
+            return Err(Diagnostic::fatal("RELATION_INVALID", format!("Повтор ID связи: {id}.")));
         }
     }
     if container_version == crate::CONTAINER_VERSION {
-        let expected: HashSet<String> = module_buildings
+        let expected: BTreeMap<String, (String, String, String)> = module_buildings
             .iter()
             .filter_map(|(document, building)| {
-                building
-                    .as_ref()
-                    .map(|building| format!("building-board:{building}:{document}"))
+                building.as_ref().map(|building| {
+                    let id = format!("building-board:{building}:{document}");
+                    (id, ("building-board".to_string(), building.clone(), document.clone()))
+                })
             })
             .collect();
-        if expected != relation_ids {
+        if expected != actual_relations {
             return Err(Diagnostic::fatal(
                 "RELATIONS_INVALID",
                 "relations.json не совпадает с принадлежностью документов project.json.",
@@ -698,6 +746,18 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
         }
     }
     extracted.insert(RELATIONS_PATH.to_string(), relations_bytes);
+
+    // В контейнере допустимо не более одного IFC-вложения: Portable и TS-путь
+    // выбирают единственный IFC, поэтому «побеждает последнее» недопустимо.
+    let ifc_attachments = attachments_raw
+        .iter()
+        .filter(|record| {
+            record
+                .as_object()
+                .and_then(|record| string_field(record, "kind"))
+                == Some("ifc")
+        })
+        .count();
 
     for record in attachments_raw {
         let Some(record) = as_record(record) else {
@@ -735,9 +795,16 @@ pub fn verify(bytes: &[u8]) -> Result<Container, Diagnostic> {
             Diagnostic::fatal("MANIFEST_INVALID", format!("Нет записи {path}."))
         })?;
         let data = decompress(entry, limit, "SHA256_MISMATCH")?;
+        budget.account(data.len(), path)?;
         check_digest(&Value::Object(record.clone()), &data, path)?;
         if matches!(kind, AttachmentKind::Ifc) {
             // IFC — либо проектное вложение, либо модель конкретного здания.
+            if ifc_attachments > 1 {
+                return Err(Diagnostic::fatal(
+                    "ATTACHMENT_INVALID",
+                    "В контейнере больше одного IFC-вложения: выбор неоднозначен.",
+                ));
+            }
             let document_id = string_field(record, "documentId").unwrap_or_default();
             let accepted = path == "architecture/model.ifc"
                 || (!document_id.is_empty() && path == format!("buildings/{document_id}/model.ifc"));
