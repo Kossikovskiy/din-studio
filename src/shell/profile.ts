@@ -13,6 +13,7 @@ export interface ShellLayout {
   problemsHeight: number;
   activeWorkspaceId: string;
   fullscreen: boolean;
+  density: 'compact' | 'comfortable';
 }
 
 export const DEFAULT_SHELL_LAYOUT: Readonly<ShellLayout> = Object.freeze({
@@ -25,6 +26,7 @@ export const DEFAULT_SHELL_LAYOUT: Readonly<ShellLayout> = Object.freeze({
   problemsHeight: 180,
   activeWorkspaceId: 'panel',
   fullscreen: false,
+  density: 'compact',
 });
 
 export const DOCK_LIMITS = Object.freeze({
@@ -59,6 +61,7 @@ export function normalizeLayout(value: unknown): ShellLayout {
       ? raw.activeWorkspaceId
       : d.activeWorkspaceId,
     fullscreen: bool(raw.fullscreen, d.fullscreen),
+    density: raw.density === 'comfortable' || raw.density === 'compact' ? raw.density : d.density,
   };
 }
 

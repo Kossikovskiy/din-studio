@@ -31,7 +31,10 @@ export function TopBar({
           <button type="button" role="menuitem" onClick={onResetLayout}><RotateCcw size={16} /> Восстановить раскладку</button>
         </div>
       </details>
-      <span className="brand"><strong>DIN</strong> Studio</span>
+      <span className="brand pp-brand" aria-label="Точно — DIN Studio">
+        <span className="pp-brand-mark" aria-hidden="true">T<span>6</span></span>
+        <span className="pp-brand-wordmark">Точно</span>
+      </span>
       <span className="project-name" title={title}>{title || 'Без названия'}</span>
       <span className={`dirty-indicator${dirty ? ' dirty' : ''}`} aria-live="polite">
         {dirty ? 'Есть несохранённые изменения' : 'Сохранено'}

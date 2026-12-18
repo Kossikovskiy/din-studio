@@ -29,6 +29,7 @@ export interface CommandActions {
     toggleRight(): boolean;
     toggleFullscreen(): boolean;
     toggleProblems(): boolean;
+    toggleDensity(): boolean;
     reset(): boolean;
   };
   readonly palette: { open(): boolean };
@@ -148,6 +149,12 @@ export function buildDefinitions(input: DefinitionInput): readonly CommandDefini
   panel('panel.toggleRight', 'Инспектор', 'toggle right panel', actions.panels.toggleRight);
   panel('panel.toggleFullscreen', 'Полноэкранный режим', 'fullscreen', actions.panels.toggleFullscreen);
   panel('panel.toggleProblems', 'Панель проблем', 'problems', actions.panels.toggleProblems);
+  define({
+    id: 'view.toggleDensity', title: 'Плотность: компакт / комфорт',
+    description: 'Плотность: компакт / комфорт', category: 'panels',
+    keywords: ['плотность', 'density', 'compact', 'comfortable'],
+    enabled: true, run: fromBoolean(actions.panels.toggleDensity, 'Плотность недоступна.'),
+  });
   panel('panel.resetLayout', 'Восстановить раскладку', 'reset layout', actions.panels.reset);
 
   for (const model of equipment) {

@@ -190,6 +190,10 @@ export function App() {
     }
     return true;
   }
+  function toggleDensity() {
+    patchLayout({ density: layoutRef.current.density === 'compact' ? 'comfortable' : 'compact' });
+    return true;
+  }
   function resetLayout() {
     previousDocks.current = { left: DEFAULT_SHELL_LAYOUT.leftDockVisible, right: DEFAULT_SHELL_LAYOUT.rightDockVisible };
     patchLayout({ ...DEFAULT_SHELL_LAYOUT, activeWorkspaceId: layoutRef.current.activeWorkspaceId });
@@ -225,6 +229,7 @@ export function App() {
       toggleRight: () => { patchLayout({ rightDockVisible: !layoutRef.current.rightDockVisible }); return true; },
       toggleFullscreen,
       toggleProblems: () => { patchLayout({ problemsVisible: !layoutRef.current.problemsVisible }); return true; },
+      toggleDensity,
       reset: resetLayout,
     },
     palette: { open: () => { openPalette(); return true; } },
@@ -416,7 +421,7 @@ export function App() {
   };
 
   return (
-    <div className="shell-app">
+    <div className="shell-app" data-density={layout.density}>
       <PanelEditor initial={null} slots={editorSlots} />
       <TopBar
         title={info?.title ?? ''}

@@ -1,22 +1,22 @@
 /* Alpha 8 · пакет C: единая дизайн-система UX-0001. Без градиентов, декоративных
    теней и маркетинговой типографики — плотное инженерное рабочее место. */
 :root {
-  --workspace: #F1F4F6;
-  --surface: #FFFFFF;
-  --ink: #182832;
-  --secondary: #465966;
-  --divider: #D5DEE3;
-  --control: #72838C;
-  --accent: #006D68;
-  --selected: #D9F3EF;
-  --focus: #125CBC;
-  --warning: #875400;
-  --error: #B42318;
-  --disabled-bg: #E8EDF0;
-  --disabled-ink: #536370;
-  font-family: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-  font-size: 13px;
-  line-height: 18px;
+  --workspace: var(--pp-bg);
+  --surface: var(--pp-surface-raised);
+  --ink: var(--pp-text);
+  --secondary: var(--pp-text-secondary);
+  --divider: var(--pp-border);
+  --control: var(--pp-border-control);
+  --accent: var(--pp-accent-700);
+  --selected: var(--pp-accent-200);
+  --focus: var(--pp-accent-700);
+  --warning: var(--pp-warning);
+  --error: var(--pp-error);
+  --disabled-bg: var(--pp-surface-sunken);
+  --disabled-ink: var(--pp-text-disabled);
+  font-family: var(--pp-font-sans);
+  font-size: var(--pp-fs-md);
+  line-height: var(--pp-lh-normal);
   color: var(--ink);
   background: var(--workspace);
 }
@@ -41,10 +41,19 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .shell-topbar button, .shell-topbar select { height: 28px; border: 1px solid transparent; border-radius: 4px; background: var(--surface); padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; }
 .shell-topbar button:hover, .shell-topbar select:hover { border-color: var(--control); }
 .shell-topbar button.primary { background: var(--accent); color: #fff; }
-.shell-topbar button.primary:hover { background: #005c58; }
+.shell-topbar button.primary:hover { background: var(--pp-accent-800); }
 .shell-topbar select { border-color: var(--control); max-width: 180px; }
-.shell-topbar .brand { font-size: 15px; font-weight: 600; margin-right: 8px; }
-.shell-topbar .brand strong { color: var(--accent); }
+/* ALPHA8-UX-H: согласованный знак «Точно» (зелёный — единственное исключение). */
+.pp-brand { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
+.pp-brand-mark {
+  width: 24px; height: 24px; flex: none; display: inline-grid; place-items: center;
+  position: relative; border-radius: var(--pp-radius-sm);
+  background: var(--pp-brand-mark); color: var(--pp-text-on-accent);
+  font: 700 15px/1 var(--pp-font-sans); letter-spacing: -1px;
+}
+.pp-brand-mark span { position: absolute; right: 2px; bottom: 1px; font: 700 7px/1 var(--pp-font-sans); letter-spacing: 0; }
+.pp-brand-wordmark { color: var(--pp-brand-ink); font-size: 16px; font-weight: 700; letter-spacing: -.4px; }
+.shell-topbar .brand strong { color: var(--pp-accent-700); }
 .dirty-indicator { color: var(--secondary); font-size: 12px; }
 .dirty-indicator.dirty { color: var(--warning); font-weight: 600; }
 .file-menu { position: relative; }
@@ -60,7 +69,7 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .nav-modules { display: flex; flex-direction: column; gap: 2px; }
 .module-button { position: relative; width: 100%; min-height: 56px; border: 0; border-left: 3px solid transparent; border-radius: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 0; }
 .module-button:hover { background: var(--workspace); }
-.module-button.active { border-left-color: var(--accent); background: var(--selected); color: #00534F; font-weight: 600; }
+.module-button.active { border-left-color: var(--accent); background: var(--selected); color: var(--pp-accent-700); font-weight: 600; }
 .module-button.unavailable { background: var(--disabled-bg); color: var(--disabled-ink); }
 .module-button .module-icon { display: block; }
 .module-button .module-label { font-size: 12px; line-height: 16px; text-align: center; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -74,7 +83,7 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .shell-right { border-left: 1px solid var(--divider); }
 .dock-tabs { height: 32px; flex: 0 0 32px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--divider); }
 .dock-tabs button { height: 28px; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 0 8px; }
-.dock-tabs button.active { background: var(--selected); color: #00534F; font-weight: 600; }
+.dock-tabs button.active { background: var(--selected); color: var(--pp-accent-700); font-weight: 600; }
 .dock-tabs .dock-close { margin-left: auto; padding: 0 4px; }
 .dock-title { font-size: 13px; }
 .dock-search { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--divider); }
@@ -84,7 +93,7 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .tree-children { padding-left: 16px; border-left: 1px solid var(--divider); }
 .tree-item { width: 100%; min-height: 28px; text-align: left; border: 0; border-radius: 4px; background: transparent; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-item:hover, .catalog-row:hover { background: var(--workspace); }
-.tree-item.selected { background: var(--selected); color: #00534F; font-weight: 600; }
+.tree-item.selected { background: var(--selected); color: var(--pp-accent-700); font-weight: 600; }
 .tree-item.leaf { font-size: 12px; }
 .tree-actions { display: inline-flex; gap: 2px; margin-left: auto; padding-left: 4px; }
 .tree-actions button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 3px; background: transparent; color: var(--secondary); cursor: pointer; }
@@ -109,7 +118,7 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .resize-horizontal { height: 4px; flex-basis: 4px; width: 100%; cursor: row-resize; position: absolute; top: 0; left: 0; z-index: 5; }
 
 .shell-center { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--workspace); }
-.shell-tabs { height: 32px; flex: 0 0 32px; display: flex; align-items: stretch; gap: 2px; padding: 0 8px; background: #E4EBEE; border-bottom: 1px solid var(--divider); overflow-x: auto; overflow-y: hidden; }
+.shell-tabs { height: 32px; flex: 0 0 32px; display: flex; align-items: stretch; gap: 2px; padding: 0 8px; background: var(--pp-surface); border-bottom: 1px solid var(--divider); overflow-x: auto; overflow-y: hidden; }
 .document-tab { display: flex; align-items: center; flex: 0 0 auto; border-radius: 4px 4px 0 0; }
 .document-tab button { height: 30px; border: 0; background: transparent; padding: 0 8px; white-space: nowrap; }
 .document-tab.active { background: var(--surface); border-bottom: 2px solid var(--accent); }
