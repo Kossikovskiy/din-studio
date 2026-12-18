@@ -6,6 +6,7 @@ import { App } from './App.tsx';
 import { sharedCatalogReader, sharedLibrary } from '../library';
 import { setProjectModelResolver } from '../model';
 import { projectEditorModel } from '../library/project-overlay';
+import '../tokens.css';
 import './shell.css';
 
 // Оболочка использует тот же проектный overlay, что и основной редактор.

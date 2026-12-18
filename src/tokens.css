@@ -1,0 +1,129 @@
+/* DIN Studio · Powder Precision · Design tokens v1.0
+   Источник: ALPHA8-UX-G. База: 15739c55. Обновлено: 2026-12-18.
+   Палитра утверждена владельцем: #FAF8F9 / #F5F0F2 / #B78C99 / #EFDFE5 / #302C30 / #E5DDE1.
+   Оттенки расширены для WCAG 2.2 AA. Электрическая маркировка и статусы не входят в токены бренда.
+   ALPHA8-UX-H: переменные --pp-shadow-* и --pp-duration* перенесены внутрь :root —
+   в исходнике они объявлялись вне селектора и браузером игнорировались. */
+
+:root {
+  /* --- Нейтральная основа ---------------------------------------------- */
+  --pp-bg:                    #FAF8F9; /* фон рабочего пространства (утв.) */
+  --pp-surface:               #F5F0F2; /* панели (утв.) */
+  --pp-surface-raised:        #FFFFFF; /* карточки, инспектор */
+  --pp-surface-sunken:        #F0EAED; /* утопленные области */
+  --pp-border:                #E5DDE1; /* границы панелей (утв.) */
+  --pp-border-control:        #8A8288; /* граница элемента: 3,53:1 к фону */
+  --pp-border-strong:         #9E6C7C; /* граница выбранного/фокуса: 4,06:1 */
+
+  /* --- Текст ------------------------------------------------------------ */
+  --pp-text:                  #302C30; /* основной (утв.), 12,99:1 */
+  --pp-text-secondary:        #6B636A; /* вторичный, 5,49:1 */
+  --pp-text-tertiary:         #746B72; /* подписи, 4,86:1 */
+  --pp-text-disabled:         #A79FA5; /* неактивные (исключение WCAG) */
+  --pp-text-on-accent:        #FFFFFF; /* на --pp-accent-700: 6,77:1 */
+
+  /* --- Пудровая шкала (акцент) ------------------------------------------ */
+  --pp-accent-50:             #FBF5F7;
+  --pp-accent-100:            #F6E9EE; /* hover-фон */
+  --pp-accent-200:            #EFDFE5; /* выделение (утв.) */
+  --pp-accent-300:            #DEC3CD; /* active-фон */
+  --pp-accent-400:            #B78C99; /* акцент (утв.): декоративные заливки */
+  --pp-accent-500:            #9E6C7C; /* иконки/границы, 4,06:1 */
+  --pp-accent-600:            #8E5E6D; /* акцентный текст, 5,29:1 */
+  --pp-accent-700:            #7A4F5D; /* сильный акцент, кнопки, 6,77:1 */
+  --pp-accent-800:            #6A414F; /* hover кнопки, 8,46:1 */
+  --pp-accent-900:            #5A3644; /* active кнопки, 10,26:1 */
+
+  /* --- Семантика (только статусы; зелёный здесь и в логотипе) ----------- */
+  --pp-success:               #2F6B4A; /* 6,32:1 на белом */
+  --pp-success-bg:            #E8F3EC;
+  --pp-warning:               #9A5B00; /* 5,43:1 на белом */
+  --pp-warning-bg:            #FFF6E5;
+  --pp-error:                 #B42318; /* 6,57:1 на белом */
+  --pp-error-bg:              #FDECEA;
+  --pp-info:                  #3B6EA5; /* 5,30:1 на белом */
+  --pp-info-bg:               #EAF1F8;
+
+  /* --- Логотип (исключение: фирменный зелёный) -------------------------- */
+  --pp-brand-mark:            #196A50;
+  --pp-brand-ink:             #196A50;
+
+  /* --- Типографика ------------------------------------------------------ */
+  --pp-font-sans:             "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --pp-font-mono:             Consolas, "Cascadia Mono", "Courier New", monospace;
+  --pp-fs-2xs:                10px;
+  --pp-fs-xs:                 11px;
+  --pp-fs-sm:                 12px;
+  --pp-fs-md:                 13px;
+  --pp-fs-lg:                 14px;
+  --pp-fs-xl:                 20px;
+  --pp-fs-2xl:                25px;
+  --pp-lh-tight:              1.25;
+  --pp-lh-normal:             1.45;
+  --pp-fw-regular:            400;
+  --pp-fw-medium:             600;
+  --pp-fw-bold:               700;
+  --pp-tracking-caps:         .06em;
+
+  /* --- Отступы (4-основа) ---------------------------------------------- */
+  --pp-space-1:               4px;
+  --pp-space-2:               8px;
+  --pp-space-3:               12px;
+  --pp-space-4:               16px;
+  --pp-space-5:               24px;
+  --pp-space-6:               32px;
+
+  /* --- Радиусы ---------------------------------------------------------- */
+  --pp-radius-xs:             2px;
+  --pp-radius-sm:             4px;
+  --pp-radius-md:             6px;
+  --pp-radius-lg:             8px;
+
+  /* --- Размеры (компакт) ----------------------------------------------- */
+  --pp-control-h:             32px;
+  --pp-control-h-sm:          28px;
+  --pp-row-tree:              33px;
+  --pp-row-table:             32px;
+  --pp-topbar-h:              46px;
+  --pp-toolbar-h:             40px;
+  --pp-statusbar-h:           27px;
+  --pp-rail-w:                176px;
+  --pp-tree-w:                296px;
+  --pp-inspector-w:           336px;
+  --pp-canvas-min:            720px;
+  --pp-icon-sm:               14px;
+  --pp-icon-md:               16px;
+  --pp-icon-lg:               20px;
+  --pp-icon-stroke:           1.5px;
+  --pp-module-w:              40px;
+  --pp-focus-ring: 0 0 0 2px var(--pp-surface-raised), 0 0 0 4px var(--pp-accent-700);
+  --pp-ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* --- Тени и длительности (исправлено: были вне :root) ----------------- */
+  --pp-shadow-1: 0 1px 2px rgba(48, 44, 48, .06);
+  --pp-shadow-2: 0 4px 14px rgba(48, 44, 48, .10);
+  --pp-duration-fast: 80ms;
+  --pp-duration: 140ms;
+}
+
+[data-density=comfortable] {
+  --pp-control-h: 36px;
+  --pp-control-h-sm: 32px;
+  --pp-row-tree: 40px;
+  --pp-row-table: 40px;
+  --pp-space-3: 16px;
+  --pp-space-4: 24px;
+}
+
+@media (max-width: 1599px) {
+  :root { --pp-rail-w: 160px; --pp-tree-w: 264px; --pp-inspector-w: 312px; }
+}
+@media (max-width: 1279px) {
+  :root { --pp-rail-w: 64px; --pp-tree-w: 240px; --pp-inspector-w: 300px; --pp-canvas-min: 420px; }
+}
+@media (max-width: 1023px) {
+  :root { --pp-rail-w: 56px; --pp-tree-w: 0px; --pp-inspector-w: 0px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --pp-duration-fast: 0ms; --pp-duration: 0ms; }
+}
