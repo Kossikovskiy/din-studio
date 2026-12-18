@@ -108,10 +108,10 @@ try {
     const s = getComputedStyle(el);
     return { width: s.outlineWidth, color: s.outlineColor, active: document.activeElement === el };
   });
-  // В интегрированной сборке контур задаёт токен редактора (#6c57da);
-  // проверяется видимый 2 px контур, а не устаревшее значение пакета C.
+  // ALPHA8-UX-H: контур задаётся токеном Powder Precision --pp-accent-700 (#7A4F5D).
+  // Проверка остаётся строгой: активный элемент, ровно 2 px и точный цвет.
   check('клавиатурный фокус имеет видимый контур 2 px',
-    focus.active && focus.width === '2px' && focus.color === 'rgb(108, 87, 218)', JSON.stringify(focus));
+    focus.active && focus.width === '2px' && focus.color === 'rgb(122, 79, 93)', JSON.stringify(focus));
 
   // Полноэкранный режим и восстановление раскладки по Escape.
   await page.getByRole('button', { name: 'Полноэкранное пространство' }).click();
