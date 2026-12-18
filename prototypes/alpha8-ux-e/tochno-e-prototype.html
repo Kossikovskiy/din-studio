@@ -1,0 +1,2860 @@
+<!doctype html>
+<html lang="ru" data-variant="e1" data-density="standard">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Точно · ALPHA8-UX-E · Визуальная модернизация интерфейса</title>
+<meta name="description" content="Экспериментальный интерактивный прототип визуальной системы интерфейса инженерного приложения «Точно» (DIN Studio). Два варианта оболочки E1/E2; демонстрационные данные.">
+<link rel="icon" href="data:,">
+<style>
+/* ALPHA8-UX-E · Дизайн-система оболочки «Точно».
+   Два визуальных варианта одной оболочки на общих токенах:
+   E1 — светлый минималистичный инженерный;
+   E2 — светлый контрастный профессиональный (графитовый хром).
+   Без внешних шрифтов, градиентов-заглушек и эмодзи. Данные демонстрационные. */
+
+/* ---------- Базовые токены (не зависят от варианта) ---------- */
+:root {
+  --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, 'SF Mono', monospace;
+  --fs: 13px;
+  --fs-s: 12px;
+  --fs-xs: 11px;
+  --fs-micro: 10px;
+  --lh: 18px;
+  --row: 28px;
+  --pad: 10px;
+  --topbar-h: 44px;
+  --toolbar-h: 40px;
+  --status-h: 26px;
+  --rail-w: 48px;
+  --rail-w-exp: 184px;
+  --wire-l1: #8A4B23; --wire-l2: #5B4A8A; --wire-l3: #2F6B4F;
+  --wire-n: #2C63A8;  --wire-pe: #4E7A3A;
+  --kind-breaker: #46525E;
+  --kind-rcd: #0B7A5C;
+  --kind-terminal: #7C8894;
+  --kind-psu: #2456C4;
+  --kind-auto: #6D5AA8;
+  --kind-plc: #B45309;
+}
+
+/* ---------- Вариант E1 · светлый минималистичный инженерный ---------- */
+[data-variant="e1"] {
+  --app-bg: #F2F4F6;
+  --surface: #FFFFFF;
+  --surface-2: #F7F9FA;
+  --surface-3: #EFF2F4;
+  --canvas-bg: #E9EDF0;
+  --ink: #1C2733;
+  --ink-2: #4C5A66;
+  --ink-3: #83919C;
+  --line: #DFE5EA;
+  --line-strong: #C7D0D8;
+  --hover: #EDF1F3;
+  --selected: #E1F1EB;
+  --selected-line: #A8D4C4;
+  --accent: #067A5A;
+  --accent-hover: #05614A;
+  --accent-soft: #E1F1EB;
+  --accent-line: #9CCFBE;
+  --on-accent: #FFFFFF;
+  --focus: #2456C4;
+  --warn: #8F5E00;
+  --warn-bg: #FFF8E6;
+  --warn-line: #E4C77C;
+  --err: #B42318;
+  --err-bg: #FDF0EF;
+  --err-line: #EBA9A2;
+  --chrome-bg: #FFFFFF;
+  --chrome-ink: #1C2733;
+  --chrome-ink-2: #4C5A66;
+  --chrome-line: #DFE5EA;
+  --chrome-hover: #EDF1F3;
+  --chrome-selected: #E1F1EB;
+  --r-ctl: 4px;
+  --r-panel: 6px;
+  --r-pop: 8px;
+  --sh-1: 0 1px 2px rgba(16, 24, 32, .05);
+  --sh-2: 0 4px 14px rgba(16, 24, 32, .10);
+  --sh-3: 0 14px 36px rgba(16, 24, 32, .16);
+  --weight-title: 600;
+  --border-w: 1px;
+}
+
+/* ---------- Вариант E2 · светлый контрастный профессиональный ---------- */
+[data-variant="e2"] {
+  --app-bg: #E9EDF0;
+  --surface: #FFFFFF;
+  --surface-2: #F4F6F8;
+  --surface-3: #EAEEF1;
+  --canvas-bg: #DFE5E9;
+  --ink: #101820;
+  --ink-2: #3D4A55;
+  --ink-3: #66727D;
+  --line: #C9D2D9;
+  --line-strong: #A9B4BD;
+  --hover: #E7ECEF;
+  --selected: #D9EFE5;
+  --selected-line: #7FC3A8;
+  --accent: #046C4E;
+  --accent-hover: #03573F;
+  --accent-soft: #D9EFE5;
+  --accent-line: #6FB89C;
+  --on-accent: #FFFFFF;
+  --focus: #1D4ED8;
+  --warn: #7A4F00;
+  --warn-bg: #FFF6E0;
+  --warn-line: #D9B45C;
+  --err: #A32014;
+  --err-bg: #FBEAE8;
+  --err-line: #E0938B;
+  /* Графитовый хром: тёмная навигация при светлом рабочем пространстве */
+  --chrome-bg: #16212A;
+  --chrome-ink: #E8EEF2;
+  --chrome-ink-2: #9FB0BC;
+  --chrome-line: #2A3944;
+  --chrome-hover: #22303B;
+  --chrome-selected: #10382C;
+  --r-ctl: 3px;
+  --r-panel: 4px;
+  --r-pop: 6px;
+  --sh-1: 0 1px 2px rgba(8, 14, 20, .10);
+  --sh-2: 0 6px 18px rgba(8, 14, 20, .16);
+  --sh-3: 0 16px 40px rgba(8, 14, 20, .24);
+  --weight-title: 650;
+  --border-w: 1px;
+}
+
+/* ---------- Компактный режим ---------- */
+[data-density="compact"] {
+  --fs: 12px;
+  --fs-s: 11.5px;
+  --fs-xs: 10.5px;
+  --lh: 16px;
+  --row: 24px;
+  --pad: 8px;
+  --topbar-h: 40px;
+  --toolbar-h: 36px;
+  --status-h: 24px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--app-bg); }
+body {
+  font-family: var(--font-ui);
+  font-size: var(--fs);
+  line-height: var(--lh);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+#app { height: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+kbd {
+  border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px;
+  padding: 0 5px; font-size: var(--fs-micro); line-height: 15px; color: var(--ink-2);
+  background: var(--surface); font-family: var(--font-ui);
+}
+.icon { flex: 0 0 auto; display: inline-block; vertical-align: middle; }
+.hidden { display: none !important; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* ---------- Каркас ---------- */
+.app { height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--app-bg); }
+
+/* Верхняя панель */
+.topbar {
+  height: var(--topbar-h); flex: 0 0 var(--topbar-h);
+  display: flex; align-items: center; gap: 12px; padding: 0 10px 0 12px;
+  background: var(--chrome-bg); color: var(--chrome-ink);
+  border-bottom: var(--border-w) solid var(--chrome-line);
+  white-space: nowrap; position: relative; z-index: 40;
+}
+.brand { display: inline-flex; align-items: center; gap: 9px; flex: 0 0 auto; user-select: none; }
+.brand svg { display: block; }
+.brand-name { font-size: 14px; font-weight: 700; letter-spacing: .02em; color: var(--chrome-ink); }
+.brand-sub {
+  font-size: var(--fs-micro); color: var(--chrome-ink-2); border-left: 1px solid var(--chrome-line);
+  padding-left: 9px; margin-left: 2px;
+}
+.search-trigger {
+  flex: 0 1 480px; min-width: 120px; height: 30px; margin: 0 auto;
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--chrome-line); border-radius: var(--r-ctl);
+  background: var(--chrome-hover); color: var(--chrome-ink-2);
+  font-size: var(--fs-s); padding: 0 6px 0 10px; text-align: left; transition: background .12s, border-color .12s;
+}
+.search-trigger:hover { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+.search-trigger .stxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.search-trigger kbd { background: transparent; border-color: var(--chrome-line); color: var(--chrome-ink-2); }
+.search-trigger:hover kbd { border-color: var(--line-strong); color: var(--ink-2); }
+.top-actions { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+
+/* Сегментированные переключатели (вариант, плотность) */
+.seg {
+  display: inline-flex; border: 1px solid var(--chrome-line); border-radius: var(--r-ctl);
+  overflow: hidden; flex: 0 0 auto; background: var(--chrome-hover);
+}
+.seg-btn {
+  height: 26px; padding: 0 9px; border: 0; background: transparent;
+  font-size: var(--fs-xs); color: var(--chrome-ink-2); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 5px; transition: background .12s, color .12s;
+}
+.seg-btn + .seg-btn { border-left: 1px solid var(--chrome-line); }
+.seg-btn:hover:not(.active) { color: var(--chrome-ink); }
+.seg-btn.active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+.top-btn {
+  height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px;
+  border: 1px solid var(--chrome-line); border-radius: var(--r-ctl);
+  background: transparent; color: var(--chrome-ink); font-size: var(--fs-s); white-space: nowrap;
+  transition: background .12s;
+}
+.top-btn:hover { background: var(--chrome-hover); }
+.top-btn.active { background: var(--chrome-selected); border-color: var(--accent-line); color: var(--chrome-ink); }
+
+/* Оболочка */
+.shell { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; overflow: hidden; }
+
+/* Рельс модулей */
+.rail {
+  flex: 0 0 var(--rail-w); width: var(--rail-w); min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--chrome-bg); border-right: var(--border-w) solid var(--chrome-line);
+  z-index: 14; overflow: hidden; transition: flex-basis .14s ease, width .14s ease;
+}
+.rail.expanded { flex-basis: var(--rail-w-exp); width: var(--rail-w-exp); }
+.rail-items { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 0; }
+.rail-btn {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  width: calc(100% - 10px); height: 36px; margin: 1px 5px; padding: 0 9px;
+  border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--chrome-ink-2);
+  text-align: left; white-space: nowrap; flex: 0 0 auto; transition: background .12s, color .12s;
+}
+.rail-btn:hover { background: var(--chrome-hover); color: var(--chrome-ink); }
+.rail-btn.active { background: var(--chrome-selected); color: var(--chrome-ink); font-weight: 600; }
+.rail-btn.active::before {
+  content: ''; position: absolute; left: -5px; top: 7px; bottom: 7px; width: 3px;
+  border-radius: 0 2px 2px 0; background: var(--accent-line);
+}
+.rail-ico { flex: 0 0 20px; display: inline-flex; align-items: center; justify-content: center; }
+.rail-btn.active .rail-ico { color: var(--accent-line); }
+.rail-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-s); }
+.rail-demo {
+  flex: 0 0 auto; font-size: 9px; font-weight: 700; letter-spacing: .05em;
+  color: var(--chrome-ink-2); border: 1px solid var(--chrome-line); border-radius: 3px;
+  padding: 0 3px; line-height: 14px;
+}
+.rail:not(.expanded) .rail-lbl, .rail:not(.expanded) .rail-demo { display: none; }
+.rail:not(.expanded) .rail-btn { justify-content: center; padding: 0; }
+.rail-foot { flex: 0 0 auto; border-top: var(--border-w) solid var(--chrome-line); padding: 5px; }
+.rail-toggle {
+  width: 100%; height: 28px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--chrome-ink-2); font-size: var(--fs-xs);
+}
+.rail-toggle:hover { background: var(--chrome-hover); color: var(--chrome-ink); }
+.rail:not(.expanded) .rail-toggle .rail-lbl { display: none; }
+
+/* Боковые панели */
+.dock {
+  position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--surface); z-index: 12;
+}
+.dock.left { border-right: var(--border-w) solid var(--line); }
+.dock.right { border-left: var(--border-w) solid var(--line); }
+.dock-head {
+  flex: 0 0 36px; height: 36px; display: flex; align-items: center; gap: 4px;
+  padding: 0 4px 0 8px; border-bottom: var(--border-w) solid var(--line); background: var(--surface-2);
+}
+.dock-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
+.dock-tab {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
+  border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2);
+  font-size: var(--fs-xs); white-space: nowrap; min-width: 0; overflow: hidden; transition: background .12s;
+}
+.dock-tab span { overflow: hidden; text-overflow: ellipsis; }
+.dock-tab:hover { background: var(--hover); color: var(--ink); }
+.dock-tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.dock-head-actions { display: flex; align-items: center; gap: 1px; flex: 0 0 auto; }
+.icon-btn {
+  width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); flex: 0 0 auto; padding: 0;
+  transition: background .12s;
+}
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.dock-body { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.resize-handle { position: absolute; top: 0; bottom: 0; width: 5px; cursor: col-resize; z-index: 6; }
+.resize-handle:hover { background: var(--accent-line); }
+.dock.left .resize-handle { right: -2px; }
+.dock.right .resize-handle { left: -2px; }
+
+.edge-restore {
+  position: absolute; top: 8px; z-index: 24; display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl);
+  background: var(--surface); color: var(--ink-2); font-size: var(--fs-s); box-shadow: var(--sh-1);
+}
+.edge-restore.left { left: calc(var(--rail-w) + 4px); }
+.edge-restore.right { right: 4px; }
+.edge-restore:hover { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+
+/* Основная область */
+.main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+
+/* Контекстная панель инструментов редактора */
+.module-bar {
+  height: var(--toolbar-h); flex: 0 0 var(--toolbar-h);
+  display: flex; align-items: center; gap: 10px; padding: 0 10px;
+  background: var(--surface); border-bottom: var(--border-w) solid var(--line);
+  overflow: hidden; white-space: nowrap; box-shadow: var(--sh-1); position: relative; z-index: 10;
+}
+.module-title { font-size: var(--fs); font-weight: var(--weight-title); margin: 0; flex: 0 0 auto; letter-spacing: .01em; }
+.toolbar-controls { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; flex-wrap: nowrap; }
+.toolbar-spacer { flex: 1 1 auto; min-width: 4px; }
+.tool-group { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.tool-sep { width: 1px; height: 20px; background: var(--line); flex: 0 0 auto; }
+.tool-btn {
+  height: 26px; padding: 0 8px; border: 1px solid transparent; background: transparent; border-radius: var(--r-ctl);
+  display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-s); color: var(--ink);
+  white-space: nowrap; transition: background .12s; position: relative;
+}
+.tool-btn:hover { background: var(--hover); }
+.tool-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; border-color: var(--accent-line); }
+.tool-btn.icon-only { padding: 0 5px; }
+.tool-btn:disabled { color: var(--ink-3); cursor: default; }
+.tool-btn.zoom-val { min-width: 48px; justify-content: center; border-color: var(--line); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.tool-select {
+  width: auto; height: 26px; padding: 2px 6px; max-width: 220px; font-size: var(--fs-s); flex: 0 0 auto;
+  border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink);
+}
+.tool-count { font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; font-family: var(--font-mono); }
+.demo-badge {
+  display: inline-flex; align-items: center; font-size: var(--fs-micro); border: 1px solid var(--warn-line);
+  color: var(--warn); border-radius: 3px; padding: 1px 6px; background: var(--warn-bg);
+  flex: 0 0 auto; white-space: nowrap; font-weight: 700; letter-spacing: .05em;
+}
+
+/* Подсказки (CSS-тултипы) */
+[data-tip] { position: relative; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  background: var(--ink); color: var(--surface); font-size: var(--fs-xs); font-weight: 400;
+  padding: 4px 8px; border-radius: var(--r-ctl); white-space: nowrap; z-index: 200;
+  pointer-events: none; box-shadow: var(--sh-2); letter-spacing: 0;
+}
+.rail [data-tip]:hover::after { top: 50%; left: calc(100% + 8px); transform: translateY(-50%); }
+
+/* Рабочее полотно */
+.canvas-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; background: var(--canvas-bg); overflow: hidden; }
+.canvas-scroll { position: absolute; inset: 0; overflow: auto; }
+.canvas-host { padding: 24px 28px 32px; min-width: 100%; box-sizing: border-box; }
+svg.sheet { display: block; margin: 0 auto; user-select: none; }
+
+.canvas-wrap.hide-grid .ly-grid { display: none; }
+.canvas-wrap.hide-guides .ly-guides { display: none; }
+.canvas-wrap.hide-rulers .ly-rulers { display: none; }
+.canvas-wrap.hide-labels .lbl { display: none; }
+.canvas-wrap.hide-wires .wire-layer, .canvas-wrap.hide-wires .wire-stub { display: none; }
+.canvas-wrap.hide-ducts .duct-layer { display: none; }
+
+/* Статусная строка */
+.statusbar {
+  height: var(--status-h); flex: 0 0 var(--status-h);
+  display: flex; align-items: center; overflow: hidden;
+  font-size: var(--fs-xs); color: var(--chrome-ink-2); background: var(--chrome-bg);
+  border-top: var(--border-w) solid var(--chrome-line); white-space: nowrap;
+}
+[data-variant="e1"] .statusbar { color: var(--ink-2); }
+.statusbar .st {
+  display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 10px;
+  border-right: 1px solid var(--chrome-line); overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 300px;
+}
+[data-variant="e1"] .statusbar .st { border-right-color: var(--line); }
+.statusbar .st.grow { flex: 1 1 auto; min-width: 0; max-width: none; }
+.statusbar .st.demo { color: var(--warn); border-right: 0; font-weight: 600; }
+[data-variant="e1"] .statusbar .st.demo { color: var(--warn); }
+.statusbar .st .mono { font-size: var(--fs-xs); }
+.statusbar .st-strong { color: var(--chrome-ink); font-weight: 600; }
+[data-variant="e1"] .statusbar .st-strong { color: var(--ink); }
+
+/* Дерево проекта */
+.tree { font-size: var(--fs-s); user-select: none; }
+.tree-row { position: relative; }
+.tree-row .tree-row::before {
+  content: ''; position: absolute; left: var(--guide-x, 14px); top: 0; bottom: 0;
+  width: 1px; background: var(--line);
+}
+.t-node {
+  position: relative; display: flex; align-items: center; gap: 4px; height: var(--row);
+  padding: 0 6px 0 4px; border-radius: var(--r-ctl); cursor: pointer; white-space: nowrap;
+  transition: background .1s;
+}
+.t-node:hover { background: var(--hover); }
+.t-node.sel { background: var(--selected); }
+.t-node.sel .t-ico { color: var(--accent); }
+.t-node.active-ctx::after {
+  content: ''; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent-line);
+}
+.caret-btn {
+  flex: 0 0 18px; width: 18px; height: 20px; border: 0; background: transparent; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--ink-3); border-radius: 3px;
+}
+.caret-btn:hover { background: var(--line); color: var(--ink); }
+.caret-sp { flex: 0 0 18px; }
+.t-ico { flex: 0 0 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.t-node .nm { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.t-node .meta {
+  margin-left: auto; padding-left: 6px; color: var(--ink-3); font-size: var(--fs-micro);
+  flex: 0 0 auto; font-family: var(--font-mono);
+}
+.t-node.sel .meta { color: var(--accent); }
+.tree .depth-1 > .t-node { padding-left: 16px; }
+.tree .depth-2 > .t-node { padding-left: 34px; }
+.tree .depth-3 > .t-node { padding-left: 52px; }
+.tree .depth-4 > .t-node { padding-left: 70px; }
+.tree .depth-5 > .t-node { padding-left: 88px; }
+.tree .depth-2 { --guide-x: 24px; }
+.tree .depth-3 { --guide-x: 42px; }
+.tree .depth-4 { --guide-x: 60px; }
+.tree .depth-5 { --guide-x: 78px; }
+.tree-filter { margin-bottom: 6px; }
+.tree-filter .input { padding-left: 26px; background-image: none; }
+.tree-filter-wrap { position: relative; }
+.tree-filter-wrap .icon { position: absolute; left: 7px; top: 7px; color: var(--ink-3); pointer-events: none; }
+
+/* Левые панели */
+.pane-toolbar { display: flex; align-items: center; gap: 6px; padding: 2px 2px 8px; }
+.pane-title { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .07em; color: var(--ink-2); font-weight: 700; }
+.pane-note { margin-left: auto; font-size: var(--fs-micro); color: var(--ink-3); }
+.pane-hint { font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.45; margin: 8px 2px 0; }
+
+/* Формы и инспектор */
+.input, select.input, textarea.input {
+  width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-ctl);
+  background: var(--surface); padding: 4px 7px; font-size: var(--fs-s); color: var(--ink);
+  transition: border-color .12s, box-shadow .12s;
+}
+textarea.input { resize: vertical; min-height: 44px; display: block; }
+select.input { height: 27px; padding: 2px 5px; }
+.input:hover { border-color: var(--ink-3); }
+.input:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 22%, transparent); }
+.input:disabled { background: var(--surface-3); color: var(--ink-3); cursor: default; }
+
+.inspector { font-size: var(--fs-s); }
+.insp-title {
+  display: flex; align-items: center; gap: 7px; font-weight: var(--weight-title); font-size: var(--fs-s);
+  padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--line);
+}
+.insp-title .icon { color: var(--accent); }
+.fields { display: grid; grid-template-columns: 100px 1fr; gap: 6px 8px; align-items: center; }
+.f-label { color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.3; }
+.f-ctl { min-width: 0; }
+.badge {
+  display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line);
+  border-radius: 3px; padding: 1px 6px; font-size: var(--fs-xs); color: var(--ink-2);
+  background: var(--surface-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.badge.accent { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.insp-block { margin-top: 12px; }
+.h-label {
+  font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .07em;
+  color: var(--ink-2); margin: 12px 0 5px; font-weight: 700;
+}
+.insp-sub { color: var(--ink-2); font-size: var(--fs-xs); margin-top: 5px; line-height: 1.4; }
+.insp-hint { color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.5; margin: 8px 0; }
+.demo-note {
+  margin-top: 12px; padding: 7px 9px; border: 1px dashed var(--line-strong); border-radius: var(--r-ctl);
+  color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.45; background: var(--surface-2);
+}
+.insp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong);
+  background: var(--surface); border-radius: var(--r-ctl); padding: 4px 10px;
+  font-size: var(--fs-s); color: var(--ink); transition: background .12s, border-color .12s;
+}
+.btn:hover { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn:disabled:hover { border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
+.link-btn {
+  display: flex; width: 100%; align-items: center; gap: 7px; padding: 5px 7px; border: 0;
+  background: transparent; border-radius: var(--r-ctl); text-align: left; font-size: var(--fs-s); color: var(--ink);
+  transition: background .12s;
+}
+.link-btn:hover { background: var(--hover); }
+.link-btn .icon { color: var(--accent); }
+.link-btn span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-btn em { color: var(--ink-3); font-size: var(--fs-xs); font-style: normal; font-family: var(--font-mono); }
+.link-btn.compact { border: 1px solid var(--line); }
+.rel-node {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-ctl);
+  padding: 7px 9px; display: flex; flex-direction: column; gap: 2px;
+}
+.rel-node b { font-size: var(--fs-s); }
+.rel-node span { font-size: var(--fs-xs); color: var(--ink-2); }
+.rel-arrow { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--fs-xs); margin: 9px 0 5px; }
+.rel-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 7px 9px;
+  transition: border-color .12s, background .12s;
+}
+.rel-card:hover { border-color: var(--accent-line); background: var(--accent-soft); }
+.rel-card b { font-size: var(--fs-s); }
+.rel-card span { font-size: var(--fs-xs); color: var(--ink-2); }
+.proj-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.proj-stats div {
+  border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 7px 4px; text-align: center;
+  background: var(--surface-2); display: flex; flex-direction: column; gap: 1px;
+}
+.proj-stats b { font-size: 15px; font-family: var(--font-mono); }
+.proj-stats span { font-size: var(--fs-micro); color: var(--ink-2); }
+
+/* Слой: чекбоксы */
+.layer-row {
+  display: flex; align-items: flex-start; gap: 8px; padding: 6px 4px; border-radius: var(--r-ctl); cursor: pointer;
+}
+.layer-row:hover { background: var(--hover); }
+.layer-row input { margin-top: 2px; accent-color: var(--accent); }
+.layer-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.layer-text b { font-size: var(--fs-s); font-weight: 500; }
+.layer-text em { font-style: normal; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.35; }
+
+/* ---------- Библиотека ---------- */
+.lib-wrap { max-width: 1160px; margin: 0 auto; }
+.lib-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-panel); margin-bottom: 12px; box-shadow: var(--sh-1);
+}
+.lib-search { position: relative; flex: 1 1 240px; min-width: 180px; }
+.lib-search .icon { position: absolute; left: 8px; top: 7px; color: var(--ink-3); pointer-events: none; }
+.lib-search .input { padding-left: 28px; height: 29px; }
+.lib-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip {
+  height: 26px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 13px;
+  background: var(--surface); font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap;
+  transition: all .12s;
+}
+.chip:hover { border-color: var(--accent-line); color: var(--accent); }
+.chip.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 10px; }
+.lib-card {
+  display: flex; flex-direction: column; text-align: left; border: 1px solid var(--line);
+  border-radius: var(--r-panel); background: var(--surface); overflow: hidden; padding: 0;
+  transition: border-color .12s, box-shadow .12s;
+}
+.lib-card:hover { border-color: var(--accent-line); box-shadow: var(--sh-2); }
+.lib-card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lib-img {
+  height: 108px; display: flex; align-items: center; justify-content: center;
+  background: var(--surface-2); border-bottom: 1px solid var(--line);
+}
+.lib-body { padding: 9px 10px 10px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.lib-kind {
+  align-self: flex-start; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  border: 1px solid; border-radius: 3px; padding: 0 5px; line-height: 16px;
+}
+.lib-name { font-weight: 600; font-size: var(--fs-s); line-height: 1.3; }
+.lib-params { font-size: var(--fs-xs); color: var(--ink-2); }
+.lib-specs { margin-top: 6px; border-top: 1px dashed var(--line); padding-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.lib-specs .row { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-xs); }
+.lib-specs .row b { color: var(--ink-2); font-weight: 400; }
+.lib-specs .row span { color: var(--ink); text-align: right; font-family: var(--font-mono); font-size: var(--fs-micro); }
+.lib-foot {
+  display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line);
+  padding: 6px 10px; font-size: var(--fs-xs); color: var(--ink-2); background: var(--surface-2);
+}
+.lib-note {
+  display: flex; gap: 8px; align-items: center; background: var(--surface); border: 1px solid var(--line);
+  border-left: 3px solid var(--warn); border-radius: var(--r-ctl); padding: 7px 10px;
+  font-size: var(--fs-s); color: var(--ink-2); margin-bottom: 12px;
+}
+
+/* ---------- Таблицы и документация ---------- */
+.doc-wrap {
+  max-width: 1100px; margin: 0 auto; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-panel); padding: 16px 18px; box-shadow: var(--sh-1);
+}
+.doc-title { font-size: 14px; margin: 0 0 12px; font-weight: var(--weight-title); display: flex; align-items: center; gap: 8px; }
+.doc-note { font-size: var(--fs-xs); color: var(--ink-2); margin: 12px 0 0; line-height: 1.5; }
+.spec { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
+.spec th {
+  text-align: left; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .06em;
+  color: var(--ink-2); font-weight: 700; padding: 7px 8px; border-bottom: 1px solid var(--line-strong);
+  background: var(--surface-2); white-space: nowrap;
+}
+.spec td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.spec tbody tr:last-child td { border-bottom: 0; }
+.spec .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spec tr[data-sel] { cursor: pointer; }
+.spec tr[data-sel]:hover { background: var(--hover); }
+.spec tr.sel { background: var(--selected); }
+.spec .ref-cell { font-family: var(--font-mono); font-size: var(--fs-xs); white-space: nowrap; }
+
+/* ---------- Палитра поиска ---------- */
+.palette-mask {
+  position: fixed; inset: 0; background: rgba(10, 16, 22, .38); z-index: 300;
+  display: flex; justify-content: center; padding-top: 10vh; backdrop-filter: blur(2px);
+}
+.palette {
+  width: 580px; max-width: 92vw; height: fit-content; max-height: 72vh;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-pop);
+  box-shadow: var(--sh-3); overflow: hidden; display: flex; flex-direction: column;
+}
+.palette-top { display: flex; align-items: center; gap: 9px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.palette-top .icon { color: var(--ink-3); }
+.palette-top input { flex: 1; min-width: 0; border: 0; padding: 12px 0; font-size: var(--fs); background: var(--surface); outline: none; }
+.plist { max-height: 360px; overflow-y: auto; padding: 4px; }
+.p-empty { padding: 18px 14px; font-size: var(--fs-s); color: var(--ink-2); }
+.pitem {
+  display: flex; align-items: center; gap: 9px; width: 100%; border: 0; background: transparent;
+  text-align: left; padding: 7px 10px; font-size: var(--fs-s); border-radius: var(--r-ctl); color: var(--ink);
+}
+.pitem:hover, .pitem.active { background: var(--accent-soft); }
+.pitem.active .p-ico { color: var(--accent); }
+.p-ico { color: var(--ink-3); flex: 0 0 auto; display: inline-flex; }
+.p-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-kind {
+  font-size: var(--fs-micro); color: var(--ink-2); flex: 0 0 auto; border: 1px solid var(--line);
+  border-radius: 3px; padding: 0 5px; line-height: 16px; background: var(--surface-2);
+}
+.palette-foot {
+  padding: 7px 12px; border-top: 1px solid var(--line); background: var(--surface-2);
+  font-size: var(--fs-xs); color: var(--ink-2); display: flex; gap: 12px;
+}
+
+/* ---------- Контекстное меню ---------- */
+.ctx-menu {
+  position: fixed; z-index: 320; min-width: 216px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-pop);
+  box-shadow: var(--sh-3);
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; border: 0; background: transparent;
+  text-align: left; padding: 6px 9px; font-size: var(--fs-s); border-radius: var(--r-ctl); color: var(--ink);
+}
+.ctx-item:hover { background: var(--accent-soft); color: var(--accent); }
+.ctx-item .icon { color: var(--ink-3); }
+.ctx-item:hover .icon { color: var(--accent); }
+.ctx-item kbd { margin-left: auto; }
+.ctx-item:disabled { color: var(--ink-3); cursor: default; }
+.ctx-item:disabled:hover { background: transparent; color: var(--ink-3); }
+.ctx-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+.ctx-title {
+  padding: 6px 9px 4px; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .06em;
+  color: var(--ink-3); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---------- Диалоги ---------- */
+.dialog-mask {
+  position: fixed; inset: 0; background: rgba(10, 16, 22, .38); z-index: 310;
+  display: flex; align-items: center; justify-content: center; backdrop-filter: blur(2px);
+}
+.dialog {
+  width: 480px; max-width: 92vw; max-height: 84vh; overflow: auto;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-pop);
+  box-shadow: var(--sh-3);
+}
+.dialog-head {
+  display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line);
+}
+.dialog-head b { font-size: var(--fs); font-weight: var(--weight-title); flex: 1; }
+.dialog-body { padding: 14px; font-size: var(--fs-s); }
+.dialog-foot {
+  display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px;
+  border-top: 1px solid var(--line); background: var(--surface-2);
+}
+
+/* ---------- Уведомления ---------- */
+#toasts { position: fixed; right: 14px; bottom: calc(var(--status-h) + 10px); z-index: 400; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast {
+  background: var(--ink); color: var(--surface); font-size: var(--fs-s);
+  border-radius: var(--r-ctl); padding: 8px 12px; max-width: 340px; box-shadow: var(--sh-3);
+  display: flex; align-items: center; gap: 8px;
+}
+.toast .icon { color: var(--accent-line); }
+[data-variant="e2"] .toast { background: var(--chrome-bg); color: var(--chrome-ink); }
+
+/* ---------- SVG: шкаф ---------- */
+svg text { font-family: var(--font-ui); }
+svg .mono-t { font-family: var(--font-mono); }
+.cab-frame { fill: var(--surface-3); stroke: var(--line-strong); }
+.cab-frame-inner { fill: var(--surface); stroke: var(--line); }
+.cab-plate { fill: var(--surface-2); stroke: var(--line-strong); }
+.cab-hinge { fill: var(--line-strong); }
+.rail3d-web { fill: var(--line); stroke: var(--line-strong); stroke-width: .7; }
+.rail3d-flange { fill: var(--surface-3); stroke: var(--line-strong); stroke-width: .7; }
+.rail3d-shadow { fill: rgba(16, 24, 32, .08); }
+.rail-name { font-size: 10.5px; fill: var(--ink-2); font-weight: 600; }
+.rail-meta { font-size: 9px; fill: var(--ink-3); font-family: var(--font-mono); }
+.rail-free { stroke: var(--line-strong); stroke-dasharray: 2 3; }
+.rail-free-t { font-size: 8px; fill: var(--ink-3); }
+.duct { fill: var(--surface-3); stroke: var(--line-strong); stroke-width: .8; }
+.duct-slot { fill: var(--app-bg); }
+.dev { cursor: pointer; }
+.dev-body { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+.dev:hover .dev-body { stroke: var(--accent); stroke-width: 1.5; }
+.dev.sel .dev-body { stroke: var(--accent); stroke-width: 2; }
+.dev-sel-halo { fill: var(--selected); opacity: .75; }
+.dev-term { fill: var(--surface-3); stroke: var(--line-strong); stroke-width: .8; }
+.dev-screw { fill: var(--surface); stroke: var(--ink-3); stroke-width: .7; }
+.dev-lever { fill: var(--ink-2); }
+.dev-lever.on { fill: var(--accent); }
+.dev-window { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: .8; }
+.dev-test { fill: var(--surface); stroke: var(--kind-rcd); stroke-width: 1; }
+.dev-led { fill: var(--accent); }
+.dev-led.amber { fill: var(--warn); }
+.art-line { stroke: var(--ink-2); stroke-width: 1.1; fill: none; }
+.art-bolt { fill: var(--warn); opacity: .9; }
+.kind-chip { stroke: none; }
+.dev-ref { font-size: 7.5px; fill: var(--ink); font-weight: 700; }
+.dev-ref-bg { fill: var(--surface); opacity: .85; }
+.dev-sub { font-size: 6.5px; fill: var(--ink-2); }
+.wire { fill: none; stroke-linecap: round; }
+.wire-stub { cursor: pointer; }
+.wire-stub:hover .wire-hit { stroke: var(--accent); stroke-opacity: .25; }
+.wire-hit { stroke: transparent; stroke-width: 9; fill: none; }
+.wire-tag { font-size: 7.5px; fill: var(--ink-2); font-family: var(--font-mono); }
+.bus-bar { stroke-linecap: round; }
+.grid-line { stroke: var(--line-strong); stroke-width: .5; opacity: .55; }
+.grid-line.major { opacity: .8; }
+.guide-line { stroke: var(--focus); stroke-width: .7; stroke-dasharray: 4 4; opacity: .5; }
+.guide-label { font-size: 8px; fill: var(--focus); opacity: .8; }
+.ruler-bg { fill: var(--surface); stroke: var(--line); }
+.ruler-tick { stroke: var(--ink-3); stroke-width: .7; }
+.ruler-tick.major { stroke: var(--ink-2); }
+.ruler-t { font-size: 7.5px; fill: var(--ink-3); font-family: var(--font-mono); }
+.sheet-note { font-size: 9px; fill: var(--ink-3); }
+.sheet-title { font-size: 12px; fill: var(--ink); font-weight: 600; }
+.empty { fill: var(--ink-2); font-size: 12px; }
+
+/* ---------- SVG: библиотека (иллюстрации) ---------- */
+.ill-body { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.4; }
+.ill-term { fill: var(--surface-3); stroke: var(--line-strong); stroke-width: 1; }
+.ill-screw { fill: var(--surface); stroke: var(--ink-3); stroke-width: 1; }
+.ill-lever { fill: var(--ink-2); }
+.ill-line { stroke: var(--ink-2); stroke-width: 1.4; fill: none; }
+.ill-label { font-size: 9px; fill: var(--ink-2); font-weight: 600; }
+
+/* ---------- UI-кит ---------- */
+.kit-wrap { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.kit-section {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel);
+  padding: 14px 16px; box-shadow: var(--sh-1);
+}
+.kit-title {
+  font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .07em; color: var(--ink-2);
+  font-weight: 700; margin: 0 0 10px; display: flex; align-items: center; gap: 8px;
+}
+.kit-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
+.kit-state {
+  display: inline-flex; flex-direction: column; gap: 4px; align-items: flex-start;
+}
+.kit-state > em { font-style: normal; font-size: var(--fs-micro); color: var(--ink-3); }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch {
+  width: 118px; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; background: var(--surface);
+}
+.swatch .chip-color { height: 34px; border-bottom: 1px solid var(--line); }
+.swatch .meta { padding: 4px 6px; font-size: var(--fs-micro); display: flex; flex-direction: column; gap: 1px; }
+.swatch .meta b { font-weight: 600; }
+.swatch .meta span { color: var(--ink-3); font-family: var(--font-mono); font-size: 9.5px; }
+.type-scale { display: flex; flex-direction: column; gap: 6px; }
+.type-scale .row { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px dashed var(--line); padding-bottom: 6px; }
+.type-scale .row:last-child { border-bottom: 0; }
+.type-scale .tag { width: 110px; flex: 0 0 auto; font-size: var(--fs-micro); color: var(--ink-3); font-family: var(--font-mono); }
+.radius-demo { display: flex; gap: 10px; }
+.radius-box {
+  width: 74px; height: 54px; border: 1.5px solid var(--accent); background: var(--accent-soft);
+  display: flex; align-items: flex-end; justify-content: center; font-size: var(--fs-micro);
+  color: var(--accent); padding-bottom: 4px; font-family: var(--font-mono);
+}
+
+/* ---------- Адаптивность ---------- */
+@media (max-width: 1279px) {
+  .dock.left, .dock.right {
+    position: absolute; top: 0; bottom: 0; z-index: 26; box-shadow: var(--sh-2);
+  }
+  .dock.left { left: var(--rail-w); }
+  .dock.right { right: 0; }
+  .brand-sub { display: none; }
+}
+@media (max-width: 1100px) {
+  .search-trigger { flex-basis: 300px; }
+  .seg-btn .seg-lbl { display: none; }
+}
+@media (max-width: 900px) {
+  .rail { flex-basis: 48px !important; width: 48px !important; }
+  .rail-lbl, .rail-demo { display: none; }
+  .rail-btn { justify-content: center; padding: 0; }
+  .rail-toggle .rail-lbl { display: none; }
+}
+
+/* Режим фокусировки */
+.app.focus .rail,
+.app.focus .dock,
+.app.focus .edge-restore,
+.app.focus .search-trigger { display: none !important; }
+.app.focus .top-actions { margin-left: auto; }
+
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="paletteRoot"></div>
+<div id="toasts" aria-live="polite"></div>
+<noscript>Для работы прототипа требуется включённый JavaScript.</noscript>
+<script>
+/* ===== data.js ===== */
+/* ALPHA8-UX-E · Демонстрационные данные: крупный шкаф автоматики.
+   ВЫМЫШЛЕННЫЕ ДАННЫЕ: условные артикулы и параметры, не подтверждённые SKU,
+   не являются проверенным электротехническим проектом. */
+
+const Data = (() => {
+  'use strict';
+
+  const KINDS = {
+    breaker:  { label: 'Автоматический выключатель', short: 'QF',  color: 'var(--kind-breaker)' },
+    rcbo:     { label: 'Дифференциальный автомат',   short: 'QFΔ', color: 'var(--kind-rcd)' },
+    rcd:      { label: 'УЗО',                        short: 'УЗО', color: 'var(--kind-rcd)' },
+    terminal: { label: 'Клемма / шина',              short: 'XT',  color: 'var(--kind-terminal)' },
+    psu:      { label: 'Блок питания',               short: 'PSU', color: 'var(--kind-psu)' },
+    contact:  { label: 'Реле / контактор',           short: 'KM',  color: 'var(--kind-auto)' },
+    timer:    { label: 'Модуль таймера',             short: 'KT',  color: 'var(--kind-auto)' },
+    surge:    { label: 'УЗИП',                       short: 'SPD', color: 'var(--kind-auto)' },
+    plc:      { label: 'Модуль автоматики (ПЛК)',    short: 'ПЛК', color: 'var(--kind-plc)' },
+  };
+
+  // Шины и проводники (условные цвета, демо).
+  const WIRE = {
+    L1: '#8A4B23', L2: '#5B4A8A', L3: '#2F6B4F',
+    N: '#2C63A8', PE: '#4E7A3A',
+  };
+
+  // Шкафы. slots — ёмкость рейки в DIN-модулях; mw — ширина аппарата.
+  const CABINETS = {
+    sha120: {
+      id: 'sha120', name: 'ША-120', kind: 'Шкаф автоматики', note: '120 DIN-модулей',
+      rails: [
+        { id: 'r1', name: 'Рейка 1 · ввод и защита от перенапряжений', slots: 18, wiring: 'bus', devices: [
+          { id: 'q01', ref: 'QF1',  kind: 'breaker',  name: 'Вводной выключатель',        params: '4P · C63 · 6 кА (демо)',  mw: 4, pole: 4, circuit: 'c-in' },
+          { id: 'q02', ref: 'SPD1', kind: 'surge',    name: 'УЗИП класс I+II, фаза L1',   params: '1P + N · 40 кА (демо)',   mw: 2 },
+          { id: 'q03', ref: 'SPD2', kind: 'surge',    name: 'УЗИП класс I+II, фаза L2/L3', params: '2P + N · 40 кА (демо)', mw: 2 },
+          { id: 'q04', ref: 'QF2',  kind: 'breaker',  name: 'Ввод цепи управления',       params: '2P · C16 · 6 кА (демо)',  mw: 2, pole: 2, circuit: 'c-ctrl' },
+          { id: 'x01', ref: 'XT-N', kind: 'terminal', name: 'Клемма N вводная',           params: 'N-шина · 4 од. (демо)',   mw: 2, bus: 'N' },
+          { id: 'x02', ref: 'XT-PE',kind: 'terminal', name: 'Клемма PE вводная',          params: 'PE-шина · 6 од. (демо)',  mw: 2, bus: 'PE' },
+        ]},
+        { id: 'r2', name: 'Рейка 2 · группы освещения', slots: 24, wiring: 'comb', devices: [
+          { id: 'q10', ref: 'QF10', kind: 'breaker', name: 'Г1 · свет, коридор 1 эт.',   params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g1',  phase: 'L1' },
+          { id: 'q11', ref: 'QF11', kind: 'breaker', name: 'Г2 · свет, коридор 2 эт.',   params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g2',  phase: 'L1' },
+          { id: 'q12', ref: 'QF12', kind: 'breaker', name: 'Г3 · свет, офис 1',           params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g3',  phase: 'L1' },
+          { id: 'q13', ref: 'QF13', kind: 'breaker', name: 'Г4 · свет, офис 2',           params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g4',  phase: 'L1' },
+          { id: 'q14', ref: 'QF14', kind: 'breaker', name: 'Г5 · свет, склад',            params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g5',  phase: 'L1' },
+          { id: 'q15', ref: 'QF15', kind: 'breaker', name: 'Г6 · аварийное освещение',   params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g6',  phase: 'L1' },
+          { id: 'q16', ref: 'QF16', kind: 'breaker', name: 'Г7 · наружное освещение',    params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g7',  phase: 'L2' },
+          { id: 'q17', ref: 'QF17', kind: 'breaker', name: 'Г8 · вентиляция',             params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g8',  phase: 'L2' },
+          { id: 'q18', ref: 'QF18', kind: 'breaker', name: 'Г9 · подсветка фасада',       params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1, circuit: 'g9',  phase: 'L2' },
+          { id: 'q19', ref: 'QF19', kind: 'breaker', name: 'Г10 · резерв',                params: '1P · C10 · 6 кА (демо)',  mw: 1, pole: 1 },
+          { id: 'q20', ref: 'QF20', kind: 'breaker', name: 'Г11 · розетки АРМ',           params: '1P+N · C16 · 6 кА (демо)', mw: 2, pole: 2, circuit: 'g11', phase: 'L2' },
+          { id: 'q21', ref: 'QF21', kind: 'breaker', name: 'Г12 · розетки серверной',     params: '1P+N · C16 · 6 кА (демо)', mw: 2, pole: 2, circuit: 'g12', phase: 'L3' },
+          { id: 'q22', ref: 'QF22', kind: 'breaker', name: 'Г13 · резерв',                params: '1P+N · C16 · 6 кА (демо)', mw: 2, pole: 2 },
+          { id: 'q23', ref: 'QF23', kind: 'breaker', name: 'Г14 · резерв',                params: '1P+N · C16 · 6 кА (демо)', mw: 2, pole: 2 },
+          { id: 'q24', ref: 'QF24', kind: 'breaker', name: 'Г15 · резерв',                params: '1P+N · C16 · 6 кА (демо)', mw: 2, pole: 2 },
+        ]},
+        { id: 'r3', name: 'Рейка 3 · силовые группы (УЗО-защищённые)', slots: 24, wiring: 'comb', devices: [
+          { id: 'q30', ref: 'QF30', kind: 'rcbo', name: 'Г16 · розетки, кабинет',      params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2, circuit: 'g16', phase: 'L1' },
+          { id: 'q31', ref: 'QF31', kind: 'rcbo', name: 'Г17 · розетки, переговорная', params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2, circuit: 'g17', phase: 'L1' },
+          { id: 'q32', ref: 'QF32', kind: 'rcbo', name: 'Г18 · водонагреватель',       params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2, circuit: 'g18', phase: 'L1' },
+          { id: 'q33', ref: 'QF33', kind: 'rcbo', name: 'Г19 · кухня tech',            params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2, circuit: 'g19', phase: 'L2' },
+          { id: 'q34', ref: 'QF34', kind: 'rcbo', name: 'Г20 · розетки, холл',         params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2, circuit: 'g20', phase: 'L2' },
+          { id: 'q35', ref: 'QF35', kind: 'rcbo', name: 'Г21 · конвекторы',            params: '2P · C25 · 30 мА (демо)', mw: 2, pole: 2, circuit: 'g21', phase: 'L3' },
+          { id: 'q36', ref: 'QF36', kind: 'rcbo', name: 'Г22 · насосы',                params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2, circuit: 'g22', phase: 'L3' },
+          { id: 'q37', ref: 'QF37', kind: 'rcbo', name: 'Г23 · запас',                 params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2 },
+          { id: 'q38', ref: 'QF38', kind: 'rcbo', name: 'Г24 · запас',                 params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2 },
+          { id: 'q39', ref: 'QF39', kind: 'rcbo', name: 'Г25 · запас',                 params: '2P · C25 · 30 мА (демо)', mw: 2, pole: 2 },
+          { id: 'q40', ref: 'QF40', kind: 'rcbo', name: 'Г26 · запас',                 params: '2P · C25 · 30 мА (демо)', mw: 2, pole: 2 },
+          { id: 'q41', ref: 'QF41', kind: 'rcbo', name: 'Г27 · запас',                 params: '2P · C16 · 30 мА (демо)', mw: 2, pole: 2 },
+        ]},
+        { id: 'r4', name: 'Рейка 4 · групповые УЗО', slots: 12, wiring: 'bus', devices: [
+          { id: 'u01', ref: 'QFU1', kind: 'rcd', name: 'УЗО группы L1',   params: '2P · 40 A · 30 мА (демо)', mw: 2, pole: 2, phase: 'L1' },
+          { id: 'u02', ref: 'QFU2', kind: 'rcd', name: 'УЗО группы L2',   params: '2P · 40 A · 30 мА (демо)', mw: 2, pole: 2, phase: 'L2' },
+          { id: 'u03', ref: 'QFU3', kind: 'rcd', name: 'УЗО группы L3',   params: '2P · 40 A · 30 мА (демо)', mw: 2, pole: 2, phase: 'L3' },
+          { id: 'u04', ref: 'QFU4', kind: 'rcd', name: 'УЗО вводное 4P',  params: '4P · 40 A · 100 мА (демо)', mw: 4, pole: 4, phase: 'L' },
+        ]},
+        { id: 'r5', name: 'Рейка 5 · питание и автоматика', slots: 24, wiring: 'none', devices: [
+          { id: 'p01', ref: 'PSU1', kind: 'psu',     name: 'Блок питания 24 В',   params: '120 Вт · DIN (демо)',  mw: 4 },
+          { id: 'p02', ref: 'PSU2', kind: 'psu',     name: 'Блок питания 12 В',   params: '60 Вт · DIN (демо)',   mw: 4 },
+          { id: 'k01', ref: 'KM1',  kind: 'contact', name: 'Контактор ввода',     params: '3P · 25 A (демо)',     mw: 2, pole: 3 },
+          { id: 'k02', ref: 'KM2',  kind: 'contact', name: 'Контактор насоса',    params: '3P · 16 A (демо)',     mw: 2, pole: 3 },
+          { id: 'k03', ref: 'KA1',  kind: 'contact', name: 'Реле промежуточное',   params: '2CO · DIN (демо)',     mw: 1 },
+          { id: 'k04', ref: 'KA2',  kind: 'contact', name: 'Реле промежуточное',   params: '2CO · DIN (демо)',     mw: 1 },
+          { id: 'k05', ref: 'KA3',  kind: 'contact', name: 'Реле контроля сети',   params: '3 фазы (демо)',        mw: 1 },
+          { id: 'k06', ref: 'KA4',  kind: 'contact', name: 'Реле аварии',          params: '1CO · DIN (демо)',     mw: 1 },
+          { id: 't01', ref: 'KT1',  kind: 'timer',   name: 'Таймер расписания',    params: '7 дней · DIN (демо)',  mw: 1 },
+          { id: 'm01', ref: 'CPU',  kind: 'plc',     name: 'Контроллер (ЦПУ)',     params: '16 DI / 12 DO (демо)', mw: 6 },
+          { id: 'm02', ref: 'DO16', kind: 'plc',     name: 'Модуль дискретный 16DO', params: '24 В (демо)',        mw: 4 },
+        ]},
+        { id: 'r6', name: 'Рейка 6 · клеммы и запас', slots: 18, wiring: 'none', devices: [
+          { id: 'x10', ref: 'XT-N1', kind: 'terminal', name: 'Шина N группа 1',  params: 'N-шина · 8 од. (демо)',  mw: 2, bus: 'N' },
+          { id: 'x11', ref: 'XT-N2', kind: 'terminal', name: 'Шина N группа 2',  params: 'N-шина · 8 од. (демо)',  mw: 2, bus: 'N' },
+          { id: 'x12', ref: 'XT-PE1',kind: 'terminal', name: 'Шина PE',          params: 'PE-шина · 12 од. (демо)', mw: 2, bus: 'PE' },
+          { id: 'x13', ref: 'XT-C1', kind: 'cross',    name: 'Кросс-модуль 1',   params: '4-полюсный (демо)',       mw: 1, bus: 'N' },
+          { id: 'x14', ref: 'XT-C2', kind: 'cross',    name: 'Кросс-модуль 2',   params: '4-полюсный (демо)',       mw: 1, bus: 'N' },
+          { id: 'x15', ref: 'XT-C3', kind: 'cross',    name: 'Кросс-модуль 3',   params: '4-полюсный (демо)',       mw: 1, bus: 'PE' },
+          { id: 'x16', ref: 'XT-C4', kind: 'cross',    name: 'Кросс-модуль 4',   params: '4-полюсный (демо)',       mw: 1, bus: 'PE' },
+          { id: 'q50', ref: 'QF50', kind: 'breaker', name: 'Запас · автомат',    params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1 },
+          { id: 'q51', ref: 'QF51', kind: 'breaker', name: 'Запас · автомат',    params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1 },
+          { id: 'q52', ref: 'QF52', kind: 'breaker', name: 'Запас · автомат',    params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1 },
+          { id: 'q53', ref: 'QF53', kind: 'breaker', name: 'Запас · автомат',    params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1 },
+        ]},
+      ],
+    },
+    vrul: {
+      id: 'vrul', name: 'ВРУ-1', kind: 'Вводно-распределительное устройство', note: '18 DIN-модулей',
+      rails: [
+        { id: 'vr1', name: 'Рейка 1 · ввод и группы', slots: 18, wiring: 'bus', devices: [
+          { id: 'v01', ref: 'QF1',  kind: 'breaker',  name: 'Вводной выключатель', params: '4P · C40 · 6 кА (демо)', mw: 4, pole: 4, circuit: 'v-in' },
+          { id: 'v02', ref: 'SPD1', kind: 'surge',    name: 'УЗИП класс II',       params: '2P + N · 40 кА (демо)',  mw: 2 },
+          { id: 'v10', ref: 'QF10', kind: 'breaker', name: 'Г1 · щиток этажа',    params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1, phase: 'L1' },
+          { id: 'v11', ref: 'QF11', kind: 'breaker', name: 'Г2 · щиток этажа',    params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1, phase: 'L2' },
+          { id: 'v12', ref: 'QF12', kind: 'breaker', name: 'Г3 · щиток этажа',    params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1, phase: 'L3' },
+          { id: 'v13', ref: 'QF13', kind: 'breaker', name: 'Г4 · резерв',          params: '1P · C16 · 6 кА (демо)',  mw: 1, pole: 1 },
+          { id: 'v14', ref: 'XT-N', kind: 'terminal', name: 'Клемма N',            params: 'N-шина · 4 од. (демо)',   mw: 2, bus: 'N' },
+          { id: 'v15', ref: 'XT-PE',kind: 'terminal', name: 'Клемма PE',           params: 'PE-шина · 6 од. (демо)',  mw: 2, bus: 'PE' },
+        ]},
+      ],
+    },
+  };
+
+  // Линии (шлейфы). Параметры условные, демонстрационные.
+  const CIRCUITS = [
+    { id: 'c-in',  name: 'Ввод 125 А',            cabinet: 'sha120', fromDev: 'q01', cable: '4×25 (демо)',  len: 6,  load: 27.5, phase: 'L1-L2-L3' },
+    { id: 'c-ctrl',name: 'Цепь управления 24 В',  cabinet: 'sha120', fromDev: 'q04', cable: '2×1,5 (демо)', len: 12, load: 0.3, phase: 'L1' },
+    { id: 'g1', name: 'Г1 · свет, коридор 1 эт.', cabinet: 'sha120', fromDev: 'q10', points: [], cable: '3×1,5 (демо)', len: 22, load: 0.6, phase: 'L1' },
+    { id: 'g2', name: 'Г2 · свет, коридор 2 эт.', cabinet: 'sha120', fromDev: 'q11', points: [], cable: '3×1,5 (демо)', len: 20, load: 0.5, phase: 'L1' },
+    { id: 'g3', name: 'Г3 · свет, офис 1',        cabinet: 'sha120', fromDev: 'q12', points: [], cable: '3×1,5 (демо)', len: 18, load: 0.7, phase: 'L1' },
+    { id: 'g4', name: 'Г4 · свет, офис 2',        cabinet: 'sha120', fromDev: 'q13', points: [], cable: '3×1,5 (демо)', len: 17, load: 0.6, phase: 'L1' },
+    { id: 'g5', name: 'Г5 · свет, склад',         cabinet: 'sha120', fromDev: 'q14', points: [], cable: '3×1,5 (демо)', len: 25, load: 0.9, phase: 'L1' },
+    { id: 'g6', name: 'Г6 · аварийное освещение', cabinet: 'sha120', fromDev: 'q15', points: [], cable: '3×1,5 (демо)', len: 14, load: 0.4, phase: 'L1' },
+    { id: 'g7', name: 'Г7 · наружное освещение', cabinet: 'sha120', fromDev: 'q16', points: [], cable: '3×1,5 (демо)', len: 30, load: 0.8, phase: 'L2' },
+    { id: 'g8', name: 'Г8 · вентиляция',          cabinet: 'sha120', fromDev: 'q17', points: [], cable: '3×1,5 (демо)', len: 16, load: 1.1, phase: 'L2' },
+    { id: 'g9', name: 'Г9 · подсветка фасада',    cabinet: 'sha120', fromDev: 'q18', points: [], cable: '3×1,5 (демо)', len: 28, load: 0.5, phase: 'L2' },
+    { id: 'g11', name: 'Г11 · розетки АРМ',       cabinet: 'sha120', fromDev: 'q20', points: [], cable: '3×2,5 (демо)', len: 12, load: 1.8, phase: 'L2' },
+    { id: 'g12', name: 'Г12 · розетки серверной', cabinet: 'sha120', fromDev: 'q21', points: [], cable: '3×2,5 (демо)', len: 10, load: 2.4, phase: 'L3' },
+    { id: 'g16', name: 'Г16 · розетки, кабинет',  cabinet: 'sha120', fromDev: 'q30', points: [], cable: '3×2,5 (демо)', len: 15, load: 1.6, phase: 'L1' },
+    { id: 'g17', name: 'Г17 · розетки, переговорная', cabinet: 'sha120', fromDev: 'q31', points: [], cable: '3×2,5 (демо)', len: 13, load: 1.4, phase: 'L1' },
+    { id: 'g18', name: 'Г18 · водонагреватель',   cabinet: 'sha120', fromDev: 'q32', points: [], cable: '3×2,5 (демо)', len: 9,  load: 2.8, phase: 'L1' },
+    { id: 'g19', name: 'Г19 · кухня tech',        cabinet: 'sha120', fromDev: 'q33', points: [], cable: '3×2,5 (демо)', len: 11, load: 2.2, phase: 'L2' },
+    { id: 'g20', name: 'Г20 · розетки, холл',     cabinet: 'sha120', fromDev: 'q34', points: [], cable: '3×2,5 (демо)', len: 19, load: 1.2, phase: 'L2' },
+    { id: 'g21', name: 'Г21 · конвекторы',        cabinet: 'sha120', fromDev: 'q35', points: [], cable: '3×4 (демо)',  len: 8,  load: 4.6, phase: 'L3' },
+    { id: 'g22', name: 'Г22 · насосы',            cabinet: 'sha120', fromDev: 'q36', points: [], cable: '3×2,5 (демо)', len: 21, load: 1.9, phase: 'L3' },
+    { id: 'v-in', name: 'Ввод ВРУ-1',             cabinet: 'vrul',  fromDev: 'v01', cable: '4×16 (демо)',  len: 5,  load: 14.2, phase: 'L1-L2-L3' },
+  ];
+
+  // Каталог оборудования: условные позиции с техническими характеристиками (демо).
+  const CATALOG_GROUPS = [
+    { id: 'all', label: 'Все' },
+    { id: 'breaker', label: 'Автоматы', kinds: ['breaker'] },
+    { id: 'rcd', label: 'УЗО и дифавтоматы', kinds: ['rcd', 'rcbo'] },
+    { id: 'terminal', label: 'Клеммы и кросс-модули', kinds: ['terminal', 'cross'] },
+    { id: 'psu', label: 'Питание', kinds: ['psu'] },
+    { id: 'auto', label: 'Реле и автоматика', kinds: ['contact', 'timer'] },
+    { id: 'plc', label: 'Контроллеры и модули', kinds: ['plc'] },
+    { id: 'surge', label: 'Защита от перенапряжений', kinds: ['surge'] },
+  ];
+
+  const CATALOG = [
+    { id: 'c01', kind: 'breaker',  name: 'Автомат 1P C6–C63',        params: '6 кА · 1 модуль',     specs: { 'Полюсов': '1', 'Отключение': 'C', 'Ток': '6–63 А', 'Отключающая способность': '6 кА', 'Модулей': '1' } },
+    { id: 'c02', kind: 'breaker',  name: 'Автомат 1P+N / 2P',        params: '6 кА · 2 модуля',     specs: { 'Полюсов': '2', 'Отключение': 'C', 'Ток': '6–40 А', 'Отключающая способность': '6 кА', 'Модулей': '2' } },
+    { id: 'c03', kind: 'breaker',  name: 'Автомат 4P вводной',       params: '6 кА · 4 модуля',     specs: { 'Полюсов': '4', 'Отключение': 'C', 'Ток': '10–63 А', 'Отключающая способность': '6 кА', 'Модулей': '4' } },
+    { id: 'c04', kind: 'rcbo',     name: 'Дифавтомат 2P, 30 мА',     params: 'C16–C32 · 2 модуля',  specs: { 'Полюсов': '2', 'Ток': '16–32 А', 'УЗО': '30 мА', 'Отключающая способность': '6 кА', 'Модулей': '2' } },
+    { id: 'c05', kind: 'rcd',      name: 'УЗО 2P / 4P',              params: '40–63 А · 30 мА',     specs: { 'Полюсов': '2 или 4', 'Ток': '40–63 А', 'УЗО': '30 / 100 мА', 'Модулей': '2 / 4' } },
+    { id: 'c06', kind: 'terminal', name: 'Шина N / PE',              params: '8–12 отверстий',      specs: { 'Исполнение': 'N или PE', 'Отверстий': '8–12', 'Модулей': '2' } },
+    { id: 'c07', kind: 'cross',    name: 'Кросс-модуль 4-полюсный',  params: 'припой/винт',         specs: { 'Полюсов': '4', 'Модулей': '1' } },
+    { id: 'c08', kind: 'psu',      name: 'Блок питания DIN 12/24 В', params: '60–240 Вт',           specs: { 'Выход': '12 / 24 В', 'Мощность': '60–240 Вт', 'Модулей': '2–6' } },
+    { id: 'c09', kind: 'contact',  name: 'Контактор 3P',             params: '9–40 А',              specs: { 'Полюсов': '3', 'Ток': '9–40 А', 'Модулей': '2–4' } },
+    { id: 'c10', kind: 'contact',  name: 'Реле промежуточное',        params: '2CO · DIN',           specs: { 'Контактов': '2CO', 'Модулей': '1' } },
+    { id: 'c11', kind: 'timer',    name: 'Таймер недельный',          params: '7 дней · DIN',        specs: { 'Программа': '7 дней', 'Модулей': '1' } },
+    { id: 'c12', kind: 'plc',      name: 'Контроллер 16DI/12DO',     params: '24 В · демо',         specs: { 'Дискретный вход': '16', 'Дискретный выход': '12', 'Питание': '24 В', 'Модулей': '6' } },
+    { id: 'c13', kind: 'plc',      name: 'Модуль расширения 16DO',   params: '24 В · демо',         specs: { 'Дискретный выход': '16', 'Питание': '24 В', 'Модулей': '4' } },
+    { id: 'c14', kind: 'surge',    name: 'УЗИП класс I+II',          params: '40 кА · 2–4 модуля',  specs: { 'Класс': 'I+II', 'Ток разряда': '40 кА', 'Модулей': '2–4' } },
+  ];
+
+  // Слои рабочего полотна.
+  const LAYER_DEFS = [
+    { id: 'grid', label: 'Сетка полотна', hint: 'Модульная сетка 17,5 мм (условно)' },
+    { id: 'guides', label: 'Направляющие', hint: 'Границы модулей и осей реек' },
+    { id: 'rulers', label: 'Линейки', hint: 'Шкала в миллиметрах по краям полотна' },
+    { id: 'labels', label: 'Подписи', hint: 'Обозначения аппаратов, наконечники и маркеры' },
+    { id: 'wires', label: 'Проводники', hint: 'Гребёнки, шины фаз, N/PE и отходящие линии' },
+    { id: 'ducts', label: 'Каналы и короба', hint: 'Проводники сверху и снизу реек' },
+  ];
+
+  const state = {
+    project: { id: 'demo-auto', name: 'Демо-объект «Промбаза»', note: 'Демонстрационный проект' },
+  };
+
+  return { KINDS, WIRE, CABINETS, CIRCUITS, CATALOG_GROUPS, CATALOG, LAYER_DEFS, state };
+})();
+
+/* ===== icons.js ===== */
+/* ALPHA8-UX-E · Единая система условных SVG-иконок.
+   Сетка 16×16, обводка 1.5, скруглённые окончания. Без эмодзи и внешних ресурсов. */
+
+const Icons = (() => {
+  'use strict';
+
+  const P = {
+    // Модули
+    cabinet: '<rect x="2.5" y="1.8" width="11" height="12.4" rx="1"/><path d="M2.5 5.4h11M2.5 9.2h11M5.5 3.6h.01M5.5 7.3h.01M5.5 11h.01"/>',
+    points: '<rect x="1.8" y="2.4" width="12.4" height="11.2" rx="1"/><path d="M5.4 2.4v11.2M10.6 2.4v11.2"/><circle cx="8" cy="6.1" r="1.2"/>',
+    model3d: '<path d="M8 1.8 13.2 4.8v6.4L8 14.2 2.8 11.2V4.8L8 1.8Z"/><path d="M2.8 4.8 8 7.8l5.2-3M8 7.8v6.4"/>',
+    routing: '<circle cx="3" cy="11.5" r="1.4"/><circle cx="13" cy="4.5" r="1.4"/><path d="M4.2 10.7 6.4 8.2h3.2l2.2-2.6"/>',
+    schematics: '<path d="M2 4.2h2.2M6 4.2h2.2M10.2 4.2H14M2 8h3M9 8h5M2 11.8h2.2M6 11.8h4M11.6 11.8H14"/><path d="M4.2 2.2v4M6.2 10.8v2M11.2 2.2v4M8 6.8v2.4"/>',
+    documentation: '<path d="M3.2 1.8h6.2l3.4 3.4v9H3.2z"/><path d="M9.4 1.8v3.4h3.4M5.4 8h5.2M5.4 10.4h5.2M5.4 12.6h3.2"/>',
+    library: '<rect x="2" y="2" width="5" height="5" rx=".8"/><rect x="9" y="2" width="5" height="5" rx=".8"/><rect x="2" y="9" width="5" height="5" rx=".8"/><rect x="9" y="9" width="5" height="5" rx=".8"/>',
+    uikit: '<rect x="1.8" y="1.8" width="5.4" height="5.4" rx="1"/><circle cx="11.2" cy="4.5" r="2.7"/><path d="M1.8 11.2h5.4M4.5 8.5v5.4"/><path d="M9.9 9.9h4.3v4.3H9.9z"/>',
+    // Навигация и действия
+    search: '<circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.4 3.4"/>',
+    focus: '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/><circle cx="8" cy="8" r="1.4"/>',
+    exitFocus: '<path d="M6 2H2v4M10 2h4v4M14 10v4h-4M6 14H2v-4"/><path d="m6 6 4 4M10 6l-4 4"/>',
+    chevronLeft: '<path d="m9.8 3.4-4.6 4.6 4.6 4.6"/>',
+    chevronRight: '<path d="m6.2 3.4 4.6 4.6-4.6 4.6"/>',
+    chevronDown: '<path d="m3.4 6.2 4.6 4.6 4.6-4.6"/>',
+    chevronUp: '<path d="m3.4 9.8 4.6-4.6 4.6 4.6"/>',
+    tree: '<path d="M3 2.5v11M3 5h4M3 9h4M3 12.8h4"/><rect x="7" y="3.5" width="6" height="3" rx=".6"/><rect x="7" y="7.5" width="6" height="3" rx=".6"/><rect x="7" y="11.3" width="5" height="3" rx=".6"/>',
+    inspector: '<rect x="2" y="2.2" width="12" height="11.6" rx="1"/><path d="M9.8 2.2v11.6M4.2 5h3M4.2 8h3"/>',
+    layers: '<path d="M8 1.8 13.8 5 8 8.2 2.2 5 8 1.8Z"/><path d="m2.8 8.2 5.2 3 5.2-3M2.8 11.4l5.2 3 5.2-3"/>',
+    warning: '<path d="M8 2.2 14.2 13H1.8L8 2.2Z"/><path d="M8 6v3.4"/><circle cx="8" cy="11.2" r=".7" fill="currentColor" stroke="none"/>',
+    error: '<circle cx="8" cy="8" r="6"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/>',
+    info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.8"/><circle cx="8" cy="5.2" r=".7" fill="currentColor" stroke="none"/>',
+    close: '<path d="m4 4 8 8M12 4l-8 8"/>',
+    plus: '<path d="M8 3v10M3 8h10"/>',
+    minus: '<path d="M3 8h10"/>',
+    fit: '<path d="M2.2 5.6V2.2h3.4M10.4 2.2h3.4v3.4M13.8 10.4v3.4h-3.4M5.6 13.8H2.2v-3.4"/><rect x="5" y="5" width="6" height="6" rx=".6"/>',
+    check: '<path d="m3.2 8.2 3 3 6.6-6.8"/>',
+    link: '<path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l1.8-1.8a2.8 2.8 0 0 0-4-4l-1 1"/><path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.6 8.4a2.8 2.8 0 0 0 4 4l1-1"/>',
+    folder: '<path d="M2 4.2h4.2l1.4 1.6H14v7.2H2z"/>',
+    file: '<path d="M3.2 1.8h6.2l3.4 3.4v9H3.2z"/><path d="M9.4 1.8v3.4h3.4"/>',
+    grid: '<path d="M2 6h12M2 10h12M6 2v12M10 2v12"/>',
+    swap: '<path d="M2.6 5.4h10.8L10.6 2.6M13.4 10.6H2.6l2.8 2.8"/>',
+    // Новые для UX-E
+    theme: '<circle cx="8" cy="8" r="5.6"/><path d="M8 2.4v11.2" /><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2" fill="currentColor" stroke="none"/>',
+    density: '<path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h11"/><circle cx="5" cy="3.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="8" r="1.2" fill="currentColor" stroke="none"/><circle cx="6" cy="12.5" r="1.2" fill="currentColor" stroke="none"/>',
+    guide: '<path d="M3 1.8v12.4M13 1.8v12.4M3 5h10M3 11h10"/><path d="M8 1.8v12.4" stroke-dasharray="1.6 2"/>',
+    ruler: '<rect x="1.6" y="5.4" width="12.8" height="5.2" rx=".8"/><path d="M4.4 5.4v2M7.2 5.4v2.8M10 5.4v2M12.8 5.4v2"/>',
+    filter: '<path d="M2.4 3h11.2L9.4 8v4.6L6.6 14V8L2.4 3Z"/>',
+    image: '<rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1"/><circle cx="5.4" cy="6.2" r="1.2"/><path d="m2.6 12.4 3.6-3.4 2.6 2.4 2.4-2.8 3.2 3.8"/>',
+    bolt: '<path d="M9.2 1.8 3.6 9h4l-1.2 5.2L12.4 7h-4l.8-5.2Z"/>',
+    wire: '<path d="M2 12c3.6 0 3.6-8 7-8s3.4 8 5 8"/><circle cx="2" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="14" cy="12" r="1.1" fill="currentColor" stroke="none"/>',
+    duct: '<rect x="1.8" y="4" width="12.4" height="8" rx="1"/><path d="M4.4 4v8M7 4v8M9.6 4v8M12.2 4v8"/>',
+    settings: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4"/>',
+    zoomIn: '<circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4M7 5v4M5 7h4"/>',
+    zoomOut: '<circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4M5 7h4"/>',
+    module: '<rect x="4.6" y="2.2" width="6.8" height="11.6" rx="1"/><path d="M6.6 4.6h2.8M6.6 7h2.8"/><circle cx="8" cy="10.6" r="1"/>',
+    eye: '<path d="M1.8 8S4.4 3.6 8 3.6 14.2 8 14.2 8 11.6 12.4 8 12.4 1.8 8 1.8 Z"/><circle cx="8" cy="8" r="1.8"/>',
+    copy: '<rect x="5.4" y="5.4" width="8.4" height="8.4" rx="1"/><path d="M10.6 5.4V3.8a1.6 1.6 0 0 0-1.6-1.6H3.8a1.6 1.6 0 0 0-1.6 1.6V9a1.6 1.6 0 0 0 1.6 1.6h1.6"/>',
+    trash: '<path d="M2.8 4.2h10.4M6.4 2.2h3.2M4.4 4.2l.7 9.4h5.8l.7-9.4M6.6 6.6v4.6M9.4 6.6v4.6"/>',
+    pencil: '<path d="m11.2 2.6 2.2 2.2-8.6 8.6-3 .8.8-3 8.6-8.6Z"/>',
+  };
+
+  function get(name, size, cls) {
+    const s = size || 16;
+    const d = P[name] || P.info;
+    return `<svg class="icon ${cls || ''}" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  }
+
+  return { get, names: Object.keys(P) };
+})();
+
+/* ===== views.js ===== */
+/* ALPHA8-UX-E · Рендереры рабочих полотен.
+   Щитовая (шкаф), Библиотека, Документация, UI-кит, заглушки демо-модулей.
+   Вся графика — собственная условная инлайн-SVG. Данные демонстрационные. */
+
+const Views = (() => {
+  'use strict';
+
+  const PXM = 72;          // пикселей на DIN-модуль (17,5 мм условно)
+  const DEV_H = 76;        // высота аппарата
+  const BAND_H = 96;       // зона рейки
+  const DUCT_H = 20;       // провод-канал
+  const BLOCK_H = 180;     // полный блок рейки
+  const MARGIN = 46;       // поля монтажной панели
+
+  const PHASE_COLOR = { L1: 'var(--wire-l1)', L2: 'var(--wire-l2)', L3: 'var(--wire-l3)', N: 'var(--wire-n)', PE: 'var(--wire-pe)' };
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function svg(w, h, inner, zoom, label) {
+    const z = zoom || 1;
+    return `<svg class="sheet" width="${Math.round(w * z)}" height="${Math.round(h * z)}" viewBox="0 0 ${w} ${h}" data-base-w="${w}" data-base-h="${h}" role="img" aria-label="${esc(label || 'Рабочее полотно')}" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+  }
+  function findCircuit(id) { return Data.CIRCUITS.find(c => c.id === id) || null; }
+  function circuitPhaseColor(c) {
+    if (!c) return 'var(--ink-2)';
+    const p = c.phase || '';
+    if (p.includes('L1')) return PHASE_COLOR.L1;
+    if (p.includes('L2')) return PHASE_COLOR.L2;
+    if (p.includes('L3')) return PHASE_COLOR.L3;
+    return 'var(--ink-2)';
+  }
+  function phaseColor(dev) {
+    if (dev.bus) return PHASE_COLOR[dev.bus];
+    if (dev.phase) return PHASE_COLOR[dev.phase] || 'var(--ink-2)';
+    return 'var(--ink-2)';
+  }
+  function cabinetDevCount(cab) { return cab.rails.reduce((a, r) => a + r.devices.length, 0); }
+  function cabinetSlots(cab) { return cab.rails.reduce((a, r) => a + r.slots, 0); }
+  function cabinetUsed(cab) { return cab.rails.reduce((a, r) => a + r.devices.reduce((b, d) => b + d.mw, 0), 0); }
+  function findDev(cab, id) {
+    for (const r of cab.rails) for (const d of r.devices) if (d.id === id) return { dev: d, rail: r, cabinet: cab };
+    return null;
+  }
+  function findDevAnywhere(id) {
+    for (const k of Object.keys(Data.CABINETS)) {
+      const f = findDev(Data.CABINETS[k], id);
+      if (f) return f;
+    }
+    return null;
+  }
+
+  // ---------- Художественное исполнение аппаратов ----------
+  // Возвращает внутреннюю SVG-разметку аппарата в прямоугольнике (x, y, w, h).
+  function devArt(d, x, y, w, h) {
+    const cx = x + w / 2;
+    const k = d.kind;
+    const poles = d.pole || 1;
+    let s = '';
+    // Винты клемм сверху/снизу
+    const screwY = [y + 8, y + h - 8];
+    const nScrews = Math.max(1, Math.min(poles + (poles > 1 ? 1 : 1), Math.floor(w / 14)));
+    for (const sy of screwY) {
+      for (let i = 0; i < nScrews; i++) {
+        const sx = nScrews === 1 ? cx : x + 7 + i * ((w - 14) / (nScrews - 1));
+        s += `<circle class="dev-screw" cx="${sx}" cy="${sy}" r="1.7"/>`;
+      }
+    }
+    if (k === 'breaker') {
+      // Ручка: окно + рычаг (вкл. — акцент)
+      s += `<rect class="dev-window" x="${cx - 6}" y="${y + 22}" width="12" height="26" rx="2"/>`;
+      s += `<rect class="dev-lever on" x="${cx - 4}" y="${y + 24}" width="8" height="11" rx="1.5"/>`;
+      s += `<path class="art-line" d="M${x + 6} ${y + 56}h${w - 12}"/>`;
+      if (w > 40) s += `<text class="dev-sub mono-t" x="${cx}" y="${y + 64}" text-anchor="middle">${esc((d.params || '').split('·')[1] ? (d.params.split('·')[1] || '').trim() : '')}</text>`;
+    } else if (k === 'rcbo' || k === 'rcd') {
+      s += `<rect class="dev-window" x="${cx - 6}" y="${y + 20}" width="12" height="26" rx="2"/>`;
+      s += `<rect class="dev-lever on" x="${cx - 4}" y="${y + 22}" width="8" height="11" rx="1.5"/>`;
+      s += `<circle class="dev-test" cx="${cx + (w > 40 ? 14 : 10)}" cy="${y + 33}" r="3.4"/>`;
+      s += `<text class="dev-sub" x="${cx + (w > 40 ? 14 : 10)}" y="${y + 35.4}" text-anchor="middle" font-weight="700">T</text>`;
+      s += `<path class="art-line" d="M${x + 6} ${y + 54}h${w - 12}"/>`;
+    } else if (k === 'terminal') {
+      // Шина N/PE: цветная полоса и ряд отверстий
+      const col = d.bus === 'PE' ? PHASE_COLOR.PE : PHASE_COLOR.N;
+      s += `<rect x="${x + 4}" y="${y + 20}" width="${w - 8}" height="30" rx="2" fill="${col}" opacity=".16" stroke="${col}" stroke-width="1"/>`;
+      const holes = Math.max(3, Math.floor(w / 12));
+      for (let i = 0; i < holes; i++) {
+        const hx = x + 8 + i * ((w - 16) / (holes - 1));
+        s += `<circle cx="${hx}" cy="${y + 35}" r="2" fill="var(--surface)" stroke="${col}" stroke-width="1"/>`;
+      }
+      s += `<text class="dev-sub" x="${cx}" y="${y + 62}" text-anchor="middle" font-weight="700" fill="${col}">${d.bus === 'PE' ? 'PE' : 'N'}</text>`;
+    } else if (k === 'cross') {
+      const col = d.bus === 'PE' ? PHASE_COLOR.PE : PHASE_COLOR.N;
+      s += `<rect x="${x + 4}" y="${y + 18}" width="${w - 8}" height="34" rx="2" fill="none" stroke="${col}" stroke-width="1" opacity=".7"/>`;
+      for (let i = 0; i < 4; i++) {
+        const hx = x + 7 + i * ((w - 14) / 3);
+        s += `<circle cx="${hx}" cy="${y + 28}" r="1.8" fill="var(--surface)" stroke="var(--ink-3)" stroke-width=".8"/>`;
+        s += `<circle cx="${hx}" cy="${y + 42}" r="1.8" fill="var(--surface)" stroke="var(--ink-3)" stroke-width=".8"/>`;
+      }
+    } else if (k === 'psu') {
+      // Корпус с вентрешёткой, подстроечником и светодиодом
+      s += `<rect class="dev-window" x="${x + 6}" y="${y + 18}" width="${w - 12}" height="26" rx="2"/>`;
+      for (let i = 0; i < 4; i++) s += `<path class="art-line" d="M${x + 10} ${y + 23 + i * 6}h${w - 20}"/>`;
+      s += `<circle cx="${cx}" cy="${y + 54}" r="3" fill="none" stroke="var(--ink-2)" stroke-width="1"/><path class="art-line" d="M${cx} ${y + 54}v-2"/>`;
+      s += `<circle class="dev-led" cx="${x + w - 9}" cy="${y + 54}" r="2.2"/>`;
+      if (w > 60) s += `<text class="dev-sub mono-t" x="${cx}" y="${y + 66}" text-anchor="middle">${esc((d.params.match(/\d+\s*Вт/) || [''])[0])}</text>`;
+    } else if (k === 'contact') {
+      s += `<rect class="dev-window" x="${x + 5}" y="${y + 20}" width="${w - 10}" height="22" rx="2"/>`;
+      s += `<path class="art-line" d="M${cx - 5} ${y + 24}v14M${cx + 5} ${y + 24}v14"/>`;
+      s += `<circle class="dev-led amber" cx="${x + w - 8}" cy="${y + 52}" r="2.2"/>`;
+      s += `<path class="art-line" d="M${x + 6} ${y + 58}h${w - 12}"/>`;
+    } else if (k === 'timer') {
+      s += `<rect class="dev-window" x="${x + 5}" y="${y + 18}" width="${w - 10}" height="18" rx="2"/>`;
+      s += `<text class="dev-sub mono-t" x="${cx}" y="${y + 30}" text-anchor="middle">08:30</text>`;
+      s += `<circle cx="${cx - 7}" cy="${y + 46}" r="2.6" fill="none" stroke="var(--ink-2)" stroke-width="1"/>`;
+      s += `<circle cx="${cx + 7}" cy="${y + 46}" r="2.6" fill="none" stroke="var(--ink-2)" stroke-width="1"/>`;
+      s += `<circle class="dev-led" cx="${cx}" cy="${y + 58}" r="2"/>`;
+    } else if (k === 'surge') {
+      // Варисторный модуль с индикатором и символом перенапряжения
+      s += `<rect class="dev-window" x="${cx - 8}" y="${y + 20}" width="16" height="20" rx="2"/>`;
+      s += `<path class="art-bolt" d="M${cx + 2} ${y + 22}l-7 8h5l-2.5 7 7.5-9h-5z"/>`;
+      s += `<circle cx="${cx}" cy="${y + 50}" r="3" fill="var(--accent)" opacity=".85"/>`;
+      s += `<text class="dev-sub" x="${cx}" y="${y + 64}" text-anchor="middle" font-weight="700">SPD</text>`;
+    } else if (k === 'plc') {
+      // Модуль контроллера: статус-светодиоды и разъём
+      s += `<rect class="dev-window" x="${x + 5}" y="${y + 16}" width="${w - 10}" height="16" rx="2"/>`;
+      const leds = Math.min(6, Math.max(2, Math.floor((w - 14) / 9)));
+      for (let i = 0; i < leds; i++) {
+        s += `<circle class="dev-led${i % 3 === 2 ? ' amber' : ''}" cx="${x + 9 + i * ((w - 18) / (leds - 1))}" cy="${y + 40}" r="1.9"/>`;
+      }
+      s += `<rect x="${x + 6}" y="${y + 48}" width="${w - 12}" height="12" rx="1.5" fill="var(--surface-3)" stroke="var(--line-strong)" stroke-width=".8"/>`;
+      const pins = Math.max(2, Math.floor((w - 16) / 8));
+      for (let i = 0; i < pins; i++) s += `<circle cx="${x + 10 + i * ((w - 20) / (pins - 1))}" cy="${y + 54}" r="1.1" fill="var(--ink-3)"/>`;
+    }
+    return s;
+  }
+
+  // Иллюстрация для библиотеки/инспектора (крупный фронтальный вид).
+  function deviceIllustration(kind, size) {
+    const S = size || 84;
+    const w = S * 0.52, h = S * 0.86;
+    const x = (S - w) / 2, y = (S - h) / 2;
+    const fake = { kind, pole: kind === 'breaker' ? 2 : 1, bus: kind === 'terminal' ? 'N' : undefined, params: '24 В · 120 Вт (демо)' };
+    const k = Data.KINDS[kind] || Data.KINDS.breaker;
+    return `<svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" aria-hidden="true">
+      <rect class="ill-body" x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>
+      <rect class="kind-chip" x="${x + 2}" y="${y + 2}" width="${w - 4}" height="3.4" rx="1.5" fill="${k.color}"/>
+      ${devArt(fake, x, y, w, h)}
+      <text class="ill-label" x="${S / 2}" y="${S - 4}" text-anchor="middle">${esc(k.short)}</text>
+    </svg>`;
+  }
+
+  // ---------- Щитовая: шкаф ----------
+  function rulersAndGrid(x0, y0, w, h, maxSlots) {
+    const parts = [];
+    // Линейка сверху (мм)
+    parts.push('<g class="ly-rulers">');
+    parts.push(`<rect class="ruler-bg" x="${x0}" y="${y0 - 22}" width="${w}" height="16"/>`);
+    for (let m = 0; m <= maxSlots; m++) {
+      const px = x0 + m * PXM;
+      const major = m % 5 === 0;
+      parts.push(`<line class="ruler-tick${major ? ' major' : ''}" x1="${px}" y1="${major ? y0 - 14 : y0 - 10}" x2="${px}" y2="${y0 - 6}"/>`);
+      if (major) parts.push(`<text class="ruler-t" x="${px + 2}" y="${y0 - 11}">${Math.round(m * 17.5)}</text>`);
+    }
+    // Линейка слева
+    parts.push(`<rect class="ruler-bg" x="${x0 - 22}" y="${y0}" width="16" height="${h}"/>`);
+    const steps = Math.floor(h / PXM);
+    for (let m = 0; m <= steps; m++) {
+      const py = y0 + m * PXM;
+      const major = m % 5 === 0;
+      parts.push(`<line class="ruler-tick${major ? ' major' : ''}" x1="${major ? x0 - 14 : x0 - 10}" y1="${py}" x2="${x0 - 6}" y2="${py}"/>`);
+      if (major) parts.push(`<text class="ruler-t" x="${x0 - 19}" y="${py + 8}" text-anchor="middle" transform="rotate(-90 ${x0 - 19} ${py + 8})">${Math.round(m * 17.5)}</text>`);
+    }
+    parts.push('</g>');
+    // Сетка модулей
+    parts.push('<g class="ly-grid">');
+    for (let m = 0; m <= maxSlots; m++) {
+      const px = x0 + m * PXM;
+      parts.push(`<line class="grid-line${m % 5 === 0 ? ' major' : ''}" x1="${px}" y1="${y0}" x2="${px}" y2="${y0 + h}"/>`);
+    }
+    for (let py = y0; py <= y0 + h; py += PXM / 2) {
+      parts.push(`<line class="grid-line" x1="${x0}" y1="${py}" x2="${x0 + w}" y2="${py}" opacity=".3"/>`);
+    }
+    parts.push('</g>');
+    return parts.join('');
+  }
+
+  function guidesLayer(x0, y0, w, railsY) {
+    const parts = ['<g class="ly-guides">'];
+    for (const ry of railsY) {
+      parts.push(`<line class="guide-line" x1="${x0 - 8}" y1="${ry}" x2="${x0 + w + 8}" y2="${ry}"/>`);
+      parts.push(`<line class="guide-line" x1="${x0 - 8}" y1="${ry + BLOCK_H - 24}" x2="${x0 + w + 8}" y2="${ry + BLOCK_H - 24}"/>`);
+    }
+    parts.push('</g>');
+    return parts.join('');
+  }
+
+  function ductHtml(x, y, w) {
+    let s = `<g class="duct-layer"><rect class="duct" x="${x}" y="${y}" width="${w}" height="${DUCT_H}" rx="2"/>`;
+    const slots = Math.floor(w / 16);
+    for (let i = 0; i < slots; i++) {
+      s += `<rect class="duct-slot" x="${x + 5 + i * 16}" y="${y + 5}" width="9" height="${DUCT_H - 10}" rx="1.5"/>`;
+    }
+    s += '</g>';
+    return s;
+  }
+
+  function railBlock(cab, rail, ri, ctx) {
+    const x0 = MARGIN;
+    const y0 = 96 + ri * BLOCK_H;
+    const w = rail.slots * PXM;
+    const parts = [];
+    const wires = [];
+
+    // Заголовок рейки
+    parts.push(`<text class="rail-name lbl" x="${x0}" y="${y0 - 8}">${esc(rail.name)}</text>`);
+    const used = rail.devices.reduce((a, d) => a + d.mw, 0);
+    parts.push(`<text class="rail-meta lbl" x="${x0 + w}" y="${y0 - 8}" text-anchor="end">${used}/${rail.slots} мод. · ${Math.round((rail.slots - used) * 17.5)} мм свободно</text>`);
+
+    // Верхний канал
+    parts.push(ductHtml(x0 - 8, y0 + 6, w + 16));
+
+    // Рейка DIN (сзади): потайная перемычка и полки
+    const bandY = y0 + 34;
+    parts.push(`<rect class="rail3d-web" x="${x0 - 10}" y="${bandY + 8}" width="${w + 20}" height="34" rx="1.5"/>`);
+    parts.push(`<line class="rail3d-flange" x1="${x0 - 10}" y1="${bandY + 8}" x2="${x0 + w + 10}" y2="${bandY + 8}"/>`);
+    parts.push(`<line class="rail3d-flange" x1="${x0 - 10}" y1="${bandY + 42}" x2="${x0 + w + 10}" y2="${bandY + 42}"/>`);
+    parts.push(`<rect class="rail3d-shadow" x="${x0 - 10}" y="${bandY + 42}" width="${w + 20}" height="4"/>`);
+
+    // Шина фаз / гребёнка (сзади аппаратов)
+    const devY = bandY + 4;
+    if (rail.wiring === 'bus') {
+      const busY = devY - 6;
+      const phases = ['L1', 'L2', 'L3'];
+      phases.forEach((ph, i) => {
+        parts.push(`<line class="bus-bar" x1="${x0 - 4}" y1="${busY + i * 4}" x2="${x0 + w * 0.62}" y2="${busY + i * 4}" stroke="${PHASE_COLOR[ph]}" stroke-width="2.4" opacity=".85"/>`);
+        parts.push(`<text class="wire-tag lbl" x="${x0 - 8}" y="${busY + i * 4 + 3}" text-anchor="end" fill="${PHASE_COLOR[ph]}">${ph}</text>`);
+      });
+      // Отводы к многополюсным аппаратам
+      let acc = 0;
+      for (const d of rail.devices) {
+        if ((d.pole || 1) > 1) {
+          const cx = x0 + (acc + d.mw / 2) * PXM;
+          wires.push(`<line class="wire" x1="${cx}" y1="${busY}" x2="${cx}" y2="${devY + 4}" stroke="var(--wire-l1)" stroke-width="1.6" opacity=".8"/>`);
+        }
+        acc += d.mw;
+      }
+    } else if (rail.wiring === 'comb') {
+      // Гребёнка по последовательным однофазным аппаратам
+      let acc = 0;
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) {
+          const first = run[0], last = run[run.length - 1];
+          const y = devY - 4;
+          const x1 = x0 + first.start * PXM + (first.mw * PXM) / 2;
+          const x2 = x0 + last.start * PXM + (last.mw * PXM) / 2;
+          const col = PHASE_COLOR[first.phase] || 'var(--wire-l1)';
+          parts.push(`<line class="bus-bar" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" stroke-width="2.6" opacity=".9"/>`);
+          for (const d of run) {
+            const cx = x0 + d.start * PXM + (d.mw * PXM) / 2;
+            parts.push(`<line class="wire" x1="${cx}" y1="${y}" x2="${cx}" y2="${devY + 4}" stroke="${col}" stroke-width="1.6"/>`);
+          }
+        }
+        run = [];
+      };
+      for (const d of rail.devices) {
+        if ((d.pole || 1) === 1) {
+          run.push({ ...d, start: acc });
+        } else { flush(); }
+        acc += d.mw;
+      }
+      flush();
+    }
+
+    // Аппараты
+    let acc = 0;
+    for (const d of rail.devices) {
+      const bx = x0 + acc * PXM + 3;
+      const bw = d.mw * PXM - 6;
+      const sel = ctx.sel && ctx.sel.kind === 'dev' && ctx.sel.id === d.id;
+      const k = Data.KINDS[d.kind] || Data.KINDS.breaker;
+      parts.push(`<g class="dev ${sel ? 'sel' : ''}" data-sel="dev" data-id="${d.id}" data-ctx="dev" role="button" aria-label="${esc((d.ref || d.id) + ' ' + d.name)}">`);
+      if (sel) parts.push(`<rect class="dev-sel-halo" x="${bx - 3}" y="${devY - 3}" width="${bw + 6}" height="${DEV_H + 6}" rx="4"/>`);
+      parts.push(`<rect class="dev-body" x="${bx}" y="${devY}" width="${bw}" height="${DEV_H}" rx="2.5"/>`);
+      parts.push(`<rect class="kind-chip" x="${bx + 2}" y="${devY + 2}" width="${bw - 4}" height="3.2" rx="1.4" fill="${k.color}"/>`);
+      parts.push(devArt(d, bx, devY, bw, DEV_H));
+      // Подпись обозначения
+      const ref = d.ref || k.short;
+      parts.push(`<rect class="dev-ref-bg" x="${bx + bw / 2 - Math.min(bw - 6, ref.length * 4.4 + 6)}" y="${devY + DEV_H - 13}" width="${Math.min(bw - 6, ref.length * 4.4 + 6)}" height="10" rx="2"/>`);
+      parts.push(`<text class="dev-ref mono-t lbl" x="${bx + bw / 2}" y="${devY + DEV_H - 5}" text-anchor="middle">${esc(ref)}</text>`);
+      parts.push(`<title>${esc((d.ref ? d.ref + ' · ' : '') + d.name)} — ${esc(d.params)} (демо-данные)</title></g>`);
+
+      // Отходящая линия: вниз в канал
+      if (d.circuit) {
+        const c = findCircuit(d.circuit);
+        const col = circuitPhaseColor(c);
+        const cx = bx + bw / 2;
+        wires.push(`<g class="wire-stub" data-sel="circuit" data-id="${d.circuit}">
+          <line class="wire-hit" x1="${cx}" y1="${devY + DEV_H}" x2="${cx}" y2="${y0 + BLOCK_H - 20}"/>
+          <path class="wire" d="M${cx} ${devY + DEV_H} V${y0 + BLOCK_H - 26} q0 6 6 6 H${cx + 26}" stroke="${col}" stroke-width="1.7"/>
+          <circle cx="${cx}" cy="${devY + DEV_H + 2}" r="2.2" fill="${col}"/>
+          <text class="wire-tag lbl" x="${cx + 30}" y="${y0 + BLOCK_H - 17}">${esc(d.circuit)}</text>
+          <title>${esc(c ? c.name : d.circuit)} · отходящая линия (демо)</title></g>`);
+      }
+      // N/PE в верхний канал
+      if (d.bus) {
+        const col = PHASE_COLOR[d.bus];
+        const cx = bx + bw / 2;
+        wires.push(`<line class="wire" x1="${cx}" y1="${devY}" x2="${cx}" y2="${y0 + 16}" stroke="${col}" stroke-width="1.7"/>`);
+        wires.push(`<circle cx="${cx}" cy="${y0 + 16}" r="2.2" fill="${col}"/>`);
+      }
+      acc += d.mw;
+    }
+
+    // Свободные места
+    for (let m = used; m < rail.slots; m++) {
+      const px = x0 + m * PXM;
+      parts.push(`<line class="rail-free" x1="${px}" y1="${devY + 8}" x2="${px}" y2="${devY + DEV_H - 8}"/>`);
+      if (m === used) parts.push(`<text class="rail-free-t lbl" x="${px + PXM / 2}" y="${devY + DEV_H / 2}" text-anchor="middle" transform="rotate(-90 ${px + PXM / 2} ${devY + DEV_H / 2})">резерв</text>`);
+    }
+
+    // Нижний канал и проводка
+    parts.push(ductHtml(x0 - 8, y0 + BLOCK_H - 28, w + 16));
+    parts.push(`<g class="wire-layer">${wires.join('')}</g>`);
+    return parts.join('');
+  }
+
+  function cabinetBoard(ctx) {
+    const cab = Data.CABINETS[ctx.cabinetId] || Data.CABINETS.sha120;
+    const maxSlots = Math.max.apply(null, cab.rails.map(r => r.slots));
+    const plateW = maxSlots * PXM;
+    const totalW = MARGIN * 2 + plateW + 40;
+    const totalH = 96 + cab.rails.length * BLOCK_H + 74;
+    const x0 = MARGIN;
+    const y0 = 96;
+    const parts = [];
+
+    // Корпус и монтажная панель
+    parts.push(`<defs><pattern id="perf" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1.1" fill="var(--line-strong)" opacity=".45"/></pattern></defs>`);
+    parts.push(`<rect class="cab-frame" x="10" y="34" width="${totalW - 20}" height="${totalH - 48}" rx="6"/>`);
+    parts.push(`<rect class="cab-frame-inner" x="20" y="44" width="${totalW - 40}" height="${totalH - 68}" rx="4"/>`);
+    // Петли слева
+    parts.push(`<rect class="cab-hinge" x="12" y="90" width="5" height="34" rx="2"/><rect class="cab-hinge" x="12" y="${totalH - 160}" width="5" height="34" rx="2"/>`);
+    // Монтажная панель с перфорацией
+    parts.push(`<rect class="cab-plate" x="${x0 - 18}" y="${y0 - 12}" width="${plateW + 36}" height="${cab.rails.length * BLOCK_H + 24}" rx="3"/>`);
+    parts.push(`<rect x="${x0 - 18}" y="${y0 - 12}" width="${plateW + 36}" height="${cab.rails.length * BLOCK_H + 24}" rx="3" fill="url(#perf)" stroke="none"/>`);
+
+    // Шильд шкафа
+    parts.push(`<text class="sheet-title lbl" x="${x0}" y="58">${esc(cab.name)} · ${esc(cab.kind)}</text>`);
+    parts.push(`<text class="sheet-note lbl" x="${x0}" y="74">ёмкость ${cabinetSlots(cab)} DIN-модулей · занято ${cabinetUsed(cab)} · аппаратов ${cabinetDevCount(cab)} · монтажная панель с перфорацией (условно, демо)</text>`);
+
+    // Сетка, линейки, направляющие
+    parts.push(rulersAndGrid(x0, y0, plateW, cab.rails.length * BLOCK_H, maxSlots));
+
+    // Рейки
+    const railsY = cab.rails.map((_, i) => y0 + i * BLOCK_H);
+    parts.push(guidesLayer(x0, y0, plateW, railsY));
+    cab.rails.forEach((rail, ri) => parts.push(railBlock(cab, rail, ri, ctx)));
+
+    // Легенда и примечание
+    const ly = totalH - 30;
+    const legend = [['L1', PHASE_COLOR.L1], ['L2', PHASE_COLOR.L2], ['L3', PHASE_COLOR.L3], ['N', PHASE_COLOR.N], ['PE', PHASE_COLOR.PE]];
+    let lx = x0;
+    parts.push('<g class="lbl">');
+    for (const [name, col] of legend) {
+      parts.push(`<line x1="${lx}" y1="${ly - 3}" x2="${lx + 16}" y2="${ly - 3}" stroke="${col}" stroke-width="2.6"/>`);
+      parts.push(`<text class="wire-tag" x="${lx + 20}" y="${ly}">${name}</text>`);
+      lx += 58;
+    }
+    parts.push('</g>');
+    parts.push(`<text class="sheet-note lbl" x="${x0 + 320}" y="${ly}">Демонстрационный шкаф · состав, параметры и связи условны, не проектная документация</text>`);
+
+    return svg(totalW, totalH, parts.join(''), ctx.zoom, `Шкаф ${cab.name}`);
+  }
+
+  // ---------- Библиотека ----------
+  function library(ctx, compact) {
+    const q = ((App.state && App.state.libQuery) || '').trim().toLowerCase();
+    let items = Data.CATALOG;
+    const group = (App.state && App.state.libGroup) || 'all';
+    if (group !== 'all') {
+      const g = Data.CATALOG_GROUPS.find(x => x.id === group);
+      if (g && g.kinds) items = items.filter(c => g.kinds.includes(c.kind));
+    }
+    if (q) items = items.filter(c => (c.name + ' ' + c.params + ' ' + (Data.KINDS[c.kind] || {}).label).toLowerCase().includes(q));
+    const sel = ctx.sel && ctx.sel.kind === 'catalog' ? ctx.sel.id : null;
+
+    if (compact) {
+      return `<div class="cat-list">${items.map(c => {
+        const k = Data.KINDS[c.kind] || Data.KINDS.breaker;
+        return `<button class="lib-row t-node ${sel === c.id ? 'sel' : ''}" data-sel="catalog" data-id="${c.id}">
+          <span class="t-ico" style="color:${k.color}">${Icons.get('module', 14)}</span>
+          <span class="nm">${esc(c.name)}</span><span class="meta">${esc(c.params)}</span></button>`;
+      }).join('')}</div>
+      <p class="pane-hint">Условные позиции без артикулов и производителей. Добавление в проект не реализовано.</p>`;
+    }
+
+    const chips = Data.CATALOG_GROUPS.map(g =>
+      `<button class="chip ${group === g.id ? 'active' : ''}" data-lib-group="${g.id}">${esc(g.label)}</button>`).join('');
+
+    const cards = items.map(c => {
+      const k = Data.KINDS[c.kind] || Data.KINDS.breaker;
+      const specRows = Object.entries(c.specs || {}).slice(0, 4)
+        .map(([key, val]) => `<div class="row"><b>${esc(key)}</b><span>${esc(val)}</span></div>`).join('');
+      return `<button class="lib-card ${sel === c.id ? 'sel' : ''}" data-sel="catalog" data-id="${c.id}">
+        <span class="lib-img">${deviceIllustration(c.kind, 92)}</span>
+        <span class="lib-body">
+          <span class="lib-kind" style="color:${k.color};border-color:${k.color}">${esc(k.label)}</span>
+          <span class="lib-name">${esc(c.name)}</span>
+          <span class="lib-params">${esc(c.params)}</span>
+          <span class="lib-specs">${specRows}</span>
+        </span>
+        <span class="lib-foot"><span>условно · демо</span><span class="mono">${esc(c.id.toUpperCase())}</span></span>
+      </button>`;
+    }).join('');
+
+    return `<div class="lib-wrap">
+      <div class="lib-note">${Icons.get('info', 15)} Каталог условный: без артикулов, производителей и подтверждённых SKU. Изображения — schematic-иллюстрации типов, не фотографии. Добавление в проект не реализовано (Alpha 9+).</div>
+      <div class="lib-toolbar">
+        <span class="lib-search">${Icons.get('search', 14)}<input class="input" id="libQuery" placeholder="Поиск по названию и характеристикам…" value="${esc((App.state && App.state.libQuery) || '')}" aria-label="Поиск в библиотеке"></span>
+        <span class="lib-chips">${chips}</span>
+        <span class="tool-count">${items.length} из ${Data.CATALOG.length}</span>
+      </div>
+      <div class="lib-grid">${cards || '<p class="insp-hint">Ничего не найдено. Измените запрос или фильтр.</p>'}</div>
+    </div>`;
+  }
+
+  // Фильтр библиотеки хранится в App.state (установка — Views.setLibFilter).
+  function setLibFilter(group, query) {
+    if (App.state) { App.state.libGroup = group; App.state.libQuery = query; }
+  }
+
+  // ---------- Документация: спецификация ----------
+  function documentation(ctx) {
+    const cab = Data.CABINETS[ctx.cabinetId] || Data.CABINETS.sha120;
+    const sel = ctx.sel && ctx.sel.kind === 'dev' ? ctx.sel.id : null;
+    const rows = [];
+    cab.rails.forEach((rail, ri) => {
+      rows.push(`<tr><td colspan="7" style="background:var(--surface-2);font-weight:600">${esc(rail.name)} · ${rail.slots} мод.</td></tr>`);
+      rail.devices.forEach(d => {
+        const k = Data.KINDS[d.kind] || Data.KINDS.breaker;
+        const c = d.circuit ? findCircuit(d.circuit) : null;
+        rows.push(`<tr data-sel="dev" data-id="${d.id}" class="${sel === d.id ? 'sel' : ''}">
+          <td class="ref-cell">${esc(d.ref || '—')}</td>
+          <td>${esc(d.name)}</td>
+          <td>${esc(k.label)}</td>
+          <td>${esc(d.params)}</td>
+          <td class="num">${d.mw}</td>
+          <td class="ref-cell">${c ? esc(c.id) : '—'}</td>
+          <td class="num">${ri + 1}</td>
+        </tr>`);
+      });
+    });
+    const used = cabinetUsed(cab), slots = cabinetSlots(cab);
+    return `<div class="doc-wrap">
+      <h2 class="doc-title">${Icons.get('documentation', 16)} Спецификация · ${esc(cab.name)}</h2>
+      <table class="spec">
+        <thead><tr><th>Обозн.</th><th>Наименование</th><th>Тип</th><th>Параметры</th><th class="num">Мод.</th><th>Линия</th><th class="num">Рейка</th></tr></thead>
+        <tbody>${rows.join('')}</tbody>
+      </table>
+      <p class="doc-note">Ёмкость шкафа ${slots} DIN-модулей, занято ${used} (${Math.round(used / slots * 100)}%). Позиции условны (демо); спецификация не является проверенной проектной документацией и не проверяет электробезопасность.</p>
+    </div>`;
+  }
+
+  // ---------- UI-кит: токены и состояния ----------
+  function uikit(ctx) {
+    const sw = (name, label) => `<div class="swatch"><div class="chip-color" style="background:var(${name})"></div><div class="meta"><b>${label}</b><span>${name}</span></div></div>`;
+    const colorTokens = [
+      ['--accent', 'Акцент'], ['--accent-hover', 'Акц. hover'], ['--accent-soft', 'Акц. фон'],
+      ['--ink', 'Основной текст'], ['--ink-2', 'Вторичный'], ['--ink-3', 'Третичный'],
+      ['--surface', 'Поверхность'], ['--surface-2', 'Поверхность-2'], ['--canvas-bg', 'Полотно'],
+      ['--line', 'Линия'], ['--line-strong', 'Линия strong'], ['--selected', 'Выбор'],
+      ['--warn', 'Предупреждение'], ['--err', 'Ошибка'], ['--focus', 'Фокус'],
+    ];
+    return `<div class="kit-wrap">
+      <div class="kit-section">
+        <h3 class="kit-title">${Icons.get('uikit', 14)} Цвета · текущий вариант</h3>
+        <div class="swatches">${colorTokens.map(([n, l]) => sw(n, l)).join('')}</div>
+      </div>
+      <div class="kit-section">
+        <h3 class="kit-title">${Icons.get('uikit', 14)} Типографика</h3>
+        <div class="type-scale">
+          <div class="row"><span class="tag">--fs · 13</span><span style="font-size:var(--fs)">Основной текст интерфейса — Щитовая, инспектор, таблицы</span></div>
+          <div class="row"><span class="tag">--fs-s · 12</span><span style="font-size:var(--fs-s)">Подписи, элементы форм, дерево проекта</span></div>
+          <div class="row"><span class="tag">--fs-xs · 11</span><span style="font-size:var(--fs-xs)">Метаданные, статусная строка, каталог</span></div>
+          <div class="row"><span class="tag">--fs-micro · 10</span><span style="font-size:var(--fs-micro)">Бейджи, единицы измерения, подсказки</span></div>
+          <div class="row"><span class="tag">mono</span><span class="mono" style="font-family:var(--font-mono)">QF12 · C16 · 3×2,5 · 175 мм — обозначения и числа</span></div>
+        </div>
+      </div>
+      <div class="kit-section">
+        <h3 class="kit-title">${Icons.get('uikit', 14)} Кнопки · состояния</h3>
+        <div class="kit-row">
+          <span class="kit-state"><button class="btn primary">Основная</button><em>primary</em></span>
+          <span class="kit-state"><button class="btn">Обычная</button><em>default</em></span>
+          <span class="kit-state"><button class="btn" disabled>Недоступна</button><em>disabled</em></span>
+          <span class="kit-state"><button class="btn primary" disabled>Недоступна</button><em>primary disabled</em></span>
+          <span class="kit-state"><span class="demo-badge">ДЕМО</span><em>demo-бейдж</em></span>
+        </div>
+        <p class="insp-hint">Состояния hover/active/focus интерактивны: наведите клавиатузой или курсором. Фокус — синяя обводка 2 px (--focus).</p>
+      </div>
+      <div class="kit-section">
+        <h3 class="kit-title">${Icons.get('uikit', 14)} Поля ввода · состояния</h3>
+        <div class="kit-row" style="max-width:560px">
+          <span class="kit-state" style="flex:1"><input class="input" value="Г1 · свет, коридор"><em>default</em></span>
+          <span class="kit-state" style="flex:1"><input class="input" value="" placeholder="Placeholder…"><em>placeholder</em></span>
+          <span class="kit-state" style="flex:1"><input class="input" value="Только чтение" disabled><em>disabled</em></span>
+        </div>
+        <div class="kit-row" style="max-width:560px">
+          <span class="kit-state" style="flex:1"><input class="input" style="border-color:var(--focus);box-shadow:0 0 0 2px color-mix(in srgb, var(--focus) 22%, transparent)" value="Фокус"><em>focus (показано статично)</em></span>
+          <span class="kit-state" style="flex:1"><input class="input" style="border-color:var(--err)" value="Ошибка"><em>error</em></span>
+        </div>
+      </div>
+      <div class="kit-section">
+        <h3 class="kit-title">${Icons.get('uikit', 14)} Скругления и отступы</h3>
+        <div class="radius-demo">
+          <span class="radius-box" style="border-radius:var(--r-ctl)">--r-ctl</span>
+          <span class="radius-box" style="border-radius:var(--r-panel)">--r-panel</span>
+          <span class="radius-box" style="border-radius:var(--r-pop)">--r-pop</span>
+        </div>
+        <p class="insp-hint">Шаг сетки отступов: 4 px. Базовые отступы: --pad. Строки дерева и списков: --row. Плотность переключается в верхней панели (стандарт/компакт).</p>
+      </div>
+      <div class="kit-section">
+        <h3 class="kit-title">${Icons.get('uikit', 14)} Иконки · единая система</h3>
+        <div class="kit-row" style="gap:14px;color:var(--ink-2)">
+          ${['cabinet', 'library', 'documentation', 'uikit', 'points', 'model3d', 'routing', 'schematics', 'search', 'layers', 'guide', 'ruler', 'filter', 'wire', 'duct', 'bolt', 'module', 'settings', 'zoomIn', 'zoomOut', 'fit', 'theme', 'density', 'focus'].map(n =>
+            `<span class="kit-state" style="align-items:center;gap:2px">${Icons.get(n, 18)}<em style="font-size:9px">${n}</em></span>`).join('')}
+        </div>
+        <p class="insp-hint">Сетка 16×16, обводка 1,5 px, скруглённые окончания. Собственный набор, без внешних библиотек.</p>
+      </div>
+    </div>`;
+  }
+
+  // ---------- Заглушки демо-модулей ----------
+  function placeholder(name, why) {
+    return `<div class="doc-wrap" style="max-width:640px;text-align:center;padding:36px 24px">
+      <div style="color:var(--ink-3);display:flex;justify-content:center;margin-bottom:10px">${Icons.get('info', 28)}</div>
+      <h2 class="doc-title" style="justify-content:center">${esc(name)} · не реализовано в этом прототипе</h2>
+      <p class="insp-hint" style="max-width:460px;margin:0 auto">${esc(why)}</p>
+      <p class="doc-note">Прототип ALPHA8-UX-E сосредоточен на визуальной системе оболочки и Щитовой. Функциональные модули Alpha 9–11 не имитируются.</p>
+    </div>`;
+  }
+
+  // ---------- Диспетчер ----------
+  function render(module, ctx) {
+    switch (module) {
+      case 'panel': return cabinetBoard(ctx);
+      case 'library': return library(ctx, false);
+      case 'documentation': return documentation(ctx);
+      case 'uikit': return uikit(ctx);
+      case 'points': return placeholder('Электроточки', 'Модуль появится после согласования модели данных (Alpha 9). В UX-C он был схематичным макетом.');
+      case 'model3d': return placeholder('3D-модель', 'Требует ADR и отдельного PoC 3D-ядра; в прототипе не имитируется.');
+      case 'routing': return placeholder('Трассировка', 'Модуль появится после стабилизации Щитовой (Alpha 10).');
+      case 'schematics': return placeholder('Электрические схемы', 'Модуль появится после согласования однолинейных схем (Alpha 10).');
+      default: return placeholder(module, 'Представление не задано.');
+    }
+  }
+
+  function toolbar(module, ctx) {
+    const title = { panel: 'Щитовая', library: 'Библиотека оборудования', documentation: 'Документация', uikit: 'UI-кит · дизайн-система', points: 'Электроточки', model3d: '3D-модель', routing: 'Трассировка', schematics: 'Электрические схемы' }[module] || module;
+    const zoomBlock = module === 'panel' ? `
+      <span class="tool-sep"></span>
+      <span class="tool-group">
+        <button class="tool-btn icon-only" data-zoom="out" data-tip="Уменьшить" aria-label="Уменьшить">${Icons.get('minus', 14)}</button>
+        <button class="tool-btn zoom-val" data-zoom="reset" data-tip="Сбросить масштаб">${Math.round(ctx.zoom * 100)}%</button>
+        <button class="tool-btn icon-only" data-zoom="in" data-tip="Увеличить" aria-label="Увеличить">${Icons.get('plus', 14)}</button>
+        <button class="tool-btn icon-only" data-fit data-tip="По ширине">${Icons.get('fit', 14)}</button>
+      </span>
+      <span class="tool-sep"></span>
+      <span class="tool-group">
+        <button class="tool-btn icon-only ${ctx.layers.grid ? 'active' : ''}" data-layer-toggle="grid" data-tip="Сетка полотна" aria-pressed="${ctx.layers.grid}">${Icons.get('grid', 14)}</button>
+        <button class="tool-btn icon-only ${ctx.layers.guides ? 'active' : ''}" data-layer-toggle="guides" data-tip="Направляющие" aria-pressed="${ctx.layers.guides}">${Icons.get('guide', 14)}</button>
+        <button class="tool-btn icon-only ${ctx.layers.rulers ? 'active' : ''}" data-layer-toggle="rulers" data-tip="Линейки" aria-pressed="${ctx.layers.rulers}">${Icons.get('ruler', 14)}</button>
+      </span>` : '';
+    const cabSelect = module === 'panel' || module === 'documentation' ? `
+      <select class="tool-select" data-cabinet-select aria-label="Шкаф">
+        ${Object.values(Data.CABINETS).map(c => `<option value="${c.id}" ${ctx.cabinetId === c.id ? 'selected' : ''}>${esc(c.name)} · ${esc(c.note)}</option>`).join('')}
+      </select>` : '';
+    const counts = module === 'panel' ? (() => {
+      const cab = Data.CABINETS[ctx.cabinetId] || Data.CABINETS.sha120;
+      return `<span class="tool-count">${cabinetUsed(cab)}/${cabinetSlots(cab)} мод. · ${cabinetDevCount(cab)} аппаратов</span>`;
+    })() : '';
+
+    return `<h2 class="module-title">${esc(title)}</h2>
+      <div class="toolbar-controls">
+        ${cabSelect}${counts}
+        ${zoomBlock}
+        <span class="toolbar-spacer"></span>
+        <span class="demo-badge" data-tip="Демонстрационные данные; функции Alpha 9–11 не реализованы">ДЕМО · ALPHA8-UX-E</span>
+      </div>`;
+  }
+
+  return { render, toolbar, esc, svg, deviceIllustration, findDev, findDevAnywhere, findCircuit, cabinetDevCount, cabinetSlots, cabinetUsed, setLibFilter, PHASE_COLOR };
+})();
+
+/* ===== app-core.js ===== */
+/* ALPHA8-UX-E · Состояние, навигация, дерево проекта и инспектор.
+   Архитектура унаследована от концепции C (ALPHA8-UX-C), данные — шкаф автоматики. */
+
+const App = (() => {
+  'use strict';
+
+  const initialW = (typeof window !== 'undefined' ? window.innerWidth : 1440);
+  const layerDefaults = {};
+  for (const l of Data.LAYER_DEFS) layerDefaults[l.id] = true;
+
+  const state = {
+    module: 'panel',
+    cabinetId: 'sha120',
+    sel: { kind: 'dev', id: 'q10' },
+    zoom: 1,
+    activeCircuit: null,
+    layers: layerDefaults,
+    dirty: false,
+    expanded: { root: true, sha120: true, 'sha120:r1': true },
+    ui: {
+      variant: 'e1',
+      density: 'standard',
+      railExpanded: initialW >= 1560,
+      leftOpen: initialW >= 1140,
+      rightOpen: initialW >= 1240,
+      leftTab: 'tree',
+      inspTab: 'props',
+      leftW: initialW >= 1560 ? 288 : 240,
+      rightW: initialW >= 1560 ? 316 : 276,
+      focus: false,
+      userLeft: false,
+      userRight: false,
+      userRail: false,
+    },
+    paletteOpen: false,
+    dialog: null,
+    ctxMenu: null,
+    treeQuery: '',
+    libQuery: '',
+    libGroup: 'all',
+  };
+
+  const MODULES = [
+    { id: 'panel', name: 'Щитовая', short: 'Щитовая', icon: 'cabinet' },
+    { id: 'library', name: 'Библиотека оборудования', short: 'Библиотека', icon: 'library' },
+    { id: 'documentation', name: 'Документация', short: 'Документация', icon: 'documentation' },
+    { id: 'uikit', name: 'UI-кит · дизайн-система', short: 'UI-кит', icon: 'uikit' },
+    { id: 'points', name: 'Электроточки', short: 'Электроточки', icon: 'points', demo: true },
+    { id: 'model3d', name: '3D-модель', short: '3D-модель', icon: 'model3d', demo: true },
+    { id: 'routing', name: 'Трассировка', short: 'Трассировка', icon: 'routing', demo: true },
+    { id: 'schematics', name: 'Электрические схемы', short: 'Схемы', icon: 'schematics', demo: true },
+  ];
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function moduleName(id) { const m = MODULES.find(x => x.id === (id || state.module)); return m ? m.name : id; }
+
+  function cabinet() { return Data.CABINETS[state.cabinetId] || Data.CABINETS.sha120; }
+  function findDev(id) { return Views.findDevAnywhere(id); }
+  function findCircuit(id) { return Data.CIRCUITS.find(c => c.id === id) || null; }
+
+  function ctx() {
+    return {
+      module: state.module,
+      sel: state.sel,
+      cabinetId: state.cabinetId,
+      zoom: state.zoom,
+      activeCircuit: state.activeCircuit,
+      layers: state.layers,
+    };
+  }
+
+  function toast(msg, kind) {
+    const box = document.getElementById('toasts');
+    if (!box) return;
+    const t = document.createElement('div');
+    t.className = 'toast ' + (kind || '');
+    t.innerHTML = Icons.get(kind === 'error' ? 'error' : 'check', 14) + '<span></span>';
+    t.lastChild.textContent = msg;
+    box.appendChild(t);
+    setTimeout(() => t.remove(), 3400);
+  }
+
+  function applySelection(kind, id) {
+    if (kind === 'dev') {
+      const f = findDev(id);
+      if (!f) return;
+      state.cabinetId = f.cabinet.id;
+      if (f.dev.circuit) state.activeCircuit = f.dev.circuit;
+    } else if (kind === 'cabinet') {
+      if (Data.CABINETS[id]) state.cabinetId = id;
+    } else if (kind === 'rail') {
+      for (const cab of Object.values(Data.CABINETS)) {
+        if (cab.rails.some(r => r.id === id)) { state.cabinetId = cab.id; break; }
+      }
+    } else if (kind === 'circuit') {
+      const c = findCircuit(id);
+      if (!c) return;
+      state.activeCircuit = id;
+      if (Data.CABINETS[c.cabinet]) state.cabinetId = c.cabinet;
+    }
+    state.sel = { kind, id };
+    state.ui.inspTab = 'props';
+    reveal(kind, id);
+  }
+
+  function reveal(kind, id) {
+    const ex = state.expanded;
+    ex.root = true;
+    if (kind === 'dev') {
+      const f = findDev(id);
+      if (f) { ex[f.cabinet.id] = true; ex[f.cabinet.id + ':' + f.rail.id] = true; }
+    } else if (kind === 'cabinet') { ex[id] = true; }
+    else if (kind === 'rail') {
+      for (const cab of Object.values(Data.CABINETS)) {
+        if (cab.rails.some(r => r.id === id)) { ex[cab.id] = true; ex[cab.id + ':' + id] = true; break; }
+      }
+    }
+    else if (kind === 'circuit') {
+      const c = findCircuit(id);
+      const f = c && findDev(c.fromDev);
+      if (f) { ex[f.cabinet.id] = true; ex[f.cabinet.id + ':' + f.rail.id] = true; }
+    }
+  }
+
+  function select(kind, id) {
+    applySelection(kind, id);
+    api.rerender();
+  }
+
+  function navigateTo(kind, id, opts) {
+    opts = opts || {};
+    if (kind === 'building') return;
+    applySelection(kind, id);
+    if (kind === 'dev' || kind === 'cabinet' || kind === 'rail' || kind === 'circuit') state.module = 'panel';
+    else if (kind === 'catalog') state.module = 'library';
+    api.rerender();
+  }
+
+  function setCabinetInternal(cid) {
+    const cab = Data.CABINETS[cid];
+    if (!cab) return;
+    state.cabinetId = cid;
+    if (state.sel) {
+      if (state.sel.kind === 'dev' && !Views.findDev(cid, state.sel.id)) state.sel = null;
+      else if (state.sel.kind === 'cabinet' && state.sel.id !== cid) state.sel = null;
+      else if (state.sel.kind === 'circuit') {
+        const c = findCircuit(state.sel.id);
+        if (!c || c.cabinet !== cid) state.sel = null;
+      }
+    }
+    if (state.activeCircuit) {
+      const c = findCircuit(state.activeCircuit);
+      if (!c || c.cabinet !== cid) state.activeCircuit = null;
+    }
+  }
+
+  // ---------- Дерево проекта ----------
+  function treeNode(opts) {
+    const selCls = opts.selected ? 'sel' : '';
+    const ctxCls = opts.active ? 'active-ctx' : '';
+    const caret = opts.hasChildren
+      ? `<button class="caret-btn" data-tree-caret="${esc(opts.key)}" aria-label="${opts.open ? 'Свернуть' : 'Развернуть'}" aria-expanded="${opts.open ? 'true' : 'false'}">${Icons.get(opts.open ? 'chevronDown' : 'chevronRight', 12)}</button>`
+      : '<span class="caret-sp"></span>';
+    return `<div class="tree-row depth-${opts.depth}"><div class="t-node ${selCls} ${ctxCls}" data-tree-node="${esc(opts.kind)}" data-id="${esc(opts.id)}" title="${esc(opts.title || opts.name)}">
+      ${caret}<span class="t-ico"${opts.color ? ` style="color:${opts.color}"` : ''}>${Icons.get(opts.icon || 'file', 13)}</span>
+      <span class="nm">${esc(opts.name)}</span>${opts.meta ? `<span class="meta">${esc(opts.meta)}</span>` : ''}
+    </div></div>`;
+  }
+
+  function renderTree() {
+    const ex = state.expanded;
+    const sel = state.sel;
+    const q = (state.treeQuery || '').trim().toLowerCase();
+    const match = (s) => !q || String(s).toLowerCase().includes(q);
+    const parts = ['<div class="tree" role="tree" aria-label="Дерево проекта">'];
+    parts.push(treeNode({ depth: 0, kind: 'project', id: 'project', key: 'root', icon: 'folder', name: Data.state.project.name, hasChildren: true, open: !!ex.root }));
+    if (ex.root) {
+      for (const cab of Object.values(Data.CABINETS)) {
+        const cabOpen = !!ex[cab.id];
+        const devCount = Views.cabinetDevCount(cab);
+        const cabMatch = match(cab.name) || match(cab.kind) || cab.rails.some(r => match(r.name) || r.devices.some(d => match(d.ref) || match(d.name) || match(d.params)));
+        if (q && !cabMatch) continue;
+        parts.push(treeNode({ depth: 1, kind: 'cabinet', id: cab.id, key: cab.id, icon: 'cabinet', name: cab.name, meta: `${Views.cabinetUsed(cab)}/${Views.cabinetSlots(cab)}`, hasChildren: true, open: cabOpen || !!q, active: cab.id === state.cabinetId, title: cab.kind }));
+        if (!(cabOpen || !!q)) continue;
+        for (const rail of cab.rails) {
+          const rKey = cab.id + ':' + rail.id;
+          const rOpen = !!ex[rKey] || !!q;
+          const railMatch = match(rail.name) || rail.devices.some(d => match(d.ref) || match(d.name) || match(d.params));
+          if (q && !railMatch) continue;
+          const used = rail.devices.reduce((a, d) => a + d.mw, 0);
+          parts.push(treeNode({ depth: 2, kind: 'rail', id: rail.id, key: rKey, icon: 'duct', name: rail.name, meta: `${used}/${rail.slots}`, hasChildren: rail.devices.length > 0, open: rOpen }));
+          if (!rOpen) continue;
+          for (const d of rail.devices) {
+            if (q && !(match(d.ref) || match(d.name) || match(d.params))) continue;
+            const selD = sel && sel.kind === 'dev' && sel.id === d.id;
+            const k = Data.KINDS[d.kind] || Data.KINDS.breaker;
+            parts.push(treeNode({ depth: 3, kind: 'dev', id: d.id, key: d.id, icon: 'module', color: k.color, name: (d.ref ? d.ref + ' · ' : '') + d.name, title: d.name + ' — ' + d.params, selected: selD, meta: d.mw + 'м' }));
+          }
+        }
+      }
+      if (!parts.some((p, i) => i > 1 && p.includes('depth-1'))) {
+        parts.push('<div class="pane-hint" style="padding:8px 4px">Ничего не найдено по фильтру.</div>');
+      }
+    }
+    parts.push('</div>');
+    return parts.join('');
+  }
+
+  // ---------- Инспектор ----------
+  function field(label, control) {
+    return `<label class="f-label">${esc(label)}</label><div class="f-ctl">${control}</div>`;
+  }
+  function inputHtml(fieldName, value, placeholder) {
+    return `<input class="input" data-insp="${esc(fieldName)}" value="${esc(value || '')}" placeholder="${esc(placeholder || '')}">`;
+  }
+  function badges(text, cls) { return `<span class="badge ${cls || ''}">${esc(text)}</span>`; }
+  function linkBtn(kind, id, label, icon) {
+    return `<button class="link-btn" data-goto="${esc(kind)}" data-id="${esc(id)}">${Icons.get(icon || 'link', 13)}<span>${esc(label)}</span></button>`;
+  }
+  function demoNote(text) { return `<div class="demo-note">${esc(text || 'Демо-данные · изменения сохраняются только в памяти прототипа до перезагрузки.')}</div>`; }
+
+  function propsEmpty() {
+    const cabs = Object.values(Data.CABINETS);
+    const totalSlots = cabs.reduce((a, c) => a + Views.cabinetSlots(c), 0);
+    const totalUsed = cabs.reduce((a, c) => a + Views.cabinetUsed(c), 0);
+    return `<div class="inspector-section">
+      <div class="insp-title">Проект «${esc(Data.state.project.name)}»</div>
+      <div class="proj-stats">
+        <div><b>${cabs.length}</b><span>шкафа</span></div><div><b>${totalUsed}</b><span>модулей занято</span></div>
+        <div><b>${totalSlots}</b><span>ёмкость</span></div>
+        <div><b>${Data.CIRCUITS.length}</b><span>линий</span></div><div><b>${Data.CATALOG.length}</b><span>каталог</span></div>
+        <div><b>${Data.KINDS ? Object.keys(Data.KINDS).length : 0}</b><span>типов аппаратов</span></div>
+      </div>
+      <p class="insp-hint">Выберите аппарат, рейку, шкаф или линию в дереве либо на полотне — здесь появятся его свойства. Контекст выбора сохраняется при переключении модулей.</p>
+      ${demoNote()}
+    </div>`;
+  }
+
+  function inspectDev(f) {
+    const d = f.dev;
+    const k = Data.KINDS[d.kind] || Data.KINDS.breaker;
+    const c = d.circuit ? findCircuit(d.circuit) : null;
+    const circuits = Data.CIRCUITS.filter(x => x.cabinet === f.cabinet.id);
+    return `<div class="inspector-section">
+      <div class="insp-title">${Icons.get('module', 14)} ${esc(k.label)}</div>
+      <div class="fields">
+        ${field('Обозначение', badges(d.ref || d.id, 'accent'))}
+        ${field('Название', inputHtml('name', d.name))}
+        ${field('Параметры', inputHtml('params', d.params))}
+        ${field('Тип', badges(k.short + ' · ' + d.mw + ' мод.'))}
+        ${field('Полюсов', badges(String(d.pole || 1)))}
+        ${field('Расположение', badges(f.cabinet.name + ' · ' + f.rail.name.replace(/^Рейка \d+ · /, '')))}
+        ${field('Линия', `<select class="input" data-insp="circuit"><option value="">— не задана —</option>${circuits.map(x => `<option value="${x.id}" ${d.circuit === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)}
+        ${field('Комментарий', `<textarea class="input" rows="2" data-insp="comment" placeholder="Демо-комментарий">${esc(d.comment || '')}</textarea>`)}
+      </div>
+      <div class="insp-block"><div class="h-label">Визуализация</div><div style="display:flex;justify-content:center;padding:6px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-ctl)">${Views.deviceIllustration(d.kind, 96)}</div></div>
+      ${c ? `<div class="insp-block"><div class="h-label">Связь с линией</div>${linkBtn('circuit', c.id, c.name, 'routing')}<div class="insp-sub">Кабель: ${esc(c.cable === '—' ? 'не задан' : c.cable)} · длина ${c.len != null ? c.len + ' м' : '—'} · нагрузка ${c.load.toFixed(1)} кВт (демо)</div></div>` : '<div class="insp-sub" style="margin-top:8px">Линия не назначена.</div>'}
+      <div class="insp-actions">
+        <button class="btn" data-goto="cabinet" data-id="${f.cabinet.id}">${Icons.get('cabinet', 13)} Шкаф</button>
+        <button class="btn" data-doc-action="spec">${Icons.get('documentation', 13)} В спецификацию</button>
+      </div>
+      ${demoNote()}
+    </div>`;
+  }
+
+  function inspectCabinet(cab) {
+    const circuits = Data.CIRCUITS.filter(c => c.cabinet === cab.id);
+    const used = Views.cabinetUsed(cab), slots = Views.cabinetSlots(cab);
+    return `<div class="inspector-section">
+      <div class="insp-title">${Icons.get('cabinet', 14)} Шкаф</div>
+      <div class="fields">
+        ${field('Название', badges(cab.name, 'accent'))}
+        ${field('Назначение', badges(cab.kind))}
+        ${field('Ёмкость', badges(slots + ' DIN-модулей'))}
+        ${field('Занято', badges(used + ' мод. · ' + Math.round(used / slots * 100) + '%'))}
+        ${field('Реек / аппаратов', badges(cab.rails.length + ' / ' + Views.cabinetDevCount(cab)))}
+        ${field('Линий', badges(String(circuits.length)))}
+      </div>
+      <div class="insp-block"><div class="h-label">Линии шкафа</div>${circuits.length ? circuits.map(c => `<button class="link-btn" data-sel="circuit" data-id="${c.id}">${Icons.get('routing', 13)}<span>${esc(c.name)}</span><em>${esc(c.phase || '')}</em></button>`).join('') : '<div class="insp-sub">Линии не заданы (демо).</div>'}</div>
+      <div class="insp-actions"><button class="btn primary" data-goto="cabinet" data-id="${cab.id}">${Icons.get('cabinet', 13)} Открыть Щитовую</button><button class="btn" data-doc-action="spec">${Icons.get('documentation', 13)} Спецификация</button></div>
+      ${demoNote('Демонстрационный шкаф; состав и параметры условные.')}
+    </div>`;
+  }
+
+  function inspectRail(cab, rail) {
+    const used = rail.devices.reduce((a, d) => a + d.mw, 0);
+    return `<div class="inspector-section">
+      <div class="insp-title">${Icons.get('duct', 14)} Рейка</div>
+      <div class="fields">
+        ${field('Название', badges(rail.name, 'accent'))}
+        ${field('Шкаф', badges(cab.name))}
+        ${field('Ёмкость', badges(rail.slots + ' мод. · ' + Math.round(rail.slots * 17.5) + ' мм'))}
+        ${field('Занято', badges(used + ' мод.'))}
+        ${field('Аппаратов', badges(String(rail.devices.length)))}
+        ${field('Проводка', badges(rail.wiring === 'comb' ? 'гребёнка' : rail.wiring === 'bus' ? 'шина фаз' : 'точечная (демо)'))}
+      </div>
+      <div class="insp-block"><div class="h-label">Аппараты (${rail.devices.length})</div>
+        ${rail.devices.map(d => `<button class="link-btn" data-sel="dev" data-id="${d.id}">${Icons.get('module', 13)}<span>${esc((d.ref || d.id) + ' · ' + d.name)}</span><em>${d.mw}м</em></button>`).join('')}
+      </div>
+      ${demoNote('Рейка DIN 35 мм, условное исполнение (демо).')}
+    </div>`;
+  }
+
+  function inspectCircuit(c) {
+    const cab = Data.CABINETS[c.cabinet];
+    const f = c.fromDev ? findDev(c.fromDev) : null;
+    const dev = f ? f.dev : null;
+    return `<div class="inspector-section">
+      <div class="insp-title">${Icons.get('routing', 14)} Линия группы</div>
+      <div class="fields">
+        ${field('Название', inputHtml('name', c.name))}
+        ${field('Шкаф', badges(cab ? cab.name : '—'))}
+        ${field('Аппарат', dev ? `<button class="link-btn compact" data-sel="dev" data-id="${dev.id}">${Icons.get('module', 13)}<span>${esc((dev.ref || dev.id) + ' · ' + dev.name)}</span></button>` : badges('—'))}
+        ${field('Кабель (демо)', inputHtml('cable', c.cable === '—' ? '' : c.cable, 'не задано'))}
+        ${field('Длина, м (демо)', `<input class="input" type="number" min="0" step="1" data-insp="len" value="${c.len != null ? c.len : ''}">`)}
+        ${field('Фаза / нагрузка', badges((c.phase || '—') + ' · ' + c.load.toFixed(1) + ' кВт'))}
+      </div>
+      <div class="insp-actions"><button class="btn primary" data-goto="cabinet" data-id="${c.cabinet}">${Icons.get('cabinet', 13)} Шкаф</button></div>
+      ${demoNote('Параметры линии условные (демо).')}
+    </div>`;
+  }
+
+  function inspectCatalog(c) {
+    const k = Data.KINDS[c.kind] || Data.KINDS.breaker;
+    const specRows = Object.entries(c.specs || {}).map(([key, val]) => field(key, badges(val))).join('');
+    return `<div class="inspector-section">
+      <div class="insp-title">${Icons.get('library', 14)} Позиция каталога</div>
+      <div style="display:flex;justify-content:center;padding:8px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-ctl);margin-bottom:10px">${Views.deviceIllustration(c.kind, 108)}</div>
+      <div class="fields">
+        ${field('Название', badges(c.name))}
+        ${field('Тип', badges(k.label))}
+        ${field('Параметры', badges(c.params))}
+        ${specRows}
+      </div>
+      <p class="insp-hint">Демонстрационная позиция каталога. Добавление в проект и подбор по характеристикам не реализованы.</p>
+      ${demoNote('Каталог условный: без артикулов, производителей и подтверждённых SKU.')}
+    </div>`;
+  }
+
+  function renderRelations() {
+    const sel = state.sel;
+    if (!sel) {
+      return `<div class="inspector-section"><div class="insp-title">${Icons.get('link', 14)} Связи проекта</div>
+        <p class="insp-hint">Выберите аппарат, шкаф или линию — здесь появятся связи: шкаф, рейка, линия и переходы между модулями.</p>
+        <div class="insp-block"><div class="h-label">Линии проекта</div>${Data.CIRCUITS.map(c => `<button class="link-btn" data-goto="circuit" data-id="${c.id}">${Icons.get('routing', 13)}<span>${esc(c.name)}</span><em>${esc(c.phase || '')}</em></button>`).join('')}</div>${demoNote()}</div>`;
+    }
+    if (sel.kind === 'dev') {
+      const f = findDev(sel.id);
+      if (!f) return '';
+      const c = f.dev.circuit ? findCircuit(f.dev.circuit) : null;
+      return `<div class="inspector-section"><div class="insp-title">${Icons.get('link', 14)} Связи аппарата</div>
+        <div class="rel-node"><b>${esc((f.dev.ref || f.dev.id) + ' · ' + f.dev.name)}</b><span>${esc(f.cabinet.name)} · ${esc(f.rail.name)}</span></div>
+        <div class="h-label">Рейка</div>${linkBtn('rail', f.rail.id, f.rail.name, 'duct')}
+        ${c ? `<div class="rel-arrow">${Icons.get('link', 14)} Линия</div><button class="rel-card" data-goto="circuit" data-id="${c.id}"><b>${esc(c.name)}</b><span>${esc(c.cable)} · ${c.phase || ''} · ${c.load.toFixed(1)} кВт</span></button>` : '<p class="insp-hint">Линия не назначена (демо).</p>'}
+        <div class="insp-actions"><button class="btn" data-goto="cabinet" data-id="${f.cabinet.id}">${Icons.get('cabinet', 13)} Шкаф</button></div></div>`;
+    }
+    if (sel.kind === 'cabinet') {
+      const cab = Data.CABINETS[sel.id];
+      if (!cab) return '';
+      return `<div class="inspector-section"><div class="insp-title">${Icons.get('link', 14)} Связи шкафа</div>
+        <div class="rel-node"><b>${esc(cab.name)}</b><span>${esc(cab.kind)}</span></div>
+        <div class="h-label">Рейки (${cab.rails.length})</div>
+        ${cab.rails.map(r => `<button class="link-btn" data-goto="rail" data-id="${r.id}" data-cab="${cab.id}">${Icons.get('duct', 13)}<span>${esc(r.name)}</span><em>${r.devices.length}</em></button>`).join('')}
+        <div class="h-label">Линии (${Data.CIRCUITS.filter(c => c.cabinet === cab.id).length})</div>
+        ${Data.CIRCUITS.filter(c => c.cabinet === cab.id).map(c => `<button class="link-btn" data-goto="circuit" data-id="${c.id}">${Icons.get('routing', 13)}<span>${esc(c.name)}</span><em>${esc(c.phase || '')}</em></button>`).join('')}
+      </div>`;
+    }
+    if (sel.kind === 'rail') {
+      for (const cab of Object.values(Data.CABINETS)) {
+        const rail = cab.rails.find(r => r.id === sel.id);
+        if (rail) {
+          return `<div class="inspector-section"><div class="insp-title">${Icons.get('link', 14)} Связи рейки</div>
+            <div class="rel-node"><b>${esc(rail.name)}</b><span>${esc(cab.name)}</span></div>
+            <div class="insp-actions"><button class="btn" data-goto="cabinet" data-id="${cab.id}">${Icons.get('cabinet', 13)} Шкаф</button></div></div>`;
+        }
+      }
+    }
+    if (sel.kind === 'circuit') {
+      const c = findCircuit(sel.id);
+      if (!c) return '';
+      const f = c.fromDev ? findDev(c.fromDev) : null;
+      return `<div class="inspector-section"><div class="insp-title">${Icons.get('link', 14)} Связи линии</div>
+        <div class="rel-node"><b>${esc(c.name)}</b><span>${esc((Data.CABINETS[c.cabinet] || {}).name || '')} · ${esc(c.cable || 'кабель не задан')}</span></div>
+        ${f ? `<div class="h-label">Источник</div><button class="rel-card" data-goto="dev" data-id="${f.dev.id}"><b>${esc((f.dev.ref || f.dev.id) + ' · ' + f.dev.name)}</b><span>${esc(f.rail.name)}</span></button>` : ''}
+        <div class="insp-actions"><button class="btn" data-goto="cabinet" data-id="${c.cabinet}">${Icons.get('cabinet', 13)} Шкаф</button></div></div>`;
+    }
+    if (sel.kind === 'catalog') {
+      const c = Data.CATALOG.find(x => x.id === sel.id);
+      if (c) return inspectCatalog(c);
+    }
+    return '';
+  }
+
+  function renderLayers() {
+    return `<div class="inspector-section"><div class="insp-title">${Icons.get('layers', 14)} Слои полотна</div>
+      <div class="layer-list">${Data.LAYER_DEFS.map(l => `<label class="layer-row"><input type="checkbox" data-layer="${l.id}" ${state.layers[l.id] ? 'checked' : ''}><span class="layer-text"><b>${esc(l.label)}</b><em>${esc(l.hint)}</em></span></label>`).join('')}</div>
+      <p class="insp-hint">Слои применяются к рабочему полотну активного модуля (демо). Скрытие слоя не удаляет данные.</p>
+      ${demoNote('Видимость слоёв — реальное взаимодействие прототипа; настройки не сохраняются после перезагрузки.')}
+    </div>`;
+  }
+
+  function renderInspector() {
+    const tab = state.ui.inspTab;
+    if (tab === 'layers') return renderLayers();
+    if (tab === 'relations') return renderRelations();
+    const sel = state.sel;
+    if (!sel) return propsEmpty();
+    if (sel.kind === 'dev') { const f = findDev(sel.id); return f ? inspectDev(f) : propsEmpty(); }
+    if (sel.kind === 'cabinet') { const cab = Data.CABINETS[sel.id]; return cab ? inspectCabinet(cab) : propsEmpty(); }
+    if (sel.kind === 'circuit') { const c = findCircuit(sel.id); return c ? inspectCircuit(c) : propsEmpty(); }
+    if (sel.kind === 'catalog') { const c = Data.CATALOG.find(x => x.id === sel.id); return c ? inspectCatalog(c) : propsEmpty(); }
+    if (sel.kind === 'rail') {
+      for (const cab of Object.values(Data.CABINETS)) {
+        const rail = cab.rails.find(r => r.id === sel.id);
+        if (rail) return inspectRail(cab, rail);
+      }
+    }
+    return propsEmpty();
+  }
+
+  function selLabel() {
+    const sel = state.sel;
+    if (!sel) return 'Ничего не выбрано';
+    if (sel.kind === 'dev') { const f = findDev(sel.id); return f ? (f.dev.name + ' · ' + f.cabinet.name) : sel.id; }
+    if (sel.kind === 'cabinet') { const c = Data.CABINETS[sel.id]; return c ? 'Шкаф ' + c.name : sel.id; }
+    if (sel.kind === 'circuit') { const c = findCircuit(sel.id); return c ? c.name : sel.id; }
+    if (sel.kind === 'catalog') { const c = Data.CATALOG.find(x => x.id === sel.id); return c ? c.name : sel.id; }
+    if (sel.kind === 'rail') return 'Рейка ' + sel.id;
+    return sel.id;
+  }
+
+  // ---------- Поиск ----------
+  function searchItems(q) {
+    const s = (q || '').trim().toLowerCase();
+    if (!s) return [];
+    const out = [];
+    for (const cab of Object.values(Data.CABINETS)) {
+      if ((cab.name + ' ' + cab.kind).toLowerCase().includes(s)) out.push({ kind: 'Шкаф', label: cab.name + ' · ' + cab.kind, go: () => navigateTo('cabinet', cab.id) });
+      for (const r of cab.rails) {
+        if (r.name.toLowerCase().includes(s)) out.push({ kind: 'Рейка', label: cab.name + ' · ' + r.name, go: () => { state.cabinetId = cab.id; api.rerender(); } });
+        for (const d of r.devices) {
+          if ((d.name + ' ' + d.params + ' ' + (d.ref || '')).toLowerCase().includes(s)) {
+            out.push({ kind: 'Аппарат', label: (d.ref ? d.ref + ' · ' : '') + d.name + ' · ' + cab.name, go: () => navigateTo('dev', d.id) });
+          }
+        }
+      }
+    }
+    for (const c of Data.CIRCUITS) {
+      if ((c.name + ' ' + c.cable + ' ' + (c.phase || '')).toLowerCase().includes(s)) {
+        out.push({ kind: 'Линия', label: c.name + ' · ' + c.cable, go: () => navigateTo('circuit', c.id) });
+      }
+    }
+    for (const c of Data.CATALOG) {
+      if ((c.name + ' ' + c.params + ' ' + (Data.KINDS[c.kind] || {}).label).toLowerCase().includes(s)) {
+        out.push({ kind: 'Каталог', label: c.name + ' · ' + c.params, go: () => navigateTo('catalog', c.id) });
+      }
+    }
+    return out.slice(0, 16);
+  }
+
+  const api = {
+    state, MODULES, esc, moduleName, ctx, toast,
+    cabinet, findDev, findCircuit,
+    applySelection, select, navigateTo, setCabinetInternal,
+    renderTree, renderInspector, selLabel, searchItems,
+  };
+  return api;
+})();
+
+/* ===== app-ui.js ===== */
+/* ALPHA8-UX-E · Оболочка приложения: компоновка, события, поиск, панели, адаптивность.
+   Экспериментальный прототип. Данные условные, изменения — только в памяти до перезагрузки. */
+
+(() => {
+  'use strict';
+
+  const state = App.state;
+  const esc = App.esc;
+  let palItems = [];
+  let palIdx = 0;
+  let lastWidth = window.innerWidth;
+
+  function el(id) { return document.getElementById(id); }
+
+  function moduleTitle(id) {
+    const m = App.MODULES.find(x => x.id === id);
+    return m ? m.name : id;
+  }
+
+  // Логотип «Точно»: самодостаточный SVG-знак (см. отчёт: исходный файл логотипа
+  // в репозитории не найден; знак — согласуемая заглушка в фирменной стилистике).
+  const LOGO_MARK = `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+    <rect width="22" height="22" rx="5" fill="var(--accent)"/>
+    <rect x="4.6" y="5.6" width="12.8" height="2.7" rx="1.35" fill="#fff"/>
+    <rect x="9.65" y="5.6" width="2.7" height="10.8" rx="1.35" fill="#fff"/>
+    <circle cx="16.2" cy="15.6" r="2.6" fill="none" stroke="#fff" stroke-width="1.3"/>
+    <path d="M16.2 14.1v3M14.7 15.6h3" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/>
+  </svg>`;
+
+  function captureScroll() {
+    const out = {};
+    for (const id of ['leftBody', 'rightBody', 'canvasScroll']) {
+      const n = el(id);
+      if (n) out[id] = { top: n.scrollTop, left: n.scrollLeft };
+    }
+    return out;
+  }
+  function restoreScroll(st, resetCanvas) {
+    if (!st) return;
+    for (const id of ['leftBody', 'rightBody']) {
+      const s = st[id]; const n = el(id);
+      if (s && n) n.scrollTop = s.top;
+    }
+    const c = el('canvasScroll'); const cs = st.canvasScroll;
+    if (c && cs) {
+      if (resetCanvas) { c.scrollTop = 0; c.scrollLeft = 0; }
+      else { c.scrollTop = cs.top; c.scrollLeft = cs.left; }
+    }
+  }
+
+  // ---------- Разметка оболочки ----------
+  function leftContent() {
+    if (state.ui.leftTab === 'catalog') {
+      return `<div class="pane-toolbar"><span class="pane-title">Каталог оборудования</span><span class="demo-badge">ДЕМО</span></div>
+        ${Views.library(App.ctx(), true)}
+        <p class="pane-hint">Условные позиции без артикулов и производителей. Добавление в проект не реализовано.</p>`;
+    }
+    return `<div class="pane-toolbar"><span class="pane-title">Структура проекта</span><span class="pane-note">демо-проект</span></div>
+      <div class="tree-filter-wrap tree-filter">${Icons.get('search', 13)}<input class="input" id="treeQuery" placeholder="Фильтр дерева…" value="${esc(state.treeQuery || '')}" aria-label="Фильтр дерева проекта"></div>
+      ${App.renderTree()}`;
+  }
+
+  function shellHtml() {
+    const ui = state.ui;
+    const ctx = App.ctx();
+    const focus = ui.focus;
+    const railW = ui.railExpanded ? 184 : 48;
+    const styleVars = `--rail-w:${railW}px;--left-w:${ui.leftOpen ? ui.leftW : 0}px;--right-w:${ui.rightOpen ? ui.rightW : 0}px;`;
+
+    const rail = `<nav class="rail ${ui.railExpanded ? 'expanded' : ''}" aria-label="Модули проекта">
+      <div class="rail-items">
+        ${App.MODULES.map(m => `<button class="rail-btn ${state.module === m.id ? 'active' : ''}" data-module="${m.id}" data-tip="${esc(m.name)}${m.demo ? ' · демо Alpha 9–11' : ''}" aria-pressed="${state.module === m.id ? 'true' : 'false'}">
+          <span class="rail-ico">${Icons.get(m.icon, 18)}</span>
+          <span class="rail-lbl">${esc(m.short || m.name)}</span>
+          ${m.demo ? '<span class="rail-demo">ДЕМО</span>' : ''}
+        </button>`).join('')}
+      </div>
+      <div class="rail-foot">
+        <button class="rail-toggle" data-rail-toggle aria-label="${ui.railExpanded ? 'Свернуть меню модулей' : 'Развернуть меню модулей'}">
+          ${Icons.get(ui.railExpanded ? 'chevronLeft' : 'chevronRight', 14)}
+          <span class="rail-lbl">Свернуть меню</span>
+        </button>
+      </div>
+    </nav>`;
+
+    const left = ui.leftOpen ? `<aside class="dock left" id="leftDock" style="flex-basis:${ui.leftW}px;width:${ui.leftW}px" aria-label="Панель проекта">
+      <div class="dock-head">
+        <div class="dock-tabs" role="tablist" aria-label="Разделы левой панели">
+          <button class="dock-tab ${ui.leftTab === 'tree' ? 'active' : ''}" data-left-tab="tree" role="tab" aria-selected="${ui.leftTab === 'tree'}">${Icons.get('tree', 13)}<span>Проект</span></button>
+          <button class="dock-tab ${ui.leftTab === 'catalog' ? 'active' : ''}" data-left-tab="catalog" role="tab" aria-selected="${ui.leftTab === 'catalog'}">${Icons.get('library', 13)}<span>Каталог</span></button>
+        </div>
+        <button class="icon-btn" data-collapse="left" data-tip="Свернуть панель проекта" aria-label="Свернуть панель проекта">${Icons.get('chevronLeft', 14)}</button>
+      </div>
+      <div class="dock-body" id="leftBody">${leftContent()}</div>
+      <div class="resize-handle" data-resize="left" title="Изменить ширину панели" role="separator" aria-orientation="vertical"></div>
+    </aside>` : '';
+
+    const right = ui.rightOpen ? `<aside class="dock right" id="rightDock" style="flex-basis:${ui.rightW}px;width:${ui.rightW}px" aria-label="Инспектор">
+      <div class="dock-head">
+        <div class="dock-tabs" role="tablist" aria-label="Разделы инспектора">
+          <button class="dock-tab ${ui.inspTab === 'props' ? 'active' : ''}" data-insp-tab="props" role="tab" aria-selected="${ui.inspTab === 'props'}">${Icons.get('inspector', 13)}<span>Свойства</span></button>
+          <button class="dock-tab ${ui.inspTab === 'relations' ? 'active' : ''}" data-insp-tab="relations" role="tab" aria-selected="${ui.inspTab === 'relations'}">${Icons.get('link', 13)}<span>Связи</span></button>
+          <button class="dock-tab ${ui.inspTab === 'layers' ? 'active' : ''}" data-insp-tab="layers" role="tab" aria-selected="${ui.inspTab === 'layers'}">${Icons.get('layers', 13)}<span>Слои</span></button>
+        </div>
+        <div class="dock-head-actions">
+          <button class="icon-btn" data-collapse="right" data-tip="Свернуть инспектор" aria-label="Свернуть инспектор">${Icons.get('chevronRight', 14)}</button>
+        </div>
+      </div>
+      <div class="dock-body inspector" id="rightBody">${App.renderInspector()}</div>
+      <div class="resize-handle right" data-resize="right" title="Изменить ширину инспектора" role="separator" aria-orientation="vertical"></div>
+    </aside>` : '';
+
+    const edgeLeft = (!ui.leftOpen && !focus) ? `<button class="edge-restore left" data-restore="left" aria-label="Показать панель проекта">${Icons.get('tree', 14)}<span>Проект</span></button>` : '';
+    const edgeRight = (!ui.rightOpen && !focus) ? `<button class="edge-restore right" data-restore="right" aria-label="Показать инспектор">${Icons.get('inspector', 14)}<span>Инспектор</span></button>` : '';
+
+    const topbar = `<header class="topbar">
+      <div class="brand" title="Точно · DIN Studio · прототип ALPHA8-UX-E">
+        ${LOGO_MARK}
+        <span class="brand-name">Точно</span>
+        <span class="brand-sub">DIN Studio · ALPHA8-UX-E</span>
+      </div>
+      <button class="search-trigger" data-action="palette" title="Поиск по проекту и каталогу (Ctrl+K)">
+        ${Icons.get('search', 14)}<span class="stxt">Поиск: шкафы, аппараты, линии, каталог…</span><kbd>Ctrl K</kbd>
+      </button>
+      <div class="top-actions">
+        <span class="seg" role="group" aria-label="Вариант дизайн-системы">
+          <button class="seg-btn ${ui.variant === 'e1' ? 'active' : ''}" data-variant="e1" data-tip="Вариант E1 · светлый минималистичный инженерный" aria-pressed="${ui.variant === 'e1'}">E1<span class="seg-lbl"> · миним.</span></button>
+          <button class="seg-btn ${ui.variant === 'e2' ? 'active' : ''}" data-variant="e2" data-tip="Вариант E2 · светлый контрастный профессиональный" aria-pressed="${ui.variant === 'e2'}">E2<span class="seg-lbl"> · контр.</span></button>
+        </span>
+        <span class="seg" role="group" aria-label="Плотность интерфейса">
+          <button class="seg-btn ${ui.density === 'standard' ? 'active' : ''}" data-density="standard" data-tip="Стандартный режим" aria-pressed="${ui.density === 'standard'}">${Icons.get('density', 13)}<span class="seg-lbl"> Стандарт</span></button>
+          <button class="seg-btn ${ui.density === 'compact' ? 'active' : ''}" data-density="compact" data-tip="Компактный режим" aria-pressed="${ui.density === 'compact'}">${Icons.get('density', 13)}<span class="seg-lbl"> Компакт</span></button>
+        </span>
+        <button class="top-btn ${focus ? 'active' : ''}" data-action="focus" data-tip="Режим фокусировки: скрыть панели">${Icons.get(focus ? 'exitFocus' : 'focus', 14)}<span>${focus ? 'Выйти из фокуса' : 'Фокус'}</span></button>
+        <button class="top-btn" data-action="about" data-tip="О прототипе" aria-label="О прототипе">${Icons.get('info', 14)}</button>
+      </div>
+    </header>`;
+
+    const main = `<div class="main">
+      <div class="module-bar" id="moduleBar">${Views.toolbar(state.module, ctx)}</div>
+      <div class="canvas-wrap" id="canvasWrap">
+        <div class="canvas-scroll" id="canvasScroll">
+          <div class="canvas-host">${Views.render(state.module, ctx)}</div>
+        </div>
+      </div>
+    </div>`;
+
+    const cab = App.cabinet();
+    const status = `<footer class="statusbar">
+      <span class="st">${Icons.get('folder', 12)} ${esc(Data.state.project.name)}</span>
+      <span class="st"><span class="st-strong">${esc(moduleTitle(state.module))}</span></span>
+      <span class="st">${esc(cab.name)} · ${Views.cabinetUsed(cab)}/${Views.cabinetSlots(cab)} мод.</span>
+      <span class="st grow">${Icons.get('link', 12)} ${esc(App.selLabel())}</span>
+      <span class="st mono">масштаб ${Math.round(state.zoom * 100)}% · 1 мод. = 17,5 мм</span>
+      <span class="st demo">ДЕМО · данные условные</span>
+    </footer>`;
+
+    return `<div class="app ${focus ? 'focus' : ''}" style="${styleVars}">
+      ${topbar}
+      <div class="shell">
+        ${rail}${edgeLeft}${left}${main}${right}${edgeRight}
+      </div>
+      ${status}
+    </div>`;
+  }
+
+  function applyVariant() {
+    document.documentElement.dataset.variant = state.ui.variant;
+    document.documentElement.dataset.density = state.ui.density;
+  }
+
+  function applyLayers() {
+    const wrap = el('canvasWrap');
+    if (!wrap) return;
+    const L = state.layers;
+    wrap.classList.toggle('hide-grid', !L.grid);
+    wrap.classList.toggle('hide-guides', !L.guides);
+    wrap.classList.toggle('hide-rulers', !L.rulers);
+    wrap.classList.toggle('hide-labels', !L.labels);
+    wrap.classList.toggle('hide-wires', !L.wires);
+    wrap.classList.toggle('hide-ducts', !L.ducts);
+  }
+
+  function renderAll(opts) {
+    const app = el('app');
+    if (!app) return;
+    applyVariant();
+    const prev = captureScroll();
+    app.innerHTML = shellHtml();
+    restoreScroll(prev, opts && opts.resetCanvas);
+    applyLayers();
+    if (state.dialog) renderDialog();
+    if (state.ctxMenu) renderCtxMenu();
+  }
+  App.rerender = renderAll;
+
+  // ---------- Навигация ----------
+  function setModule(id) {
+    if (state.module === id) return;
+    state.module = id;
+    renderAll({ resetCanvas: true });
+  }
+
+  function handleTreeClick(node) {
+    const kind = node.dataset.treeNode;
+    const id = node.dataset.id;
+    const ex = state.expanded;
+    if (kind === 'project') { ex.root = !ex.root; renderAll(); return; }
+    if (kind === 'cabinet') { App.select('cabinet', id); return; }
+    if (kind === 'rail') {
+      // Рейка: определить шкаф по id
+      for (const cab of Object.values(Data.CABINETS)) {
+        if (cab.rails.some(r => r.id === id)) { App.select('rail', id); return; }
+      }
+      return;
+    }
+    if (kind === 'dev') { App.select('dev', id); return; }
+  }
+
+  // ---------- Палитра поиска ----------
+  function openPalette() {
+    state.paletteOpen = true;
+    const root = el('paletteRoot');
+    if (!root) return;
+    root.innerHTML = `<div class="palette-mask">
+      <div class="palette" role="dialog" aria-modal="true" aria-label="Поиск по проекту и каталогу">
+        <div class="palette-top">${Icons.get('search', 15)}
+          <input id="paletteInput" placeholder="Поиск: шкафы, аппараты, линии, каталог…" autocomplete="off" spellcheck="false" aria-label="Поисковый запрос">
+          <kbd>Esc</kbd>
+        </div>
+        <div class="plist" id="paletteList"></div>
+        <div class="palette-foot"><span>Демо-поиск по условным данным</span><span>${Data.CIRCUITS.length} линий · ${Data.CATALOG.length} позиций каталога</span><span>↑↓ выбор · Enter переход</span></div>
+      </div>
+    </div>`;
+    renderPaletteResults('');
+    const input = el('paletteInput');
+    if (input) input.focus();
+  }
+  function closePalette() {
+    state.paletteOpen = false;
+    const root = el('paletteRoot');
+    if (root) root.innerHTML = '';
+  }
+  const PAL_ICONS = { 'Модуль': 'grid', 'Шкаф': 'cabinet', 'Рейка': 'duct', 'Аппарат': 'module', 'Линия': 'routing', 'Каталог': 'library' };
+  function getPaletteItems(q) {
+    if (!q.trim()) {
+      return App.MODULES.map(m => ({ kind: 'Модуль', label: m.name + (m.demo ? ' · демо Alpha 9–11' : ''), go: () => setModule(m.id) }));
+    }
+    return App.searchItems(q);
+  }
+  function paletteListHtml(q) {
+    if (!palItems.length) {
+      return `<div class="p-empty">Ничего не найдено по запросу «${esc(q)}». Попробуйте «ША-120», «QF», «Г1», «УЗО».</div>`;
+    }
+    return palItems.map((it, i) => `<button class="pitem ${i === palIdx ? 'active' : ''}" data-pal-index="${i}" role="option">
+      <span class="p-ico">${Icons.get(PAL_ICONS[it.kind] || 'search', 14)}</span>
+      <span class="p-label">${esc(it.label)}</span>
+      <span class="p-kind">${esc(it.kind)}</span>
+    </button>`).join('');
+  }
+  function renderPaletteResults(q) {
+    palItems = getPaletteItems(q);
+    if (palIdx >= palItems.length) palIdx = 0;
+    const list = el('paletteList');
+    if (list) list.innerHTML = paletteListHtml(q);
+  }
+  function runPaletteItem(i) {
+    const it = palItems[i];
+    closePalette();
+    if (it && typeof it.go === 'function') it.go();
+  }
+  function updatePaletteActive() {
+    const list = el('paletteList');
+    if (!list) return;
+    const nodes = list.querySelectorAll('.pitem');
+    nodes.forEach((n, i) => n.classList.toggle('active', i === palIdx));
+    const cur = nodes[palIdx];
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ---------- Контекстное меню ----------
+  function openCtxMenu(x, y, target) {
+    const devEl = target.closest ? target.closest('[data-sel="dev"]') : null;
+    if (!devEl) return;
+    const id = devEl.dataset.id;
+    const f = App.findDev(id);
+    if (!f) return;
+    App.applySelection('dev', id);
+    renderAll();
+    state.ctxMenu = { x, y, id };
+    renderCtxMenu();
+  }
+  function closeCtxMenu() {
+    if (!state.ctxMenu) return;
+    state.ctxMenu = null;
+    const m = document.querySelector('.ctx-menu');
+    if (m) m.remove();
+  }
+  function renderCtxMenu() {
+    closeCtxMenuDom();
+    if (!state.ctxMenu) return;
+    const f = App.findDev(state.ctxMenu.id);
+    if (!f) { state.ctxMenu = null; return; }
+    const d = f.dev;
+    const c = d.circuit ? App.findCircuit(d.circuit) : null;
+    const m = document.createElement('div');
+    m.className = 'ctx-menu';
+    m.style.left = Math.min(state.ctxMenu.x, window.innerWidth - 240) + 'px';
+    m.style.top = Math.min(state.ctxMenu.y, window.innerHeight - 260) + 'px';
+    m.innerHTML = `<div class="ctx-title">${esc((d.ref || d.id) + ' · ' + d.name)}</div>
+      <button class="ctx-item" data-ctx-action="inspector">${Icons.get('inspector', 14)} Свойства в инспекторе</button>
+      ${c ? `<button class="ctx-item" data-ctx-action="circuit">${Icons.get('routing', 14)} Перейти к линии «${esc(c.name)}»</button>` : ''}
+      <button class="ctx-item" data-ctx-action="dialog">${Icons.get('pencil', 14)} Редактировать обозначение…</button>
+      <button class="ctx-item" data-ctx-action="copy">${Icons.get('copy', 14)} Копировать обозначение</button>
+      <div class="ctx-sep"></div>
+      <button class="ctx-item" disabled data-tip="Не реализовано (Alpha 9+)">${Icons.get('trash', 14)} Удалить <kbd>Alpha 9</kbd></button>`;
+    document.body.appendChild(m);
+  }
+  function closeCtxMenuDom() {
+    const m = document.querySelector('.ctx-menu');
+    if (m) m.remove();
+  }
+
+  // ---------- Диалоги ----------
+  function openDialog(title, bodyHtml, footHtml) {
+    state.dialog = { title, bodyHtml, footHtml };
+    renderDialog();
+  }
+  function closeDialog() {
+    state.dialog = null;
+    const d = document.querySelector('.dialog-mask');
+    if (d) d.remove();
+  }
+  function renderDialog() {
+    closeDialogDom();
+    if (!state.dialog) return;
+    const dg = state.dialog;
+    const mask = document.createElement('div');
+    mask.className = 'dialog-mask';
+    mask.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-label="${esc(dg.title)}">
+      <div class="dialog-head">${Icons.get('info', 15)}<b>${esc(dg.title)}</b>
+        <button class="icon-btn" data-dialog-close aria-label="Закрыть">${Icons.get('close', 14)}</button></div>
+      <div class="dialog-body">${dg.bodyHtml}</div>
+      <div class="dialog-foot">${dg.footHtml || '<button class="btn" data-dialog-close>Закрыть</button>'}</div>
+    </div>`;
+    document.body.appendChild(mask);
+  }
+  function closeDialogDom() {
+    const d = document.querySelector('.dialog-mask');
+    if (d) d.remove();
+  }
+  function aboutDialog() {
+    openDialog('О прототипе ALPHA8-UX-E', `
+      <p style="margin:0 0 10px">Визуальная модернизация интерфейса «Точно»: два варианта одной оболочки на общей функциональной архитектуре (концепция C, ALPHA8-UX-C):</p>
+      <ul style="margin:0 0 10px;padding-left:18px;line-height:1.6">
+        <li><b>E1</b> — светлый минималистичный инженерный;</li>
+        <li><b>E2</b> — светлый контрастный профессиональный (графитовый хром).</li>
+      </ul>
+      <p style="margin:0 0 10px">Демонстрационный шкаф ША-120: ${Views.cabinetUsed(Data.CABINETS.sha120)}/${Views.cabinetSlots(Data.CABINETS.sha120)} DIN-модулей, ${Views.cabinetDevCount(Data.CABINETS.sha120)} аппаратов.</p>
+      <p class="demo-note" style="margin:0">Экспериментальный прототип. Продуктовый код, Project Core, DINPROJ и библиотека оборудования не изменялись. Данные условны; функции Alpha 9–11 не реализованы и не имитируются. Геометрия и спецификация не являются проверкой электробезопасности.</p>`);
+  }
+  function editRefDialog(id) {
+    const f = App.findDev(id);
+    if (!f) return;
+    openDialog('Редактирование обозначения (демо)', `
+      <div class="fields">
+        <label class="f-label">Обозначение</label><div class="f-ctl"><input class="input" id="dlgRef" value="${esc(f.dev.ref || '')}"></div>
+        <label class="f-label">Название</label><div class="f-ctl"><input class="input" id="dlgName" value="${esc(f.dev.name)}"></div>
+      </div>
+      <p class="insp-hint">Изменения дейтвуют только в памяти прототипа до перезагрузки.</p>`,
+      `<button class="btn" data-dialog-close>Отмена</button><button class="btn primary" data-dialog-save-ref="${esc(id)}">Сохранить</button>`);
+  }
+
+  function fitToWidth() {
+    const host = document.querySelector('.canvas-host');
+    const svgNode = host && host.querySelector('svg.sheet');
+    const scroll = el('canvasScroll');
+    if (!svgNode || !scroll) return;
+    const base = parseFloat(svgNode.dataset.baseW);
+    const avail = scroll.clientWidth - 64;
+    if (!(base > 0) || !(avail > 0)) return;
+    const z = Math.min(1.6, Math.max(0.5, Math.round((avail / base) * 20) / 20));
+    if (z !== state.zoom) { state.zoom = z; renderAll(); }
+  }
+
+  // ---------- Обработчики ----------
+  function onClick(e) {
+    const t = e.target;
+    if (t.classList && t.classList.contains('palette-mask')) { closePalette(); return; }
+    if (t.classList && t.classList.contains('dialog-mask')) { closeDialog(); return; }
+    const palItem = t.closest('[data-pal-index]');
+    if (palItem) { runPaletteItem(Number(palItem.dataset.palIndex)); return; }
+
+    const ctxAction = t.closest('[data-ctx-action]');
+    if (ctxAction && state.ctxMenu) {
+      const a = ctxAction.dataset.ctxAction;
+      const id = state.ctxMenu.id;
+      closeCtxMenu();
+      if (a === 'inspector') { state.ui.inspTab = 'props'; if (!state.ui.rightOpen) { state.ui.rightOpen = true; } renderAll(); }
+      else if (a === 'circuit') { const f = App.findDev(id); if (f && f.dev.circuit) App.navigateTo('circuit', f.dev.circuit); }
+      else if (a === 'dialog') editRefDialog(id);
+      else if (a === 'copy') {
+        const f = App.findDev(id);
+        const ref = f ? (f.dev.ref || f.dev.id) : id;
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ref).catch(() => {});
+        App.toast('Обозначение скопировано: ' + ref);
+      }
+      return;
+    }
+    if (state.ctxMenu && !t.closest('.ctx-menu')) closeCtxMenu();
+
+    const dialogClose = t.closest('[data-dialog-close]');
+    if (dialogClose) { closeDialog(); return; }
+    const saveRef = t.closest('[data-dialog-save-ref]');
+    if (saveRef) {
+      const id = saveRef.dataset.dialogSaveRef;
+      const f = App.findDev(id);
+      const refIn = el('dlgRef'), nameIn = el('dlgName');
+      if (f && refIn && nameIn) {
+        f.dev.ref = refIn.value.trim() || f.dev.ref;
+        f.dev.name = nameIn.value.trim() || f.dev.name;
+        state.dirty = true;
+      }
+      closeDialog();
+      App.toast('Изменения применены (только в памяти прототипа)');
+      renderAll();
+      return;
+    }
+
+    const caret = t.closest('[data-tree-caret]');
+    if (caret) {
+      const key = caret.dataset.treeCaret;
+      state.expanded[key] = !state.expanded[key];
+      renderAll();
+      return;
+    }
+    const act = t.closest('[data-action]');
+    if (act) {
+      const a = act.dataset.action;
+      if (a === 'palette') { openPalette(); return; }
+      if (a === 'focus') { state.ui.focus = !state.ui.focus; renderAll({ resetCanvas: false }); return; }
+      if (a === 'about') { aboutDialog(); return; }
+    }
+    // Только кнопки: атрибут data-variant также стоит на <html> (тема варианта).
+    const variantBtn = t.closest('button[data-variant]');
+    if (variantBtn) {
+      state.ui.variant = variantBtn.dataset.variant;
+      App.toast('Вариант дизайн-системы: ' + (state.ui.variant === 'e1' ? 'E1 · светлый минималистичный' : 'E2 · светлый контрастный профессиональный'));
+      renderAll();
+      return;
+    }
+    const densityBtn = t.closest('button[data-density]');
+    if (densityBtn) {
+      state.ui.density = densityBtn.dataset.density;
+      App.toast('Режим: ' + (state.ui.density === 'compact' ? 'компактный' : 'стандартный'));
+      renderAll();
+      return;
+    }
+    const restore = t.closest('[data-restore]');
+    if (restore) {
+      const side = restore.dataset.restore;
+      if (side === 'left') { state.ui.leftOpen = true; state.ui.userLeft = true; }
+      if (side === 'right') { state.ui.rightOpen = true; state.ui.userRight = true; }
+      renderAll();
+      return;
+    }
+    const collapse = t.closest('[data-collapse]');
+    if (collapse) {
+      const side = collapse.dataset.collapse;
+      if (side === 'left') { state.ui.leftOpen = false; state.ui.userLeft = true; }
+      if (side === 'right') { state.ui.rightOpen = false; state.ui.userRight = true; }
+      renderAll();
+      return;
+    }
+    if (t.closest('[data-rail-toggle]')) {
+      state.ui.railExpanded = !state.ui.railExpanded;
+      state.ui.userRail = true;
+      renderAll();
+      return;
+    }
+    const modBtn = t.closest('[data-module]');
+    if (modBtn) { setModule(modBtn.dataset.module); return; }
+    const lt = t.closest('[data-left-tab]');
+    if (lt) { state.ui.leftTab = lt.dataset.leftTab; renderAll(); return; }
+    const itab = t.closest('[data-insp-tab]');
+    if (itab) { state.ui.inspTab = itab.dataset.inspTab; renderAll(); return; }
+    const tnode = t.closest('[data-tree-node]');
+    if (tnode) { handleTreeClick(tnode); return; }
+
+    const goto = t.closest('[data-goto]');
+    if (goto) {
+      const kind = goto.dataset.goto;
+      if (kind === 'rail') {
+        const cabId = goto.dataset.cab;
+        if (cabId) App.setCabinetInternal(cabId);
+      }
+      App.navigateTo(kind, goto.dataset.id);
+      return;
+    }
+    const docAction = t.closest('[data-doc-action]');
+    if (docAction) {
+      if (docAction.dataset.docAction === 'spec') { state.module = 'documentation'; renderAll({ resetCanvas: true }); }
+      return;
+    }
+    const selEl = t.closest('[data-sel]');
+    if (selEl && !selEl.closest('.ctx-menu')) { App.select(selEl.dataset.sel, selEl.dataset.id); return; }
+
+    const zoom = t.closest('[data-zoom]');
+    if (zoom) {
+      const mode = zoom.dataset.zoom;
+      if (mode === 'in') state.zoom = Math.min(2, Math.round((state.zoom + 0.1) * 100) / 100);
+      else if (mode === 'out') state.zoom = Math.max(0.5, Math.round((state.zoom - 0.1) * 100) / 100);
+      else state.zoom = 1;
+      renderAll();
+      return;
+    }
+    if (t.closest('[data-fit]')) { fitToWidth(); return; }
+    const layerToggle = t.closest('[data-layer-toggle]');
+    if (layerToggle) {
+      const id = layerToggle.dataset.layerToggle;
+      state.layers[id] = !state.layers[id];
+      applyLayers();
+      renderAll();
+      return;
+    }
+    const libGroup = t.closest('[data-lib-group]');
+    if (libGroup) {
+      Views.setLibFilter(state.libGroup === libGroup.dataset.libGroup ? 'all' : libGroup.dataset.libGroup, state.libQuery);
+      renderAll({ resetCanvas: false });
+      return;
+    }
+
+    // Клик по пустому месту полотна снимает выбор.
+    if (t.closest && t.closest('#canvasWrap') && !t.closest('[data-sel],[data-goto],[data-toggle],[data-layer],.issues-panel')) {
+      if (state.sel) {
+        state.sel = null;
+        state.ui.inspTab = 'props';
+        renderAll();
+      }
+    }
+  }
+
+  function onInput(e) {
+    const t = e.target;
+    if (t.id === 'paletteInput') {
+      palIdx = 0;
+      renderPaletteResults(t.value);
+      return;
+    }
+    if (t.id === 'treeQuery') {
+      state.treeQuery = t.value;
+      const body = el('leftBody');
+      if (body) {
+        const treeHost = body.querySelector('.tree');
+        if (treeHost) treeHost.outerHTML = App.renderTree();
+      }
+      return;
+    }
+    if (t.id === 'libQuery') {
+      state.libQuery = t.value;
+      Views.setLibFilter(state.libGroup, t.value);
+      const host = document.querySelector('.canvas-host');
+      if (host) host.innerHTML = Views.render('library', App.ctx());
+      return;
+    }
+    const insp = t.closest && t.closest('[data-insp]');
+    if (insp) applyInspectorField(insp, false);
+  }
+
+  function onChange(e) {
+    const t = e.target;
+    if (t.matches && t.matches('[data-layer]')) {
+      state.layers[t.dataset.layer] = t.checked;
+      applyLayers();
+      return;
+    }
+    if (t.matches && t.matches('[data-cabinet-select]')) {
+      App.setCabinetInternal(t.value);
+      renderAll({ resetCanvas: true });
+      return;
+    }
+    const insp = t.closest && t.closest('[data-insp]');
+    if (insp) { applyInspectorField(insp, true); return; }
+  }
+
+  function applyInspectorField(insp, commit) {
+    const sel = state.sel;
+    if (!sel) return;
+    const key = insp.dataset.insp;
+    const val = insp.value;
+    let changed = false;
+
+    if (sel.kind === 'dev') {
+      const f = App.findDev(sel.id);
+      if (!f) return;
+      const d = f.dev;
+      if (key === 'name') { d.name = val.trim() || d.name; changed = true; }
+      else if (key === 'params') { d.params = val.trim() || d.params; changed = true; }
+      else if (key === 'comment') { d.comment = val; changed = true; }
+      else if (key === 'circuit') {
+        const old = d.circuit;
+        if (old && old !== val) { const oc = App.findCircuit(old); if (oc) oc.fromDev = null; }
+        d.circuit = val || undefined;
+        if (val) {
+          const nc = App.findCircuit(val);
+          if (nc) { nc.fromDev = d.id; }
+          state.activeCircuit = val;
+        } else if (state.activeCircuit === old) state.activeCircuit = null;
+        changed = true;
+      }
+    } else if (sel.kind === 'circuit') {
+      const c = App.findCircuit(sel.id);
+      if (!c) return;
+      if (key === 'name') { c.name = val.trim() || c.name; changed = true; }
+      else if (key === 'cable') { c.cable = val.trim() ? val.trim() : '—'; changed = true; }
+      else if (key === 'len') {
+        if (val === '') { if (c.len !== null) { c.len = null; changed = true; } }
+        else { const n = Number(val); if (Number.isFinite(n) && n >= 0 && n !== c.len) { c.len = n; changed = true; } }
+      }
+    }
+    if (changed) {
+      state.dirty = true;
+      if (commit) renderAll();
+    }
+  }
+
+  function onContextmenu(e) {
+    const devEl = e.target.closest ? e.target.closest('[data-sel="dev"]') : null;
+    if (devEl) {
+      e.preventDefault();
+      openCtxMenu(e.clientX, e.clientY, e.target);
+    }
+  }
+
+  function onKeyDown(e) {
+    if (state.paletteOpen) {
+      const input = el('paletteInput');
+      if (e.key === 'Escape') { e.preventDefault(); closePalette(); return; }
+      if (input && document.activeElement === input) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (palItems.length) { palIdx = (palIdx + 1) % palItems.length; updatePaletteActive(); } return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); if (palItems.length) { palIdx = (palIdx - 1 + palItems.length) % palItems.length; updatePaletteActive(); } return; }
+        if (e.key === 'Enter') { e.preventDefault(); if (palItems.length && input.value.trim()) runPaletteItem(palIdx); return; }
+      }
+      return;
+    }
+    if (state.dialog) {
+      if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
+    if (e.key === 'Escape') {
+      if (state.ctxMenu) { closeCtxMenu(); return; }
+      if (state.ui.focus) { state.ui.focus = false; renderAll(); return; }
+      if (state.sel) { state.sel = null; state.ui.inspTab = 'props'; renderAll(); return; }
+    }
+  }
+
+  // ---------- Ресайз ----------
+  function onPointerDown(e) {
+    const handle = e.target.closest && e.target.closest('[data-resize]');
+    if (handle) {
+      e.preventDefault();
+      const side = handle.dataset.resize;
+      const dock = el(side === 'left' ? 'leftDock' : 'rightDock');
+      if (!dock) return;
+      const startX = e.clientX;
+      const startW = side === 'left' ? state.ui.leftW : state.ui.rightW;
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        let w = side === 'left' ? startW + dx : startW - dx;
+        w = Math.max(200, Math.min(460, w));
+        if (side === 'left') { state.ui.leftW = w; dock.style.flexBasis = w + 'px'; dock.style.width = w + 'px'; }
+        else { state.ui.rightW = w; dock.style.flexBasis = w + 'px'; dock.style.width = w + 'px'; }
+      };
+      const onUp = () => {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        if (side === 'left') state.ui.userLeft = true; else state.ui.userRight = true;
+        renderAll();
+      };
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+    }
+  }
+
+  function onResize() {
+    const w = window.innerWidth;
+    if (w === lastWidth) return;
+    lastWidth = w;
+    const ui = state.ui;
+    if (!ui.userLeft) ui.leftOpen = w >= 1140;
+    if (!ui.userRight) ui.rightOpen = w >= 1240;
+    if (!ui.userRail) ui.railExpanded = w >= 1560;
+    renderAll();
+  }
+
+  function init() {
+    const app = el('app');
+    if (!app) return;
+    renderAll();
+    document.addEventListener('click', onClick);
+    document.addEventListener('input', onInput);
+    document.addEventListener('change', onChange);
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('contextmenu', onContextmenu);
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(onResize, 80);
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+
+</script>
+</body>
+</html>
