@@ -1,0 +1,1058 @@
+[
+  {
+    "schema": "din-power-supply-research-1",
+    "fixtureId": "research-gen05-mean-well-ndr-240-24",
+    "article": "NDR-240-24",
+    "caseId": "979C",
+    "hardwareRevision": null,
+    "bodyMm": {
+      "width": 63,
+      "height": 125.2,
+      "depth": 113.5
+    },
+    "coordinateFrame": "front-envelope-top-left-mm",
+    "dimensionalToleranceMm": 1,
+    "mount": {
+      "railProfiles": [
+        "TS35/7.5",
+        "TS35/15"
+      ],
+      "datumMm": null,
+      "installedDepthMm": null
+    },
+    "terminalBlocks": [
+      {
+        "id": "TB1",
+        "pins": [
+          {
+            "number": 1,
+            "role": "fg",
+            "label": "FG",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "input-n-or-minus",
+            "label": "AC/N or DC −",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "input-l-or-plus",
+            "label": "AC/L or DC +",
+            "anchorMm": null
+          }
+        ]
+      },
+      {
+        "id": "TB2",
+        "pins": [
+          {
+            "number": 1,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          },
+          {
+            "number": 4,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          }
+        ]
+      }
+    ],
+    "ratedOutput": {
+      "vdc": 24,
+      "amperes": 10,
+      "watts": 240
+    },
+    "spec": {
+      "url": "https://www.meanwell.com/Upload/PDF/NDR-240/NDR-240-SPEC.PDF",
+      "edition": "2026-11-30",
+      "sha256": "a6300257810387315e337bf4be4ed96388abc91fa35532883ecb257cc6fecf0c"
+    },
+    "admission": "NOT_ADMITTED",
+    "blockers": [
+      "HARDWARE_REVISION_UNKNOWN",
+      "MOUNT_DATUM_UNKNOWN",
+      "CONTACT_XYZ_UNKNOWN",
+      "RELEASE_RIGHTS_NOT_CLEARED"
+    ],
+    "envelopeSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"63mm\" height=\"125.2mm\" viewBox=\"0 0 63 125.2\"><title>Neutral research envelope; not an installation drawing</title><rect x=\"0\" y=\"0\" width=\"63\" height=\"125.2\" fill=\"#243546\"/><rect x=\"3.78\" y=\"7.512\" width=\"55.44\" height=\"110.176\" fill=\"none\" stroke=\"#90a8bd\" stroke-width=\"0.35\" stroke-dasharray=\"2 2\"/></svg>",
+    "libraryPreview": {
+      "id": "research-gen05-mean-well-ndr-240-24",
+      "legacyIds": [],
+      "version": 3,
+      "revision": 1,
+      "status": "generated",
+      "manufacturer": {
+        "id": "mean-well",
+        "name": "Mean Well"
+      },
+      "series": {
+        "id": "mean-well-ndr",
+        "name": "NDR"
+      },
+      "category": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "type": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "name": "Mean Well NDR-240-24",
+      "code": "NDR-240-24",
+      "technical": {
+        "attributes": {},
+        "extra": {
+          "scope": "RESEARCH_ONLY",
+          "admission": "NOT_ADMITTED",
+          "depthMm": 113.5,
+          "hardwareRevision": null,
+          "mountDatumMm": null,
+          "contactAnchorsMm": null,
+          "terminalAssignments": [
+            {
+              "id": "TB1",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "fg",
+                  "label": "FG",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "input-n-or-minus",
+                  "label": "AC/N or DC −",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "input-l-or-plus",
+                  "label": "AC/L or DC +",
+                  "anchorMm": null
+                }
+              ]
+            },
+            {
+              "id": "TB2",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 4,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                }
+              ]
+            }
+          ],
+          "specEdition": "2026-11-30",
+          "specSha256": "a6300257810387315e337bf4be4ed96388abc91fa35532883ecb257cc6fecf0c",
+          "ratedOutput": {
+            "vdc": 24,
+            "amperes": 10,
+            "watts": 240
+          }
+        }
+      },
+      "mounting": {
+        "width": 63,
+        "height": 125.2,
+        "prefix": "X",
+        "graphic": false,
+        "din": false
+      },
+      "contacts": [],
+      "representations": [
+        {
+          "kind": "panel-mount",
+          "available": false,
+          "reason": "Research silhouette only; mounting datum and release approval unavailable."
+        },
+        {
+          "kind": "ugo",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "building-plan",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "model-3d",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "single-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "multi-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "contact",
+          "available": false,
+          "reason": "Manufacturer labels are not connectable contacts: XYZ unavailable."
+        },
+        {
+          "kind": "bom",
+          "available": false,
+          "reason": "Research fixture; not approved for the working catalog."
+        }
+      ],
+      "bom": {
+        "sku": "NDR-240-24",
+        "label": "Mean Well NDR-240-24",
+        "category": "Блоки питания",
+        "manufacturerId": "mean-well",
+        "seriesId": "mean-well-ndr",
+        "unit": "шт",
+        "compatibleSku": []
+      },
+      "sources": [
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-240/NDR-240-SPEC.PDF#page=2",
+          "title": "Mean Well, 979C, 2026-11-30: exact article / output ratings"
+        },
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-240/NDR-240-SPEC.PDF#page=4",
+          "title": "Mean Well, 979C, 2026-11-30: dimensions / labels / TS35 fit"
+        }
+      ],
+      "variants": [],
+      "contentRevision": "c7049d0b07e63acf"
+    }
+  },
+  {
+    "schema": "din-power-supply-research-1",
+    "fixtureId": "research-gen05-mean-well-ndr-240-48",
+    "article": "NDR-240-48",
+    "caseId": "979C",
+    "hardwareRevision": null,
+    "bodyMm": {
+      "width": 63,
+      "height": 125.2,
+      "depth": 113.5
+    },
+    "coordinateFrame": "front-envelope-top-left-mm",
+    "dimensionalToleranceMm": 1,
+    "mount": {
+      "railProfiles": [
+        "TS35/7.5",
+        "TS35/15"
+      ],
+      "datumMm": null,
+      "installedDepthMm": null
+    },
+    "terminalBlocks": [
+      {
+        "id": "TB1",
+        "pins": [
+          {
+            "number": 1,
+            "role": "fg",
+            "label": "FG",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "input-n-or-minus",
+            "label": "AC/N or DC −",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "input-l-or-plus",
+            "label": "AC/L or DC +",
+            "anchorMm": null
+          }
+        ]
+      },
+      {
+        "id": "TB2",
+        "pins": [
+          {
+            "number": 1,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          },
+          {
+            "number": 4,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          }
+        ]
+      }
+    ],
+    "ratedOutput": {
+      "vdc": 48,
+      "amperes": 5,
+      "watts": 240
+    },
+    "spec": {
+      "url": "https://www.meanwell.com/Upload/PDF/NDR-240/NDR-240-SPEC.PDF",
+      "edition": "2026-11-30",
+      "sha256": "a6300257810387315e337bf4be4ed96388abc91fa35532883ecb257cc6fecf0c"
+    },
+    "admission": "NOT_ADMITTED",
+    "blockers": [
+      "HARDWARE_REVISION_UNKNOWN",
+      "MOUNT_DATUM_UNKNOWN",
+      "CONTACT_XYZ_UNKNOWN",
+      "RELEASE_RIGHTS_NOT_CLEARED"
+    ],
+    "envelopeSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"63mm\" height=\"125.2mm\" viewBox=\"0 0 63 125.2\"><title>Neutral research envelope; not an installation drawing</title><rect x=\"0\" y=\"0\" width=\"63\" height=\"125.2\" fill=\"#243546\"/><rect x=\"3.78\" y=\"7.512\" width=\"55.44\" height=\"110.176\" fill=\"none\" stroke=\"#90a8bd\" stroke-width=\"0.35\" stroke-dasharray=\"2 2\"/></svg>",
+    "libraryPreview": {
+      "id": "research-gen05-mean-well-ndr-240-48",
+      "legacyIds": [],
+      "version": 3,
+      "revision": 1,
+      "status": "generated",
+      "manufacturer": {
+        "id": "mean-well",
+        "name": "Mean Well"
+      },
+      "series": {
+        "id": "mean-well-ndr",
+        "name": "NDR"
+      },
+      "category": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "type": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "name": "Mean Well NDR-240-48",
+      "code": "NDR-240-48",
+      "technical": {
+        "attributes": {},
+        "extra": {
+          "scope": "RESEARCH_ONLY",
+          "admission": "NOT_ADMITTED",
+          "depthMm": 113.5,
+          "hardwareRevision": null,
+          "mountDatumMm": null,
+          "contactAnchorsMm": null,
+          "terminalAssignments": [
+            {
+              "id": "TB1",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "fg",
+                  "label": "FG",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "input-n-or-minus",
+                  "label": "AC/N or DC −",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "input-l-or-plus",
+                  "label": "AC/L or DC +",
+                  "anchorMm": null
+                }
+              ]
+            },
+            {
+              "id": "TB2",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 4,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                }
+              ]
+            }
+          ],
+          "specEdition": "2026-11-30",
+          "specSha256": "a6300257810387315e337bf4be4ed96388abc91fa35532883ecb257cc6fecf0c",
+          "ratedOutput": {
+            "vdc": 48,
+            "amperes": 5,
+            "watts": 240
+          }
+        }
+      },
+      "mounting": {
+        "width": 63,
+        "height": 125.2,
+        "prefix": "X",
+        "graphic": false,
+        "din": false
+      },
+      "contacts": [],
+      "representations": [
+        {
+          "kind": "panel-mount",
+          "available": false,
+          "reason": "Research silhouette only; mounting datum and release approval unavailable."
+        },
+        {
+          "kind": "ugo",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "building-plan",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "model-3d",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "single-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "multi-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "contact",
+          "available": false,
+          "reason": "Manufacturer labels are not connectable contacts: XYZ unavailable."
+        },
+        {
+          "kind": "bom",
+          "available": false,
+          "reason": "Research fixture; not approved for the working catalog."
+        }
+      ],
+      "bom": {
+        "sku": "NDR-240-48",
+        "label": "Mean Well NDR-240-48",
+        "category": "Блоки питания",
+        "manufacturerId": "mean-well",
+        "seriesId": "mean-well-ndr",
+        "unit": "шт",
+        "compatibleSku": []
+      },
+      "sources": [
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-240/NDR-240-SPEC.PDF#page=2",
+          "title": "Mean Well, 979C, 2026-11-30: exact article / output ratings"
+        },
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-240/NDR-240-SPEC.PDF#page=4",
+          "title": "Mean Well, 979C, 2026-11-30: dimensions / labels / TS35 fit"
+        }
+      ],
+      "variants": [],
+      "contentRevision": "c10a39f7fb74938b"
+    }
+  },
+  {
+    "schema": "din-power-supply-research-1",
+    "fixtureId": "research-gen05-mean-well-ndr-480-24",
+    "article": "NDR-480-24",
+    "caseId": "984D",
+    "hardwareRevision": null,
+    "bodyMm": {
+      "width": 85.5,
+      "height": 125.2,
+      "depth": 128.5
+    },
+    "coordinateFrame": "front-envelope-top-left-mm",
+    "dimensionalToleranceMm": 1,
+    "mount": {
+      "railProfiles": [
+        "TS35/7.5",
+        "TS35/15"
+      ],
+      "datumMm": null,
+      "installedDepthMm": null
+    },
+    "terminalBlocks": [
+      {
+        "id": "TB1",
+        "pins": [
+          {
+            "number": 1,
+            "role": "fg",
+            "label": "FG",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "input-n-or-minus",
+            "label": "AC/N or DC −",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "input-l-or-plus",
+            "label": "AC/L or DC +",
+            "anchorMm": null
+          }
+        ]
+      },
+      {
+        "id": "TB2",
+        "pins": [
+          {
+            "number": 1,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          },
+          {
+            "number": 4,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          }
+        ]
+      }
+    ],
+    "ratedOutput": {
+      "vdc": 24,
+      "amperes": 20,
+      "watts": 480
+    },
+    "spec": {
+      "url": "https://www.meanwell.com/Upload/PDF/NDR-480/NDR-480-SPEC.PDF",
+      "edition": "2026-11-30",
+      "sha256": "b53b80aee076ec0792c4d8480781720240db00769e178aef6a1c992308cb90fd"
+    },
+    "admission": "NOT_ADMITTED",
+    "blockers": [
+      "HARDWARE_REVISION_UNKNOWN",
+      "MOUNT_DATUM_UNKNOWN",
+      "CONTACT_XYZ_UNKNOWN",
+      "RELEASE_RIGHTS_NOT_CLEARED"
+    ],
+    "envelopeSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"85.5mm\" height=\"125.2mm\" viewBox=\"0 0 85.5 125.2\"><title>Neutral research envelope; not an installation drawing</title><rect x=\"0\" y=\"0\" width=\"85.5\" height=\"125.2\" fill=\"#243546\"/><rect x=\"5.13\" y=\"7.512\" width=\"75.24\" height=\"110.176\" fill=\"none\" stroke=\"#90a8bd\" stroke-width=\"0.35\" stroke-dasharray=\"2 2\"/></svg>",
+    "libraryPreview": {
+      "id": "research-gen05-mean-well-ndr-480-24",
+      "legacyIds": [],
+      "version": 3,
+      "revision": 1,
+      "status": "generated",
+      "manufacturer": {
+        "id": "mean-well",
+        "name": "Mean Well"
+      },
+      "series": {
+        "id": "mean-well-ndr",
+        "name": "NDR"
+      },
+      "category": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "type": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "name": "Mean Well NDR-480-24",
+      "code": "NDR-480-24",
+      "technical": {
+        "attributes": {},
+        "extra": {
+          "scope": "RESEARCH_ONLY",
+          "admission": "NOT_ADMITTED",
+          "depthMm": 128.5,
+          "hardwareRevision": null,
+          "mountDatumMm": null,
+          "contactAnchorsMm": null,
+          "terminalAssignments": [
+            {
+              "id": "TB1",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "fg",
+                  "label": "FG",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "input-n-or-minus",
+                  "label": "AC/N or DC −",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "input-l-or-plus",
+                  "label": "AC/L or DC +",
+                  "anchorMm": null
+                }
+              ]
+            },
+            {
+              "id": "TB2",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 4,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                }
+              ]
+            }
+          ],
+          "specEdition": "2026-11-30",
+          "specSha256": "b53b80aee076ec0792c4d8480781720240db00769e178aef6a1c992308cb90fd",
+          "ratedOutput": {
+            "vdc": 24,
+            "amperes": 20,
+            "watts": 480
+          }
+        }
+      },
+      "mounting": {
+        "width": 85.5,
+        "height": 125.2,
+        "prefix": "X",
+        "graphic": false,
+        "din": false
+      },
+      "contacts": [],
+      "representations": [
+        {
+          "kind": "panel-mount",
+          "available": false,
+          "reason": "Research silhouette only; mounting datum and release approval unavailable."
+        },
+        {
+          "kind": "ugo",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "building-plan",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "model-3d",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "single-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "multi-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "contact",
+          "available": false,
+          "reason": "Manufacturer labels are not connectable contacts: XYZ unavailable."
+        },
+        {
+          "kind": "bom",
+          "available": false,
+          "reason": "Research fixture; not approved for the working catalog."
+        }
+      ],
+      "bom": {
+        "sku": "NDR-480-24",
+        "label": "Mean Well NDR-480-24",
+        "category": "Блоки питания",
+        "manufacturerId": "mean-well",
+        "seriesId": "mean-well-ndr",
+        "unit": "шт",
+        "compatibleSku": []
+      },
+      "sources": [
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-480/NDR-480-SPEC.PDF#page=2",
+          "title": "Mean Well, 984D, 2026-11-30: exact article / output ratings"
+        },
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-480/NDR-480-SPEC.PDF#page=4",
+          "title": "Mean Well, 984D, 2026-11-30: dimensions / labels / TS35 fit"
+        }
+      ],
+      "variants": [],
+      "contentRevision": "83b6694b0640c247"
+    }
+  },
+  {
+    "schema": "din-power-supply-research-1",
+    "fixtureId": "research-gen05-mean-well-ndr-480-48",
+    "article": "NDR-480-48",
+    "caseId": "984D",
+    "hardwareRevision": null,
+    "bodyMm": {
+      "width": 85.5,
+      "height": 125.2,
+      "depth": 128.5
+    },
+    "coordinateFrame": "front-envelope-top-left-mm",
+    "dimensionalToleranceMm": 1,
+    "mount": {
+      "railProfiles": [
+        "TS35/7.5",
+        "TS35/15"
+      ],
+      "datumMm": null,
+      "installedDepthMm": null
+    },
+    "terminalBlocks": [
+      {
+        "id": "TB1",
+        "pins": [
+          {
+            "number": 1,
+            "role": "fg",
+            "label": "FG",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "input-n-or-minus",
+            "label": "AC/N or DC −",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "input-l-or-plus",
+            "label": "AC/L or DC +",
+            "anchorMm": null
+          }
+        ]
+      },
+      {
+        "id": "TB2",
+        "pins": [
+          {
+            "number": 1,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          },
+          {
+            "number": 2,
+            "role": "output-plus",
+            "label": "+V",
+            "anchorMm": null
+          },
+          {
+            "number": 3,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          },
+          {
+            "number": 4,
+            "role": "output-minus",
+            "label": "−V",
+            "anchorMm": null
+          }
+        ]
+      }
+    ],
+    "ratedOutput": {
+      "vdc": 48,
+      "amperes": 10,
+      "watts": 480
+    },
+    "spec": {
+      "url": "https://www.meanwell.com/Upload/PDF/NDR-480/NDR-480-SPEC.PDF",
+      "edition": "2026-11-30",
+      "sha256": "b53b80aee076ec0792c4d8480781720240db00769e178aef6a1c992308cb90fd"
+    },
+    "admission": "NOT_ADMITTED",
+    "blockers": [
+      "HARDWARE_REVISION_UNKNOWN",
+      "MOUNT_DATUM_UNKNOWN",
+      "CONTACT_XYZ_UNKNOWN",
+      "RELEASE_RIGHTS_NOT_CLEARED"
+    ],
+    "envelopeSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"85.5mm\" height=\"125.2mm\" viewBox=\"0 0 85.5 125.2\"><title>Neutral research envelope; not an installation drawing</title><rect x=\"0\" y=\"0\" width=\"85.5\" height=\"125.2\" fill=\"#243546\"/><rect x=\"5.13\" y=\"7.512\" width=\"75.24\" height=\"110.176\" fill=\"none\" stroke=\"#90a8bd\" stroke-width=\"0.35\" stroke-dasharray=\"2 2\"/></svg>",
+    "libraryPreview": {
+      "id": "research-gen05-mean-well-ndr-480-48",
+      "legacyIds": [],
+      "version": 3,
+      "revision": 1,
+      "status": "generated",
+      "manufacturer": {
+        "id": "mean-well",
+        "name": "Mean Well"
+      },
+      "series": {
+        "id": "mean-well-ndr",
+        "name": "NDR"
+      },
+      "category": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "type": {
+        "id": "power-supply",
+        "name": "Блоки питания"
+      },
+      "name": "Mean Well NDR-480-48",
+      "code": "NDR-480-48",
+      "technical": {
+        "attributes": {},
+        "extra": {
+          "scope": "RESEARCH_ONLY",
+          "admission": "NOT_ADMITTED",
+          "depthMm": 128.5,
+          "hardwareRevision": null,
+          "mountDatumMm": null,
+          "contactAnchorsMm": null,
+          "terminalAssignments": [
+            {
+              "id": "TB1",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "fg",
+                  "label": "FG",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "input-n-or-minus",
+                  "label": "AC/N or DC −",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "input-l-or-plus",
+                  "label": "AC/L or DC +",
+                  "anchorMm": null
+                }
+              ]
+            },
+            {
+              "id": "TB2",
+              "pins": [
+                {
+                  "number": 1,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 2,
+                  "role": "output-plus",
+                  "label": "+V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 3,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                },
+                {
+                  "number": 4,
+                  "role": "output-minus",
+                  "label": "−V",
+                  "anchorMm": null
+                }
+              ]
+            }
+          ],
+          "specEdition": "2026-11-30",
+          "specSha256": "b53b80aee076ec0792c4d8480781720240db00769e178aef6a1c992308cb90fd",
+          "ratedOutput": {
+            "vdc": 48,
+            "amperes": 10,
+            "watts": 480
+          }
+        }
+      },
+      "mounting": {
+        "width": 85.5,
+        "height": 125.2,
+        "prefix": "X",
+        "graphic": false,
+        "din": false
+      },
+      "contacts": [],
+      "representations": [
+        {
+          "kind": "panel-mount",
+          "available": false,
+          "reason": "Research silhouette only; mounting datum and release approval unavailable."
+        },
+        {
+          "kind": "ugo",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "building-plan",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "model-3d",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "single-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "multi-line",
+          "available": false,
+          "reason": "Not provided by GEN-05 research."
+        },
+        {
+          "kind": "contact",
+          "available": false,
+          "reason": "Manufacturer labels are not connectable contacts: XYZ unavailable."
+        },
+        {
+          "kind": "bom",
+          "available": false,
+          "reason": "Research fixture; not approved for the working catalog."
+        }
+      ],
+      "bom": {
+        "sku": "NDR-480-48",
+        "label": "Mean Well NDR-480-48",
+        "category": "Блоки питания",
+        "manufacturerId": "mean-well",
+        "seriesId": "mean-well-ndr",
+        "unit": "шт",
+        "compatibleSku": []
+      },
+      "sources": [
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-480/NDR-480-SPEC.PDF#page=2",
+          "title": "Mean Well, 984D, 2026-11-30: exact article / output ratings"
+        },
+        {
+          "kind": "manufacturer",
+          "url": "https://www.meanwell.com/Upload/PDF/NDR-480/NDR-480-SPEC.PDF#page=4",
+          "title": "Mean Well, 984D, 2026-11-30: dimensions / labels / TS35 fit"
+        }
+      ],
+      "variants": [],
+      "contentRevision": "c441c34edc709b3a"
+    }
+  }
+]
