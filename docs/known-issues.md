@@ -68,3 +68,7 @@
 | --- | --- | --- |
 | `tests/smoke/alpha8-i-smoke.mjs` — 1/5 | дерево «Новый проект», нет `.structure-actions`, таймаут «Здание»; идентично на базовом артефакте `15739c55` и на сборке UX-H-FIX | `REV-ALPHA8-UX-H` (I-01), повторный прогон UX-H-FIX |
 | Web и desktop расходятся в приёме DINPROJ v2 | web отклоняет `boards`/`points` (allowlist `poc/dinproj-format/src/dinproj.ts`), desktop открывает `editor-sample`; поведение одинаково на базе и на ветке | `REV-ALPHA8-UX-H` (I-02) |
+
+## 7. Версия DINPROJ в уведомлении Portable
+
+Сохранение через нативную сессию показывает «DINPROJ v2 сохранён» при записи контейнера с `manifest.version = 3`. Проверка ALPHA8-UX-I подтвердила версию архива и повторное открытие после правки. В backlog остаётся согласование текста файловых уведомлений с фактической версией контейнера.

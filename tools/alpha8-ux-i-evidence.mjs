@@ -169,7 +169,9 @@ try {
         name: download.suggestedFilename(), mimeType: 'application/zip',
         buffer: readFileSync(downloadedPath),
       });
-      await wire.waitFor({ timeout: 15000 });
+      await page.locator('.toast').getByText(/Открыт проект DINPROJ/).waitFor();
+      await page.waitForFunction(expected => document.querySelectorAll('[data-wire]').length === expected,
+        wires.length, { timeout: 15000 });
       assert.equal(await page.locator('[data-device]').count(), devices.length);
       assert.equal(await page.locator('[data-wire]').count(), wires.length);
       if (!await right.isVisible()) await rightToggle.click();
@@ -182,9 +184,15 @@ try {
       assert.match(rows, /Systeme9/);
       assert.match(rows, /QF1/);
       await page.keyboard.press('Escape');
+      await page.getByRole('dialog', { name: 'Спецификация' }).waitFor({ state: 'hidden' });
       await selectedDevice.click();
       await page.keyboard.press('Delete');
       await selectedDevice.waitFor({ state: 'detached' });
+      await page.waitForFunction(() => {
+        const undo = document.querySelector('.canvas-toolbar button[aria-label="Отменить"]');
+        return undo && !undo.disabled;
+      });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.keyboard.press('Control+z');
       await selectedDevice.waitFor();
       assert.equal(await page.locator('[data-device]').count(), devices.length);
@@ -192,6 +200,7 @@ try {
         const redo = document.querySelector('.canvas-toolbar button[aria-label="Повторить"]');
         return redo && !redo.disabled;
       });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.keyboard.press('Control+y');
       await selectedDevice.waitFor({ state: 'detached' });
       assert.deepEqual(errors, []);
