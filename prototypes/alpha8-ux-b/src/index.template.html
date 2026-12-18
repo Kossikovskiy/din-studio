@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Точно · ALPHA8-UX-B · Интерактивные концепции интерфейса (прототип)</title>
+<meta name="description" content="Экспериментальный прототип: три концепции интерфейса инженерного приложения «Точно» (DIN Studio). Демонстрационные данные, не продукт.">
+<style>
+/*@CSS*/
+</style>
+</head>
+<body>
+<div id="expbar">
+  <span class="tag">ALPHA8-UX-B · ПРОТОТИП</span>
+  <span class="seg" role="group" aria-label="Концепция">
+    <button data-concept="A" aria-pressed="true" title="Концепция A — Инженерная">A · Инженерная</button>
+    <button data-concept="B" aria-pressed="false" title="Концепция B — Рабочее полотно">B · Рабочее полотно</button>
+    <button data-concept="C" aria-pressed="false" title="Концепция C — Адаптивная">C · Адаптивная</button>
+  </span>
+  <button class="ghost" data-exp-density id="exp-density" title="Переключить плотность интерфейса">Плотность: обычная</button>
+  <button class="ghost" data-exp-reset title="Перезагрузить и сбросить состояние прототипа">Сбросить</button>
+  <span class="note">Эксперимент · данные демонстрационные · не является продуктом</span>
+</div>
+<div id="app"></div>
+<div id="toasts" aria-live="polite"></div>
+<script>
+/*@JS*/
+</script>
+</body>
+</html>

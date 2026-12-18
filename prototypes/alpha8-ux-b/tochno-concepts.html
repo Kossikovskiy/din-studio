@@ -1,0 +1,1838 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Точно · ALPHA8-UX-B · Интерактивные концепции интерфейса (прототип)</title>
+<meta name="description" content="Экспериментальный прототип: три концепции интерфейса инженерного приложения «Точно» (DIN Studio). Демонстрационные данные, не продукт.">
+<style>
+/* ALPHA8-UX-B · Интерактивные концепции «Точно»
+   Экспериментальный прототип. Светлая инженерная палитра, токены UX-0001
+   (src/shell/shell.css). Без градиентов, декоративных теней и лендинг-стилистики.
+   Все данные демонстрационные, не являются проектной документацией. */
+
+:root {
+  --workspace: #F1F4F6;
+  --surface: #FFFFFF;
+  --ink: #182832;
+  --secondary: #465966;
+  --divider: #D5DEE3;
+  --control: #72838C;
+  --accent: #006D68;
+  --accent-hover: #005C58;
+  --selected: #D9F3EF;
+  --focus: #125CBC;
+  --warning: #875400;
+  --error: #B42318;
+  --disabled-bg: #E8EDF0;
+  --disabled-ink: #536370;
+  --kind-breaker: #465966;
+  --kind-rcd: #006D68;
+  --kind-terminal: #72838C;
+  --kind-psu: #125CBC;
+  --kind-auto: #5B4A8A;
+  --row: 26px;
+  --fs: 13px;
+  --fs-small: 12px;
+  --fs-micro: 11px;
+  --pad: 8px;
+  font-family: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  font-size: var(--fs);
+  line-height: 18px;
+  color: var(--ink);
+}
+
+body.density-compact {
+  --row: 22px;
+  --fs: 12px;
+  --fs-small: 11px;
+  --fs-micro: 10px;
+  --pad: 6px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--workspace); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+small { color: var(--secondary); font-size: var(--fs-small); }
+kbd { border: 1px solid var(--divider); border-radius: 3px; padding: 0 4px; font-size: var(--fs-micro); color: var(--secondary); background: var(--surface); }
+.mono { font-variant-numeric: tabular-nums; }
+
+/* ---------- Experiment bar (внешняя рамка прототипа) ---------- */
+#expbar {
+  height: 34px; flex: 0 0 34px; display: flex; align-items: center; gap: 10px;
+  padding: 0 10px; background: #22313A; color: #E6EDF1; font-size: var(--fs-small);
+  border-bottom: 1px solid #101B22; white-space: nowrap; overflow-x: auto;
+}
+#expbar .tag { background: #35454F; border-radius: 3px; padding: 1px 6px; font-size: var(--fs-micro); letter-spacing: .04em; }
+#expbar .sep { width: 1px; height: 18px; background: #46596A; }
+#expbar .seg { display: inline-flex; border: 1px solid #55697A; border-radius: 4px; overflow: hidden; }
+#expbar .seg button { background: transparent; border: 0; color: #C9D6DE; padding: 2px 10px; font-size: var(--fs-small); }
+#expbar .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+#expbar .seg button:hover:not([aria-pressed="true"]) { background: #35454F; }
+#expbar .ghost { background: transparent; border: 1px solid #55697A; color: #C9D6DE; border-radius: 4px; padding: 2px 8px; font-size: var(--fs-small); }
+#expbar .ghost:hover { background: #35454F; }
+#expbar .note { color: #9FB2BE; font-size: var(--fs-micro); margin-left: auto; }
+
+#app { height: calc(100% - 34px); }
+.concept-root { height: 100%; }
+
+/* ---------- Общие элементы ---------- */
+.btn { border: 1px solid var(--control); background: var(--surface); border-radius: 4px; padding: 2px 10px; font-size: var(--fs-small); }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.icon { padding: 2px 7px; }
+.btn:disabled { background: var(--disabled-bg); color: var(--disabled-ink); border-color: var(--divider); cursor: not-allowed; }
+.input, select.input, textarea.input { border: 1px solid var(--control); border-radius: 4px; background: var(--surface); padding: 2px 6px; font-size: var(--fs-small); width: 100%; }
+.input:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 1px var(--focus); }
+.h-label { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .05em; color: var(--secondary); margin: 10px 0 4px; }
+
+/* Дерево проекта */
+.tree { font-size: var(--fs-small); user-select: none; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { margin: 0; }
+.tree .t-node { display: flex; align-items: center; gap: 4px; height: var(--row); padding: 0 6px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
+.tree .t-node:hover { background: var(--disabled-bg); }
+.tree .t-node.sel { background: var(--selected); }
+.tree .t-node .caret { width: 14px; text-align: center; color: var(--secondary); flex: 0 0 14px; font-size: 10px; }
+.tree .t-node .glyph { flex: 0 0 14px; text-align: center; color: var(--control); font-size: var(--fs-micro); }
+.tree .t-node .nm { overflow: hidden; text-overflow: ellipsis; }
+.tree .t-node .meta { margin-left: auto; color: var(--secondary); font-size: var(--fs-micro); }
+.tree .depth-1 .t-node { padding-left: 14px; }
+.tree .depth-2 .t-node { padding-left: 28px; }
+.tree .depth-3 .t-node { padding-left: 42px; }
+.tree .depth-4 .t-node { padding-left: 56px; }
+
+/* Инспектор */
+.inspector { font-size: var(--fs-small); }
+.inspector .fields { display: grid; grid-template-columns: 110px 1fr; gap: 4px 8px; align-items: center; }
+.inspector .fields > label { color: var(--secondary); font-size: var(--fs-micro); }
+.inspector .empty { color: var(--secondary); padding: 12px; text-align: center; }
+.inspector .badge { display: inline-block; border: 1px solid var(--divider); border-radius: 3px; padding: 0 6px; font-size: var(--fs-micro); color: var(--secondary); background: var(--workspace); }
+.inspector .badge.warn { color: var(--warning); border-color: var(--warning); }
+.inspector .badge.ok { color: var(--accent); border-color: var(--accent); }
+.inspector .demo-note { margin-top: 10px; padding: 6px 8px; border: 1px dashed var(--control); border-radius: 4px; color: var(--secondary); font-size: var(--fs-micro); }
+.wire-list { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--divider); border-radius: 4px; overflow: hidden; }
+.wire-list li { display: flex; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--divider); font-size: var(--fs-micro); background: var(--surface); }
+.wire-list li:last-child { border-bottom: 0; }
+.wire-list .wk { color: var(--secondary); }
+
+/* Полосы инструментов / статус */
+.toolbar { display: flex; align-items: center; gap: 2px; }
+.toolbar .tb-group { display: flex; align-items: center; gap: 2px; padding: 0 6px; border-right: 1px solid var(--divider); }
+.toolbar .tb-group:last-child { border-right: 0; }
+.toolbar .tb-btn { border: 1px solid transparent; background: transparent; border-radius: 4px; padding: 3px 8px; font-size: var(--fs-small); color: var(--ink); display: inline-flex; gap: 5px; align-items: center; }
+.toolbar .tb-btn:hover { background: var(--disabled-bg); }
+.toolbar .tb-btn.active { background: var(--selected); border-color: var(--accent); }
+.toolbar .tb-btn:disabled { color: var(--disabled-ink); cursor: not-allowed; }
+.statusbar { display: flex; align-items: center; gap: 0; font-size: var(--fs-micro); color: var(--secondary); background: var(--surface); border-top: 1px solid var(--divider); }
+.statusbar .st { padding: 3px 10px; border-right: 1px solid var(--divider); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .st.grow { flex: 1; border-right: 0; }
+.statusbar .st .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
+.dot.ok { background: var(--accent); } .dot.warn { background: var(--warning); } .dot.demo { background: var(--focus); }
+
+/* Полотно и SVG */
+.canvas-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; background: var(--workspace); overflow: hidden; }
+.canvas-head { display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: var(--surface); border-bottom: 1px solid var(--divider); font-size: var(--fs-small); }
+.canvas-head .title { font-weight: 600; }
+.canvas-head .sub { color: var(--secondary); }
+.canvas-head .spacer { flex: 1; }
+.canvas-body { position: absolute; inset: 33px 0 0 0; overflow: auto; }
+.canvas-body svg { display: block; }
+.zoom-ctl { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; z-index: 5; }
+.zoom-ctl .btn { background: var(--surface); box-shadow: 0 1px 3px rgba(24,40,50,.12); }
+
+svg .room { fill: #FAFCFD; stroke: var(--control); stroke-width: 1; }
+svg .room-out { fill: none; stroke: var(--control); stroke-width: 1; stroke-dasharray: 4 3; }
+svg .room-name { font-size: 11px; fill: var(--secondary); }
+svg .dev-box { fill: var(--surface); stroke: var(--kind-breaker); stroke-width: 1.2; }
+svg .dev.sel .dev-box, svg .pt.sel .pt-shape { stroke: var(--accent); stroke-width: 2; }
+svg .dev-sel-halo { fill: var(--selected); opacity: .55; }
+svg .dev-name { font-size: 9px; fill: var(--ink); }
+svg .dev-meta { font-size: 8px; fill: var(--secondary); }
+svg .rail-bg { fill: #E4EAEE; stroke: var(--divider); }
+svg .rail-name { font-size: 10px; fill: var(--secondary); }
+svg .kind-chip { rx: 2; }
+svg .wire { stroke: var(--secondary); stroke-width: 1.4; fill: none; }
+svg .wire.hot { stroke: var(--error); }
+svg .wire.pe { stroke: var(--accent); }
+svg .wire-label { font-size: 9px; fill: var(--secondary); }
+svg .pt-shape { fill: var(--surface); stroke: var(--kind-breaker); stroke-width: 1.2; }
+svg .pt-name { font-size: 9px; fill: var(--ink); }
+svg .floor-slab { fill: #EDF1F4; stroke: var(--control); }
+svg .wall-3d { fill: #F7F9FA; stroke: var(--control); }
+svg .wall-3d.dark { fill: #E2E9ED; }
+svg .roof-3d { fill: #C9D4DA; stroke: var(--control); }
+svg .route-cable { stroke: var(--focus); stroke-width: 2; fill: none; }
+svg .node-box { fill: var(--surface); stroke: var(--kind-breaker); }
+svg .node-label { font-size: 10px; fill: var(--ink); }
+svg .sym { stroke: var(--ink); stroke-width: 1.3; fill: none; }
+svg .sym-fill { fill: var(--ink); }
+
+/* Контекстное меню */
+.ctxmenu { position: fixed; z-index: 200; min-width: 200px; background: var(--surface); border: 1px solid var(--control); border-radius: 4px; padding: 4px; box-shadow: 0 4px 14px rgba(24,40,50,.18); font-size: var(--fs-small); }
+.ctxmenu button { display: flex; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 3px; padding: 4px 8px; gap: 8px; align-items: center; }
+.ctxmenu button:hover { background: var(--disabled-bg); }
+.ctxmenu button .hint { margin-left: auto; color: var(--secondary); font-size: var(--fs-micro); }
+.ctxmenu .sep { height: 1px; background: var(--divider); margin: 4px 2px; }
+.ctxmenu .demo-tag { color: var(--warning); font-size: var(--fs-micro); }
+
+/* Палитра команд */
+.palette-mask { position: fixed; inset: 0; background: rgba(24,40,50,.35); z-index: 300; display: flex; justify-content: center; padding-top: 12vh; }
+.palette { width: 520px; max-width: 92vw; height: fit-content; background: var(--surface); border: 1px solid var(--control); border-radius: 6px; box-shadow: 0 10px 30px rgba(24,40,50,.3); overflow: hidden; }
+.palette input { width: 100%; border: 0; border-bottom: 1px solid var(--divider); padding: 10px 12px; font-size: var(--fs); background: var(--surface); }
+.palette input:focus { outline: none; }
+.palette .plist { max-height: 320px; overflow-y: auto; }
+.palette .pitem { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; text-align: left; padding: 6px 12px; font-size: var(--fs-small); }
+.palette .pitem:hover, .palette .pitem.active { background: var(--selected); }
+.palette .pitem .grp { margin-left: auto; color: var(--secondary); font-size: var(--fs-micro); }
+.palette .phint { padding: 6px 12px; border-top: 1px solid var(--divider); color: var(--secondary); font-size: var(--fs-micro); }
+
+/* Уведомления */
+#toasts { position: fixed; right: 12px; bottom: 12px; z-index: 400; display: flex; flex-direction: column; gap: 6px; }
+.toast { background: var(--surface); border: 1px solid var(--divider); border-left: 3px solid var(--accent); border-radius: 4px; padding: 7px 12px; font-size: var(--fs-small); box-shadow: 0 3px 10px rgba(24,40,50,.15); max-width: 340px; animation: toast-in .15s ease-out; }
+.toast.warn { border-left-color: var(--warning); }
+.toast.demo { border-left-color: var(--focus); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Поиск (спидвеп) */
+.search-wrap { position: relative; }
+.search-drop { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 100; background: var(--surface); border: 1px solid var(--control); border-radius: 4px; max-height: 300px; overflow-y: auto; box-shadow: 0 4px 14px rgba(24,40,50,.18); }
+.search-drop .sitem { display: flex; gap: 8px; width: 100%; border: 0; background: transparent; text-align: left; padding: 5px 10px; font-size: var(--fs-small); }
+.search-drop .sitem:hover { background: var(--selected); }
+.search-drop .sitem .kind { color: var(--secondary); font-size: var(--fs-micro); margin-left: auto; white-space: nowrap; }
+.search-drop .empty { padding: 8px 10px; color: var(--secondary); font-size: var(--fs-small); }
+
+/* Таблицы (спецификация, каталог) */
+table.spec { border-collapse: collapse; width: 100%; font-size: var(--fs-small); background: var(--surface); }
+table.spec th { text-align: left; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .04em; color: var(--secondary); border-bottom: 1px solid var(--control); padding: 4px 8px; position: sticky; top: 0; background: var(--workspace); }
+table.spec td { border-bottom: 1px solid var(--divider); padding: 4px 8px; }
+table.spec tr:hover td { background: var(--selected); }
+table.spec td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Каталог */
+.catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; padding: 10px; }
+.cat-card { background: var(--surface); border: 1px solid var(--divider); border-radius: 4px; padding: 8px 10px; font-size: var(--fs-small); }
+.cat-card:hover { border-color: var(--control); }
+.cat-card .c-name { font-weight: 600; margin-bottom: 2px; }
+.cat-card .c-params { color: var(--secondary); font-size: var(--fs-micro); line-height: 15px; }
+.cat-card .c-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.cat-card .c-kind { font-size: var(--fs-micro); color: var(--secondary); border: 1px solid var(--divider); border-radius: 3px; padding: 0 5px; }
+
+/* ---------- Концепция A: Инженерная ---------- */
+.ca { display: flex; flex-direction: column; height: 100%; }
+.ca-nav { width: 56px; flex: 0 0 56px; background: var(--surface); border-right: 1px solid var(--divider); display: flex; flex-direction: column; align-items: stretch; padding: 6px 4px; gap: 2px; }
+.ca-nav-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid transparent; background: transparent; border-radius: 4px; padding: 5px 2px; font-size: var(--fs-micro); color: var(--secondary); }
+.ca-nav-btn .ic { font-size: 15px; line-height: 16px; }
+.ca-nav-btn:hover { background: var(--disabled-bg); }
+.ca-nav-btn.active { background: var(--selected); border-color: var(--accent); color: var(--accent); }
+.ca-top { height: 40px; flex: 0 0 40px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--divider); white-space: nowrap; }
+.ca-top .brand { font-size: 15px; font-weight: 600; margin-right: 4px; }
+.ca-top .brand strong { color: var(--accent); }
+.ca-top select, .ca-top .btn { height: 28px; }
+.ca-top select { border: 1px solid var(--control); border-radius: 4px; max-width: 190px; background: var(--surface); }
+.ca-top .grow { flex: 1; }
+.ca-tools { height: 34px; flex: 0 0 34px; display: flex; align-items: center; padding: 0 6px; background: var(--surface); border-bottom: 1px solid var(--divider); }
+.ca-body { flex: 1; display: flex; min-height: 0; }
+.ca-panel { background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+.ca-panel .p-head { display: flex; align-items: center; height: 28px; flex: 0 0 28px; padding: 0 8px; border-bottom: 1px solid var(--divider); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .05em; color: var(--secondary); gap: 6px; }
+.ca-panel .p-head .spacer { flex: 1; }
+.ca-panel .p-head button { border: 0; background: transparent; color: var(--secondary); font-size: var(--fs-small); padding: 2px 4px; border-radius: 3px; }
+.ca-panel .p-head button:hover { background: var(--disabled-bg); }
+.ca-panel .p-body { flex: 1; overflow-y: auto; min-height: 0; }
+.ca-panel .tabs { display: flex; border-bottom: 1px solid var(--divider); }
+.ca-panel .tabs button { flex: 1; border: 0; background: transparent; padding: 5px 4px; font-size: var(--fs-small); color: var(--secondary); border-bottom: 2px solid transparent; }
+.ca-panel .tabs button[aria-pressed="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.ca-splitter { width: 5px; flex: 0 0 5px; cursor: col-resize; background: var(--workspace); border-left: 1px solid var(--divider); border-right: 1px solid var(--divider); }
+.ca-splitter:hover { background: var(--selected); }
+.ca-edge-toggle { position: absolute; top: 50%; z-index: 10; width: 14px; height: 56px; margin-top: -28px; border: 1px solid var(--divider); background: var(--surface); color: var(--secondary); border-radius: 3px; font-size: 10px; padding: 0; }
+.ca-status { height: 24px; flex: 0 0 24px; }
+
+/* ---------- Концепция B: Рабочее полотно ---------- */
+.cb { position: relative; height: 100%; overflow: hidden; display: flex; flex-direction: column; }
+.cb .canvas-body { inset: 0; }
+.cb-topbar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--divider); border-radius: 6px; padding: 4px 8px; box-shadow: 0 2px 10px rgba(24,40,50,.12); max-width: 94vw; white-space: nowrap; }
+.cb-topbar .brand { font-weight: 600; color: var(--accent); margin-right: 2px; }
+.cb-topbar .crumb { color: var(--secondary); font-size: var(--fs-small); }
+.cb-topbar .crumb b { color: var(--ink); font-weight: 600; }
+.cb-drawer { position: absolute; top: 0; bottom: 0; width: 300px; max-width: 80vw; background: var(--surface); z-index: 60; display: flex; flex-direction: column; box-shadow: 0 6px 24px rgba(24,40,50,.22); transition: transform .18s ease; }
+.cb-drawer.left { left: 0; transform: translateX(-102%); border-right: 1px solid var(--divider); }
+.cb-drawer.right { right: 0; transform: translateX(102%); border-left: 1px solid var(--divider); }
+.cb-drawer.open { transform: none; }
+.cb-drawer .p-head { display: flex; align-items: center; height: 36px; flex: 0 0 36px; padding: 0 10px; border-bottom: 1px solid var(--divider); gap: 6px; }
+.cb-drawer .p-head .title { font-weight: 600; font-size: var(--fs-small); }
+.cb-drawer .p-head .spacer { flex: 1; }
+.cb-drawer .p-head button { border: 0; background: transparent; color: var(--secondary); padding: 2px 6px; border-radius: 3px; }
+.cb-drawer .p-head button:hover { background: var(--disabled-bg); }
+.cb-drawer .p-body { flex: 1; overflow-y: auto; }
+.cb-floatbar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--divider); border-radius: 6px; padding: 4px 6px; box-shadow: 0 3px 12px rgba(24,40,50,.16); }
+.cb-floatbar .fb-title { font-size: var(--fs-micro); color: var(--secondary); padding: 0 6px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-chip { position: absolute; left: 12px; bottom: 12px; z-index: 40; background: var(--surface); border: 1px solid var(--divider); border-radius: 4px; padding: 3px 10px; font-size: var(--fs-micro); color: var(--secondary); box-shadow: 0 2px 8px rgba(24,40,50,.1); max-width: 50vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Концепция B: минимум постоянно видимых элементов — заголовок модуля скрыт,
+   инструменты модуля вынесены в плавающую панель; режим фокуса скрывает всё. */
+.cb .canvas-head { display: none; }
+.cb[data-focus="1"] .cb-topbar, .cb[data-focus="1"] .cb-floatbar { display: none; }
+
+/* ---------- Концепция C: Адаптивная ---------- */
+.cc { display: flex; height: 100%; position: relative; }
+.cc-rail { width: 60px; flex: 0 0 60px; background: #22313A; color: #C9D6DE; display: flex; flex-direction: column; align-items: stretch; padding: 6px 4px; gap: 2px; transition: width .15s ease, flex-basis .15s ease; overflow: hidden; z-index: 50; }
+.cc-rail.expanded { width: 200px; flex-basis: 200px; }
+.cc-rail .brand { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 6px; color: #fff; font-weight: 600; white-space: nowrap; }
+.cc-rail .brand .mark { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 4px; background: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; }
+.cc-rail .brand .lbl { display: none; overflow: hidden; text-overflow: ellipsis; }
+.cc-rail.expanded .brand .lbl { display: inline; }
+.cc .zoom-ctl { bottom: 34px; }
+.cc-rail .nav-item { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: #C9D6DE; border-radius: 4px; padding: 7px 8px; font-size: var(--fs-small); white-space: nowrap; text-align: left; }
+.cc-rail .nav-item .ic { width: 18px; flex: 0 0 18px; text-align: center; }
+.cc-rail .nav-item:hover { background: #35454F; }
+.cc-rail .nav-item[aria-current="true"] { background: var(--accent); color: #fff; }
+.cc-rail .nav-item .lbl { display: none; }
+.cc-rail.expanded .nav-item .lbl { display: inline; }
+.cc-rail .spacer { flex: 1; }
+.cc-rail .rail-toggle { border: 0; background: transparent; color: #8FA3AF; padding: 6px; border-radius: 4px; white-space: nowrap; text-align: left; font-size: var(--fs-micro); }
+.cc-rail .rail-toggle:hover { background: #35454F; }
+.cc-tree { width: 230px; flex: 0 0 230px; background: var(--surface); border-right: 1px solid var(--divider); display: flex; flex-direction: column; min-height: 0; transition: flex-basis .15s ease, width .15s ease; }
+.cc-tree.collapsed { width: 0; flex-basis: 0; overflow: hidden; border-right: 0; }
+.cc-tree .p-head { display: flex; align-items: center; height: 32px; flex: 0 0 32px; padding: 0 8px; border-bottom: 1px solid var(--divider); gap: 6px; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .05em; color: var(--secondary); }
+.cc-tree .p-head .spacer { flex: 1; }
+.cc-tree .p-head button { border: 0; background: transparent; color: var(--secondary); border-radius: 3px; padding: 2px 4px; }
+.cc-tree .p-head button:hover { background: var(--disabled-bg); }
+.cc-tree .p-body { flex: 1; overflow-y: auto; }
+.cc-center { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+.cc-inspector { width: 300px; flex: 0 0 300px; background: var(--surface); border-left: 1px solid var(--divider); display: flex; flex-direction: column; min-height: 0; }
+.cc-inspector.floating { position: absolute; right: 10px; top: 44px; bottom: 34px; width: 300px; flex: none; border: 1px solid var(--divider); border-radius: 6px; box-shadow: 0 6px 24px rgba(24,40,50,.2); z-index: 45; overflow: hidden; }
+.cc-inspector .p-head { display: flex; align-items: center; height: 32px; flex: 0 0 32px; padding: 0 8px; border-bottom: 1px solid var(--divider); gap: 6px; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .05em; color: var(--secondary); }
+.cc-inspector .p-head .spacer { flex: 1; }
+.cc-inspector .p-head button { border: 0; background: transparent; color: var(--secondary); border-radius: 3px; padding: 2px 6px; }
+.cc-inspector .p-head button:hover { background: var(--disabled-bg); }
+.cc-inspector .p-body { flex: 1; overflow-y: auto; }
+.cc-status { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; z-index: 30; }
+.cc-main { flex: 1; display: flex; min-height: 0; position: relative; }
+.cc .canvas-head { border-left: 1px solid var(--divider); border-right: 1px solid var(--divider); }
+
+/* Адаптивное поведение Concept C: узкие экраны */
+@media (max-width: 1400px) {
+  .cc-tree.auto-collapse { width: 0; flex-basis: 0; overflow: hidden; border-right: 0; }
+}
+
+/* Скроллбары в инженерном стиле */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #C3CED5; border-radius: 5px; border: 2px solid var(--surface); }
+::-webkit-scrollbar-thumb:hover { background: var(--control); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Печать/печать не предусмотрена — прототип */
+@media print { #expbar { display: none; } }
+</style>
+</head>
+<body>
+<div id="expbar">
+  <span class="tag">ALPHA8-UX-B · ПРОТОТИП</span>
+  <span class="seg" role="group" aria-label="Концепция">
+    <button data-concept="A" aria-pressed="true" title="Концепция A — Инженерная">A · Инженерная</button>
+    <button data-concept="B" aria-pressed="false" title="Концепция B — Рабочее полотно">B · Рабочее полотно</button>
+    <button data-concept="C" aria-pressed="false" title="Концепция C — Адаптивная">C · Адаптивная</button>
+  </span>
+  <button class="ghost" data-exp-density id="exp-density" title="Переключить плотность интерфейса">Плотность: обычная</button>
+  <button class="ghost" data-exp-reset title="Перезагрузить и сбросить состояние прототипа">Сбросить</button>
+  <span class="note">Эксперимент · данные демонстрационные · не является продуктом</span>
+</div>
+<div id="app"></div>
+<div id="toasts" aria-live="polite"></div>
+<script>
+/* ===== data.js ===== */
+/* ALPHA8-UX-B · Демонстрационные данные прототипа.
+   ВЫМОШЛЕННЫЕ ДАННЫЕ: не являются проверенным электротехническим проектом,
+   не содержат подтверждённых SKU каталогов производителей.
+   Все обозначения условные. */
+
+const Data = (() => {
+  'use strict';
+
+  // Типы оборудования (условные обозначения, без артикулов)
+  const KINDS = {
+    breaker:  { label: 'Автоматический выключатель', short: 'QF',  color: 'var(--kind-breaker)' },
+    rcbo:     { label: 'Дифференциальный автомат',   short: 'QFΔ', color: 'var(--kind-rcd)' },
+    rcd:      { label: 'УЗО',                        short: 'УЗО', color: 'var(--kind-rcd)' },
+    terminal: { label: 'Клемма',                     short: 'TK',  color: 'var(--kind-terminal)' },
+    psu:      { label: 'Блок питания 12 В',          short: 'PSU', color: 'var(--kind-psu)' },
+    contact:  { label: 'Модуль реле/контактор',      short: 'KM',  color: 'var(--kind-auto)' },
+    timer:    { label: 'Модуль таймера',             short: 'TS',  color: 'var(--kind-auto)' },
+    surge:    { label: 'УЗИП',                       short: 'UZIP', color: 'var(--kind-auto)' },
+  };
+
+  // Помещения этажей (координаты в системе SVG-планов, умовные)
+  const FLOORS = {
+    f1: {
+      id: 'f1', name: 'Этаж 1', w: 680, h: 440,
+      rooms: [
+        { id: 'r11', name: 'Прихожая',       x: 20,  y: 20,  w: 160, h: 150 },
+        { id: 'r12', name: 'Кухня-столовая', x: 180, y: 20,  w: 280, h: 190 },
+        { id: 'r13', name: 'Гостиная',       x: 460, y: 20,  w: 200, h: 190 },
+        { id: 'r14', name: 'Санузел 1',      x: 20,  y: 170, w: 160, h: 130 },
+        { id: 'r15', name: 'Котельная',      x: 20,  y: 300, w: 160, h: 120 },
+        { id: 'r16', name: 'Кладовая',       x: 180, y: 210, w: 140, h: 110 },
+        { id: 'r17', name: 'Терраса',        x: 460, y: 210, w: 200, h: 210, outdoor: true },
+      ],
+    },
+    f2: {
+      id: 'f2', name: 'Этаж 2', w: 680, h: 440,
+      rooms: [
+        { id: 'r21', name: 'Спальня 1',  x: 20,  y: 20,  w: 220, h: 190 },
+        { id: 'r22', name: 'Спальня 2',  x: 240, y: 20,  w: 220, h: 190 },
+        { id: 'r23', name: 'Санузел 2',  x: 460, y: 20,  w: 200, h: 130 },
+        { id: 'r24', name: 'Кладовая',   x: 460, y: 150, w: 200, h: 130 },
+        { id: 'r25', name: 'Холл',       x: 20,  y: 210, w: 440, h: 210 },
+      ],
+    },
+    fg: {
+      id: 'fg', name: 'Этаж 1 (гостевой)', w: 680, h: 300,
+      rooms: [
+        { id: 'rg1', name: 'Гостиная',   x: 20,  y: 20, w: 300, h: 260 },
+        { id: 'rg2', name: 'Кухня',      x: 320, y: 20, w: 200, h: 130 },
+        { id: 'rg3', name: 'Санузел',    x: 320, y: 150, w: 200, h: 130 },
+        { id: 'rg4', name: 'Спальня',    x: 520, y: 20, w: 140, h: 260 },
+      ],
+    },
+  };
+
+  // Электроточки (уместные координаты внутри помещений)
+  const POINTS = [
+    { id: 'pt01', name: 'Выключатель S1 · свет прихожей', kind: 'switch', floorId: 'f1', x: 60,  y: 60,  circuit: 'g1' },
+    { id: 'pt02', name: 'Лампа L1 · прихожая',            kind: 'lamp',   floorId: 'f1', x: 120, y: 120, circuit: 'g1' },
+    { id: 'pt03', name: 'Розетка R1 · кухня',             kind: 'socket', floorId: 'f1', x: 220, y: 60,  circuit: 'g2' },
+    { id: 'pt04', name: 'Розетка R2 · кухня',             kind: 'socket', floorId: 'f1', x: 300, y: 60,  circuit: 'g2' },
+    { id: 'pt05', name: 'Розетка R3 · столешница',        kind: 'socket', floorId: 'f1', x: 380, y: 60,  circuit: 'g2' },
+    { id: 'pt06', name: 'Лампа L2 · кухня-столовая',      kind: 'lamp',   floorId: 'f1', x: 300, y: 150, circuit: 'g1' },
+    { id: 'pt07', name: 'Лампа L3 · гостиная',            kind: 'lamp',   floorId: 'f1', x: 560, y: 80,  circuit: 'g1' },
+    { id: 'pt08', name: 'Выключатель S2 · свет гостиной', kind: 'switch', floorId: 'f1', x: 490, y: 60, circuit: 'g1' },
+    { id: 'pt09', name: 'Розетка R4 · котельная',         kind: 'socket', floorId: 'f1', x: 80,  y: 350, circuit: 'g5' },
+    { id: 'pt10', name: 'Лампа L4 · санузел 1',          kind: 'lamp',   floorId: 'f1', x: 90,  y: 220, circuit: 'g5' },
+    { id: 'pt11', name: 'Выключатель S3 · свет этажа 2', kind: 'switch', floorId: 'f2', x: 60,  y: 260, circuit: 'g3' },
+    { id: 'pt12', name: 'Лампа L5 · спальня 1',          kind: 'lamp',   floorId: 'f2', x: 120, y: 90,  circuit: 'g3' },
+    { id: 'pt13', name: 'Лампа L6 · спальня 2',          kind: 'lamp',   floorId: 'f2', x: 340, y: 90,  circuit: 'g3' },
+    { id: 'pt14', name: 'Розетка R5 · спальня 1',        kind: 'socket', floorId: 'f2', x: 200, y: 170, circuit: 'g4' },
+    { id: 'pt15', name: 'Розетка R6 · спальня 2',        kind: 'socket', floorId: 'f2', x: 420, y: 170, circuit: 'g4' },
+    { id: 'pt16', name: 'Лампа L7 · санузел 2',         kind: 'lamp',   floorId: 'f2', x: 540, y: 70,  circuit: 'g5' },
+    { id: 'pt17', name: 'Розетка R7 · гостевая',        kind: 'socket', floorId: 'fg', x: 120, y: 120, circuit: 'gg1' },
+    { id: 'pt18', name: 'Лампа L8 · гостевая',          kind: 'lamp',   floorId: 'fg', x: 220, y: 200, circuit: 'gg1' },
+  ];
+
+  // Группы (шлейфы)
+  const CIRCUITS = [
+    { id: 'g1',  name: 'Г1 · Освещение этажа 1',        panelId: 'p1', fromDev: 'd03', points: ['pt01','pt02','pt06','pt07','pt08'] },
+    { id: 'g2',  name: 'Г2 · Розетки кухни',            panelId: 'p1', fromDev: 'd04', points: ['pt03','pt04','pt05'] },
+    { id: 'g3',  name: 'Г3 · Освещение этажа 2',        panelId: 'p1', fromDev: 'd05', points: ['pt11','pt12','pt13'] },
+    { id: 'g4',  name: 'Г4 · Розетки спален',           panelId: 'p1', fromDev: 'd06', points: ['pt14','pt15'] },
+    { id: 'g5',  name: 'Г5 · Влажные помещения (УЗО)',  panelId: 'p1', fromDev: 'd08', points: ['pt09','pt10','pt16'] },
+    { id: 'gg1', name: 'ГГ1 · Освещение и розетки',     panelId: 'p3', fromDev: 'dg2', points: ['pt17','pt18'] },
+  ];
+
+  // Щиты и DIN-рейки. moduleWidth — в модулях (1 модуль = 17,5 мм условно)
+  const PANELS = {
+    p1: {
+      id: 'p1', name: 'ГРЩ-1', kind: 'Главный распределительный щит', buildingId: 'b1',
+      rails: [
+        { id: 'pr1', name: 'Рейка 1 · ввод и защита', slots: 18, devices: [
+          { id: 'd01', kind: 'surge',    name: 'УЗИП класс II',        params: '2P · 40 кА (демо)',  mw: 2 },
+          { id: 'd02', kind: 'breaker',  name: 'Вводной выключатель', params: '2P · C40 · 6 кА (демо)', mw: 2 },
+          { id: 'd03', kind: 'breaker',  name: 'Г1 · свет эт.1',       params: '1P · C10 · 6 кА (демо)', mw: 1, circuit: 'g1' },
+          { id: 'd04', kind: 'breaker',  name: 'Г2 · розетки кухни',  params: '1P+N · C16 · 6 кА (демо)', mw: 2, circuit: 'g2' },
+          { id: 'd05', kind: 'breaker',  name: 'Г3 · свет эт.2',      params: '1P · C10 · 6 кА (демо)', mw: 1, circuit: 'g3' },
+          { id: 'd06', kind: 'breaker',  name: 'Г4 · розетки спален', params: '1P+N · C16 · 6 кА (демо)', mw: 2, circuit: 'g4' },
+        ]},
+        { id: 'pr2', name: 'Рейка 2 · группы и УЗО', slots: 18, devices: [
+          { id: 'd07', kind: 'rcd',      name: 'УЗО групповое',        params: '2P · 40 A · 30 мА (демо)', mw: 2 },
+          { id: 'd08', kind: 'rcbo',     name: 'Г5 · влажные пом.',    params: '2P · C16 · 30 мА (демо)', mw: 2, circuit: 'g5' },
+          { id: 'd09', kind: 'breaker',  name: 'Г6 · котёл',           params: '1P · C10 · 6 кА (демо)', mw: 1 },
+          { id: 'd10', kind: 'breaker',  name: 'Г7 · запас',           params: '1P · C16 · 6 кА (демо)', mw: 1 },
+          { id: 'd11', kind: 'terminal', name: 'Клеммная группа N',    params: 'N-шина · 8 од. (демо)',   mw: 2 },
+          { id: 'd12', kind: 'terminal', name: 'Клеммная группа PE',   params: 'PE-шина · 8 од. (демо)',  mw: 2 },
+        ]},
+        { id: 'pr3', name: 'Рейка 3 · слаботочные и автоматика', slots: 12, devices: [
+          { id: 'd13', kind: 'psu',      name: 'Блок питания 12 В',    params: '60 Вт · DIN (демо)',   mw: 2 },
+          { id: 'd14', kind: 'contact',  name: 'Реле контура котла',   params: '2NC · DIN (демо)',     mw: 1 },
+          { id: 'd15', kind: 'timer',    name: 'Таймер освещения',     params: '7 дн · DIN (демо)',    mw: 1 },
+          { id: 'd16', kind: 'terminal', name: 'Клеммы связи',         params: '2 од. (демо)',         mw: 1 },
+        ]},
+      ],
+    },
+    p2: {
+      id: 'p2', name: 'ЩО-2', kind: 'Щит освещения', buildingId: 'b1',
+      rails: [
+        { id: 'pr4', name: 'Рейка 1 · освещение', slots: 12, devices: [
+          { id: 'd21', kind: 'breaker', name: 'Ввод ЩО-2',      params: '2P · C25 (демо)', mw: 2 },
+          { id: 'd22', kind: 'breaker', name: 'Г8 · свет 1 эт.', params: '1P · C10 (демо)', mw: 1 },
+          { id: 'd23', kind: 'breaker', name: 'Г9 · свет 2 эт.', params: '1P · C10 (демо)', mw: 1 },
+          { id: 'd24', kind: 'breaker', name: 'Г10 · терраса',   params: '1P · C10 (демо)', mw: 1 },
+          { id: 'd25', kind: 'terminal', name: 'Клеммы N',       params: '4 од. (демо)',    mw: 1 },
+        ]},
+      ],
+    },
+    p3: {
+      id: 'p3', name: 'ГРЩ-Г1', kind: 'Щит гостевого дома', buildingId: 'b2',
+      rails: [
+        { id: 'pr5', name: 'Рейка 1', slots: 12, devices: [
+          { id: 'dg1', kind: 'breaker', name: 'Вводной выключатель', params: '2P · C25 (демо)', mw: 2 },
+          { id: 'dg2', kind: 'rcbo',    name: 'ГГ1 · группа',        params: '2P · C16 · 30 мА (демо)', mw: 2, circuit: 'gg1' },
+          { id: 'dg3', kind: 'terminal', name: 'Клеммы N/PE',        params: '4 од. (демо)',    mw: 1 },
+        ]},
+      ],
+    },
+  };
+
+  const BUILDINGS = [
+    { id: 'b1', name: 'Жилой дом', floors: ['f1', 'f2'], panels: ['p1', 'p2'] },
+    { id: 'b2', name: 'Гостевой дом', floors: ['fg'], panels: ['p3'] },
+  ];
+
+  // Каталог оборудования (демо, без артикулов)
+  const CATALOG = [
+    { id: 'c01', kind: 'breaker',  name: 'Автоматический выключатель 1P',      params: 'C6–C63 · 6 кА · условно' },
+    { id: 'c02', kind: 'breaker',  name: 'Автоматический выключатель 1P+N',   params: 'C6–C40 · 6 кА · условно' },
+    { id: 'c03', kind: 'rcbo',     name: 'Дифавтомат 2P',                     params: 'C16–C32 · 30 мА · условно' },
+    { id: 'c04', kind: 'rcd',      name: 'УЗО 2P',                            params: '40 A · 30 мА · условно' },
+    { id: 'c05', kind: 'terminal', name: 'Клемма изолированная',              params: '2,5 мм² · условно' },
+    { id: 'c06', kind: 'terminal', name: 'Ножной клеммный зажим',             params: '4 мм² · условно' },
+    { id: 'c07', kind: 'psu',      name: 'Блок питания DIN 12 В',             params: '30–120 Вт · условно' },
+    { id: 'c08', kind: 'contact',  name: 'Модуль реле DIN',                   params: '16 A · условно' },
+    { id: 'c09', kind: 'timer',    name: 'Модуль таймера DIN',                params: '7 дн · условно' },
+    { id: 'c10', kind: 'surge',    name: 'Устройство защиты от перенапряжений', params: 'класс II · условно' },
+  ];
+
+  // Пример трассировки: от ГРЩ-1 к точкам этажа 1 (уморная схема)
+  const ROUTE = {
+    id: 'rt1', name: 'Трасса ГРЩ-1 → розетки кухни',
+    segments: [
+      { from: 'ГРЩ-1', to: 'КЖ-1 (кухня)', cable: 'Кабель 3×2,5 мм² (демо)', kind: 'power' },
+      { from: 'КЖ-1', to: 'Розетка R1', cable: 'Кабель 3×2,5 мм² (демо)', kind: 'power' },
+      { from: 'КЖ-1', to: 'Розетка R2', cable: 'Кабель 3×2,5 мм² (демо)', kind: 'power' },
+      { from: 'КЖ-1', to: 'Розетка R3', cable: 'Кабель 3×2,5 мм² (демо)', kind: 'power' },
+    ],
+  };
+
+  const state = {
+    project: { id: 'demo-house', name: 'Загородный дом «Сосны»', note: 'Демонстрационный проект' },
+  };
+
+  return { KINDS, FLOORS, POINTS, CIRCUITS, PANELS, BUILDINGS, CATALOG, ROUTE, state };
+})();
+/* ===== views.js ===== */
+/* ALPHA8-UX-B · Рендереры рабочих пространств модулей.
+   Возвращают HTML-строки; выбор и состояние читаются из App.state.
+   Графика — собственные условные representations (оригинальная, без внешних ресурсов). */
+
+const Views = (() => {
+  'use strict';
+
+  const M = 20; // ширина одного DIN-модуля, px при zoom=1
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function svg(w, h, inner, zoom) {
+    const z = zoom || 1;
+    return `<svg width="${Math.round(w * z)}" height="${Math.round(h * z)}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" role="img">${inner}</svg>`;
+  }
+
+  // ---------- Щитовая ----------
+  function panelBoard(panelId, sel, zoom) {
+    const panel = Data.PANELS[panelId];
+    if (!panel) return '<p class="empty" style="padding:20px">Щит не найден (демо)</p>';
+    let x = 0;
+    let y = 8;
+    const parts = [];
+    parts.push(`<text x="0" y="14" class="rail-name" style="font-weight:600">${esc(panel.name)} · ${esc(panel.kind)}</text>`);
+    y = 26;
+    for (const rail of panel.rails) {
+      parts.push(`<text x="0" y="${y + 10}" class="rail-name">${esc(rail.name)} · ${rail.slots} мод.</text>`);
+      const ry = y + 16;
+      parts.push(`<rect class="rail-bg" x="0" y="${ry}" width="${rail.slots * M + 8}" height="58" rx="2"/>`);
+      let cx = 4;
+      for (const d of rail.devices) {
+        const w = d.mw * M - 4;
+        const k = Data.KINDS[d.kind];
+        const isSel = sel && sel.id === d.id;
+        parts.push(`<g class="dev ${isSel ? 'sel' : ''}" data-sel="dev" data-id="${d.id}" data-panel="${panel.id}" style="cursor:pointer">`);
+        if (isSel) parts.push(`<rect class="dev-sel-halo" x="${cx - 2}" y="${ry + 2}" width="${w + 4}" height="54" rx="3"/>`);
+        parts.push(`<rect class="dev-box" x="${cx}" y="${ry + 6}" width="${w}" height="46" rx="2"/>`);
+        parts.push(`<rect class="kind-chip" x="${cx + 3}" y="${ry + 9}" width="16" height="4" fill="${k.color}"/>`);
+        parts.push(`<text class="dev-name" x="${cx + 3}" y="${ry + 24}">${esc(shorten(d.name, Math.floor(w / 5.4)))}</text>`);
+        parts.push(`<text class="dev-meta" x="${cx + 3}" y="${ry + 35}">${esc(shorten(d.params, Math.floor(w / 5)))}</text>`);
+        parts.push(`<text class="dev-meta" x="${cx + 3}" y="${ry + 46}">${k.short} · ${d.mw} мод.</text>`);
+        parts.push(`<title>${esc(d.name)} — ${esc(d.params)} (демо-данные)</title></g>`);
+        cx += d.mw * M;
+      }
+      y += 86;
+    }
+    const totalW = Math.max(...panel.rails.map(r => r.slots * M + 8)) + 8;
+    return svg(totalW, y + 10, parts.join(''), zoom);
+  }
+
+  function shorten(s, n) {
+    return s.length > n ? s.slice(0, Math.max(3, n - 1)) + '…' : s;
+  }
+
+  // ---------- Электроточки ----------
+  function pointGlyph(p, isSel) {
+    const cls = `pt ${isSel ? 'sel' : ''}`;
+    let shape = '';
+    if (p.kind === 'socket') {
+      shape = `<rect class="pt-shape" x="${p.x - 7}" y="${p.y - 5}" width="14" height="10" rx="1.5"/>
+        <circle cx="${p.x - 3}" cy="${p.y}" r="1.2" fill="currentColor"/>
+        <circle cx="${p.x + 3}" cy="${p.y}" r="1.2" fill="currentColor"/>`;
+    } else if (p.kind === 'switch') {
+      shape = `<circle class="pt-shape" cx="${p.x}" cy="${p.y}" r="6"/>
+        <line x1="${p.x}" y1="${p.y}" x2="${p.x + 4}" y2="${p.y - 4}" stroke="currentColor" stroke-width="1.3"/>`;
+    } else {
+      shape = `<circle class="pt-shape" cx="${p.x}" cy="${p.y}" r="7"/>
+        <line x1="${p.x - 4}" y1="${p.y - 4}" x2="${p.x + 4}" y2="${p.y + 4}" stroke="currentColor" stroke-width="1.1"/>
+        <line x1="${p.x - 4}" y1="${p.y + 4}" x2="${p.x + 4}" y2="${p.y - 4}" stroke="currentColor" stroke-width="1.1"/>`;
+    }
+    return `<g class="${cls}" data-sel="point" data-id="${p.id}" style="cursor:pointer">
+      <title>${esc(p.name)} (демо)</title>${shape}
+      <text class="pt-name" x="${p.x + 10}" y="${p.y + 3}">${esc(p.name.split(' · ')[1] || p.name)}</text></g>`;
+  }
+
+  function floorPlan(floorId, sel, zoom) {
+    const fl = Data.FLOORS[floorId];
+    if (!fl) return '<p style="padding:20px">Этаж не найден (демо)</p>';
+    const parts = [];
+    for (const r of fl.rooms) {
+      parts.push(r.outdoor
+        ? `<rect class="room-out" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="2"/>`
+        : `<rect class="room" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="2"/>`);
+      parts.push(`<text class="room-name" x="${r.x + 8}" y="${r.y + 16}">${esc(r.name)}</text>`);
+    }
+    const pts = Data.POINTS.filter(p => p.floorId === floorId);
+    for (const p of pts) parts.push(pointGlyph(p, sel && sel.id === p.id));
+    parts.push(`<text class="room-name" x="20" y="${fl.h - 8}" style="font-size:10px">План этажа · условное представление (демо-данные)</text>`);
+    return svg(fl.w, fl.h, parts.join(''), zoom);
+  }
+
+  // ---------- 3D-модель ----------
+  // Упрощённая изометрия: жилой дом (2 этажа) + гостевой дом. Условное представление.
+  function isoBox(ox, oy, w, d, h) {
+    // ox,oy — левый нижний угол передней грани; w — ширина фасада, d — глубина, h — высота
+    const A = [ox, oy], B = [ox + w, oy];
+    const parts = [];
+    // передняя грань
+    parts.push(`<polygon class="wall-3d" points="${A} ${B} ${B[0]},${B[1] - h} ${A[0]},${A[1] - h}"/>`);
+    // боковая грань (смещённая копия)
+    const dx = d * 0.55, dy = -d * 0.38;
+    parts.push(`<polygon class="wall-3d dark" points="${B} ${B[0] + dx},${B[1] + dy} ${B[0] + dx},${B[1] + dy - h} ${B[0]},${B[1] - h}"/>`);
+    return parts.join('');
+  }
+  function model3d(sel, zoom) {
+    const parts = [];
+    parts.push(`<line x1="30" y1="300" x2="640" y2="300" stroke="var(--control)" stroke-width="1.5"/>`);
+    // Подсветка выбранного этажа
+    const selId = sel && sel.kind === 'floor3d' ? sel.id : null;
+    if (selId === 'f1') parts.push(`<rect x="100" y="222" width="235" height="82" fill="var(--selected)" opacity=".5" rx="4"/>`);
+    if (selId === 'f2') parts.push(`<rect x="100" y="147" width="235" height="82" fill="var(--selected)" opacity=".5" rx="4"/>`);
+    if (selId === 'fg') parts.push(`<rect x="440" y="242" width="160" height="62" fill="var(--selected)" opacity=".5" rx="4"/>`);
+    // Жилой дом: этаж 1 (y 300→225), этаж 2 (225→150)
+    parts.push(`<g data-sel="floor3d" data-id="f1" style="cursor:pointer"><title>Этаж 1 · кликнуть для выбора (демо)</title>${isoBox(110, 300, 200, 90, 75)}</g>`);
+    parts.push(`<g data-sel="floor3d" data-id="f2" style="cursor:pointer"><title>Этаж 2 · кликнуть для выбора (демо)</title>${isoBox(110, 225, 200, 90, 75)}</g>`);
+    // Кровля
+    parts.push(`<polygon class="roof-3d" points="110,150 310,150 370,118 170,118"/>`);
+    parts.push(`<text class="room-name" x="140" y="195" style="font-size:12px;fill:var(--ink)">Этаж 2</text>`);
+    parts.push(`<text class="room-name" x="140" y="270" style="font-size:12px;fill:var(--ink)">Этаж 1</text>`);
+    // Гостевой дом
+    parts.push(`<g data-sel="floor3d" data-id="fg" style="cursor:pointer"><title>Гостевой дом · кликнуть для выбора (демо)</title>${isoBox(450, 300, 120, 70, 55)}</g>`);
+    parts.push(`<polygon class="roof-3d" points="450,245 570,245 615,222 495,222"/>`);
+    parts.push(`<text class="room-name" x="465" y="280" style="font-size:11px">Гостевой дом</text>`);
+    parts.push(`<text class="room-name" x="40" y="330" style="font-size:10px">3D-представление · упрощённая изометрия, не BIM-модель (демо-данные)</text>`);
+    return svg(680, 360, parts.join(''), zoom);
+  }
+
+  // ---------- Развёртка стены (умозрительная высотная привязка) ----------
+  function wallElevation(zoom) {
+    const parts = [];
+    parts.push(`<rect class="room" x="40" y="30" width="600" height="230"/>`);
+    parts.push(`<line class="sym" x1="40" y1="260" x2="640" y2="260" stroke-width="2"/>`);
+    // выключатель ~900 мм от пола
+    parts.push(`<circle class="pt-shape" cx="140" cy="120" r="7"/>`);
+    parts.push(`<line class="sym" x1="140" y1="120" x2="146" y2="114"/>`);
+    parts.push(`<text class="pt-name" x="155" y="124">Выключатель S1</text>`);
+    // розетки ~300 мм от пола
+    parts.push(`<rect class="pt-shape" x="330" y="196" width="16" height="12" rx="1.5"/>`);
+    parts.push(`<rect class="pt-shape" x="360" y="196" width="16" height="12" rx="1.5"/>`);
+    parts.push(`<text class="pt-name" x="330" y="226">Розетки R1–R2 (двойной)</text>`);
+    // перемычка к светильнику
+    parts.push(`<line class="wire" x1="140" y1="113" x2="140" y2="60"/>`);
+    parts.push(`<line class="wire" x1="140" y1="60" x2="520" y2="60"/>`);
+    parts.push(`<circle class="pt-shape" cx="520" cy="60" r="7"/>`);
+    parts.push(`<text class="pt-name" x="535" y="64">Лампа L1 (потолок)</text>`);
+    // высотные привязки (демо)
+    parts.push(`<line class="sym" x1="70" y1="260" x2="70" y2="196" stroke-dasharray="3 2"/>`);
+    parts.push(`<text class="dev-meta" x="20" y="230">300 мм</text>`);
+    parts.push(`<line class="sym" x1="70" y1="260" x2="70" y2="120" stroke-dasharray="3 2"/>`);
+    parts.push(`<text class="dev-meta" x="20" y="190">900 мм</text>`);
+    parts.push(`<text class="room-name" x="40" y="285" style="font-size:10px">Развёртка стены · условная высотная привязка (демо-данные)</text>`);
+    return svg(680, 300, parts.join(''), zoom);
+  }
+
+  // ---------- Расключение многопостного подрозетника ----------
+  function socketBox(zoom) {
+    const parts = [];
+    // короб
+    parts.push(`<rect class="node-box" x="240" y="90" width="200" height="120" rx="4"/>`);
+    parts.push(`<text class="node-label" x="250" y="80" style="font-weight:600">Многопостной подрозетник (3 поста)</text>`);
+    for (let i = 0; i < 3; i++) {
+      parts.push(`<circle class="pt-shape" cx="${280 + i * 60}" cy="150" r="22"/>`);
+      parts.push(`<text class="dev-meta" x="${272 + i * 60}" y="154">${i + 1}</text>`);
+    }
+    // ввод кабеля
+    parts.push(`<line class="wire hot" x1="80" y1="120" x2="240" y2="120"/>`);
+    parts.push(`<line class="wire" x1="80" y1="140" x2="240" y2="140"/>`);
+    parts.push(`<line class="wire pe" x1="80" y1="160" x2="240" y2="160"/>`);
+    parts.push(`<text class="wire-label" x="90" y="114">L</text>`);
+    parts.push(`<text class="wire-label" x="90" y="134">N</text>`);
+    parts.push(`<text class="wire-label" x="90" y="154">PE</text>`);
+    parts.push(`<text class="dev-meta" x="80" y="100">Кабель 3×2,5 (демо)</text>`);
+    // перемычки между постами
+    parts.push(`<path class="wire" d="M 302 150 Q 320 172 338 150" />`);
+    parts.push(`<path class="wire" d="M 362 150 Q 380 172 398 150" />`);
+    parts.push(`<text class="dev-meta" x="300" y="196">перемычки (шлейф)</text>`);
+    // розетки в постах
+    parts.push(`<rect class="pt-shape" x="266" y="136" width="28" height="28" rx="2"/>`);
+    parts.push(`<rect class="pt-shape" x="326" y="136" width="28" height="28" rx="2"/>`);
+    parts.push(`<rect class="pt-shape" x="386" y="136" width="28" height="28" rx="2"/>`);
+    parts.push(`<text class="pt-name" x="250" y="240">Розетки R1–R3</text>`);
+    parts.push(`<text class="room-name" x="40" y="270" style="font-size:10px">Расключение многопостного подрозетника · схематично (демо-данные)</text>`);
+    return svg(680, 290, parts.join(''), zoom);
+  }
+
+  // ---------- Трассировка ----------
+  function routing(zoom) {
+    const parts = [];
+    const node = (x, y, w, h, label, sub) =>
+      `<g><rect class="node-box" x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>
+       <text class="node-label" x="${x + 8}" y="${y + 18}" style="font-weight:600">${esc(label)}</text>
+       ${sub ? `<text class="dev-meta" x="${x + 8}" y="${y + 32}">${esc(sub)}</text>` : ''}</g>`;
+    // Щит слева
+    parts.push(node(30, 140, 110, 46, 'ГРЩ-1', 'жилой дом'));
+    // junction
+    parts.push(node(280, 150, 100, 40, 'КЖ-1', 'коробка, кухня'));
+    // точки
+    parts.push(node(500, 70, 130, 36, 'Розетка R1', 'кухня'));
+    parts.push(node(500, 150, 130, 36, 'Розетка R2', 'кухня'));
+    parts.push(node(500, 230, 130, 36, 'Розетка R3', 'столешница'));
+    // кабели (ортогональные)
+    const cable = (x1, y1, x2, y2, label, lx, ly) => {
+      const mx = (x1 + x2) / 2;
+      parts.push(`<polyline class="route-cable" points="${x1},${y1} ${mx},${y1} ${mx},${y2} ${x2},${y2}"/>`);
+      if (label) parts.push(`<text class="wire-label" x="${lx}" y="${ly}">${esc(label)}</text>`);
+    };
+    cable(140, 168, 280, 170, 'ВВГнг(А)-LS 3×2,5 (демо)', 165, 160);
+    cable(380, 160, 500, 88, '', 0, 0);
+    cable(380, 170, 500, 168, '', 0, 0);
+    cable(380, 180, 500, 248, '', 0, 0);
+    parts.push(`<text class="wire-label" x="395" y="120">3×2,5 (демо)</text>`);
+    parts.push(`<text class="wire-label" x="395" y="205">3×2,5 (демо)</text>`);
+    parts.push(`<text class="room-name" x="30" y="320" style="font-size:10px">Пример кабельной трассы · схематично (демо-данные, не трассировка проекта)</text>`);
+    return svg(680, 340, parts.join(''), zoom);
+  }
+
+  // ---------- Схемы ----------
+  function schematics(zoom) {
+    const parts = [];
+    // вводные жилы
+    parts.push(`<text class="wire-label" x="40" y="40">L1</text><text class="wire-label" x="40" y="60">N</text><text class="wire-label" x="40" y="80">PE</text>`);
+    parts.push(`<line class="sym" x1="60" y1="36" x2="620" y2="36"/>`);
+    parts.push(`<line class="sym" x1="60" y1="56" x2="620" y2="56"/>`);
+    parts.push(`<line class="wire pe" x1="60" y1="76" x2="620" y2="76"/>`);
+    // вводной автомат (символ выключателя)
+    const brk = (x, y, label) => {
+      parts.push(`<g><line class="sym" x1="${x}" y1="${y - 12}" x2="${x}" y2="${y - 4}"/>
+        <line class="sym" x1="${x}" y1="${y - 4}" x2="${x + 8}" y2="${y + 6}"/>
+        <line class="sym" x1="${x}" y1="${y + 6}" x2="${x}" y2="${y + 14}"/>
+        <text class="dev-meta" x="${x + 12}" y="${y + 4}">${esc(label)}</text></g>`);
+    };
+    brk(110, 46, 'QF1 вводной 2P C40');
+    brk(110, 66, 'N');
+    // УЗО (прямоугольник)
+    parts.push(`<rect class="node-box" x="170" y="28" width="54" height="44" rx="2"/>`);
+    parts.push(`<text class="dev-meta" x="176" y="46">УЗО 2P</text><text class="dev-meta" x="176" y="60">40A 30мА</text>`);
+    // групповые автоматы
+    const groups = ['Г1 свет', 'Г2 розетки', 'Г3 свет эт.2', 'Г4 розетки', 'Г5 УЗО-группа'];
+    groups.forEach((g, i) => {
+      const x = 280 + i * 80;
+      brk(x, 46, g);
+      parts.push(`<line class="sym" x1="${x}" y1="60" x2="${x}" y2="120"/>`);
+      parts.push(`<text class="dev-meta" x="${x - 14}" y="136">${esc(g.split(' ')[0])}</text>`);
+      // нагрузка
+      parts.push(`<circle class="sym" cx="${x}" cy="150" r="8"/>`);
+      parts.push(`<line class="sym" x1="${x - 5}" y1="145" x2="${x + 5}" y2="155"/>`);
+      parts.push(`<line class="sym" x1="${x - 5}" y1="155" x2="${x + 5}" y2="145"/>`);
+    });
+    parts.push(`<text class="room-name" x="40" y="200" style="font-size:10px">Пример однолинейной схемы · схематично (демо-данные, не рабочая схема)</text>`);
+    return svg(680, 220, parts.join(''), zoom);
+  }
+
+  // ---------- Документация ----------
+  function documentation() {
+    const rows = [];
+    for (const b of Data.BUILDINGS) {
+      for (const pid of b.panels) {
+        const p = Data.PANELS[pid];
+        const counts = {};
+        for (const r of p.rails) for (const d of r.devices) counts[d.kind] = (counts[d.kind] || 0) + 1;
+        rows.push(`<tr><td>${esc(b.name)}</td><td>${esc(p.name)}</td><td>${esc(p.kind)}</td>
+          <td class="num">${Object.values(counts).reduce((a, c) => a + c, 0)}</td>
+          <td>${esc(Object.entries(counts).map(([k, c]) => `${Data.KINDS[k].short}×${c}`).join(' · '))}</td></tr>`);
+      }
+    }
+    const docs = [
+      ['Спецификация оборудования', 'демо-документ', 'Не является проектной документацией'],
+      ['Перечень групп (шлейфов)', 'демо-документ', 'Не является проектной документацией'],
+      ['Протокол монтажа', 'не реализовано', 'Только концепция'],
+    ];
+    return `<div style="padding:12px;overflow-y:auto;height:100%">
+      <h3 style="margin:4px 0 8px">Спецификация (демо-данные)</h3>
+      <table class="spec"><thead><tr><th>Здание</th><th>Щит</th><th>Назначение</th><th>Аппаратов</th><th>Состав</th></tr></thead>
+      <tbody>${rows.join('')}</tbody></table>
+      <h3 style="margin:16px 0 8px">Документы</h3>
+      <table class="spec"><thead><tr><th>Название</th><th>Статус</th><th>Примечание</th></tr></thead>
+      <tbody>${docs.map(d => `<tr><td>${esc(d[0])}</td><td>${esc(d[1])}</td><td>${esc(d[2])}</td></tr>`).join('')}</tbody></table>
+      <p style="margin-top:14px"><button class="btn" data-demo="Экспорт документов">Экспорт…</button>
+      <small> — демонстрационная кнопка, экспорт не реализован.</small></p></div>`;
+  }
+
+  // ---------- Библиотека ----------
+  function library(filter, onAdd) {
+    const f = (filter || '').toLowerCase();
+    const items = Data.CATALOG.filter(c => !f || c.name.toLowerCase().includes(f) || c.params.toLowerCase().includes(f) || Data.KINDS[c.kind].label.toLowerCase().includes(f));
+    if (!items.length) return '<div style="padding:20px;color:var(--secondary)">Ничего не найдено (демо-каталог)</div>';
+    return `<div class="catalog-grid">${items.map(c => `
+      <div class="cat-card">
+        <div class="c-name">${esc(c.name)}</div>
+        <div class="c-params">${esc(c.params)}</div>
+        <div class="c-foot"><span class="c-kind">${esc(Data.KINDS[c.kind].label)}</span>
+        <span class="grow" style="flex:1"></span>
+        <button class="btn" data-demo="Добавление в проект">В проект</button></div>
+      </div>`).join('')}</div>`;
+  }
+
+  // Заголовки модулей и их инструменты
+  const SUBVIEWS_POINTS = [
+    { id: 'plan', label: 'План этажа' },
+    { id: 'wall', label: 'Развёртка стены' },
+    { id: 'box', label: 'Подрозетник' },
+  ];
+
+  const MODULE_TOOLS = {
+    panel: [
+      { id: 'rail-fit', label: 'По ширине', demo: true },
+      { id: 'wire-view', label: 'Провода', demo: true },
+    ],
+    points: [
+      { id: 'subview', label: 'Виды', type: 'subviews' },
+      { id: 'floor-tabs', label: 'Этажи', type: 'floors' },
+    ],
+    model3d: [
+      { id: 'iso', label: 'Изометрия', demo: true },
+    ],
+    routing: [
+      { id: 'route-select', label: 'Выбор трассы', demo: true },
+    ],
+    schematics: [
+      { id: 'sym-lib', label: 'Символы', demo: true },
+    ],
+    documentation: [
+      { id: 'doc-export', label: 'Экспорт', demo: true },
+    ],
+    library: [
+      { id: 'cat-search', label: 'Поиск каталога', type: 'catalog-filter' },
+    ],
+  };
+
+  function head(moduleId, ctx) {
+    const titles = {
+      panel: ['Щитовая', ctx.panelName || ''],
+      points: ['Электроточки', ctx.floorName || ''],
+      model3d: ['3D-модель здания', 'упрощённое представление'],
+      routing: ['Трассировка', 'пример кабельной трассы'],
+      schematics: ['Схемы', 'пример однолинейной схемы'],
+      documentation: ['Документация', 'спецификация (демо)'],
+      library: ['Библиотека', 'каталог оборудования (демо)'],
+    };
+    const t = titles[moduleId] || [moduleId, ''];
+    const tools = MODULE_TOOLS[moduleId] || [];
+    let toolsHtml = '';
+    for (const tool of tools) {
+      if (tool.type === 'subviews') {
+        toolsHtml += `<span class="toolbar" style="gap:0">${SUBVIEWS_POINTS.map(sv =>
+          `<button class="tb-btn ${sv.id === (ctx.subview || 'plan') ? 'active' : ''}" data-subview="${sv.id}">${esc(sv.label)}</button>`).join('')}</span>`;
+      } else if (tool.type === 'floors') {
+        if (ctx.subview && ctx.subview !== 'plan') continue;
+        const floors = ctx.floors || [];
+        toolsHtml += `<span class="toolbar" style="gap:0">${floors.map((fl, i) =>
+          `<button class="tb-btn ${fl.id === ctx.floorId ? 'active' : ''}" data-floor="${fl.id}">${esc(fl.name)}</button>`).join('')}</span>`;
+      } else if (tool.type === 'catalog-filter') {
+        toolsHtml += `<input class="input" style="width:180px" placeholder="Поиск каталога…" data-catalog-filter value="${esc(ctx.catalogFilter || '')}">`;
+      } else {
+        toolsHtml += `<button class="tb-btn" data-demo="${esc(tool.label)}" title="Демонстрационная кнопка">${esc(tool.label)}</button>`;
+      }
+    }
+    return `<div class="canvas-head"><span class="title">${esc(t[0])}</span><span class="sub">${esc(t[1])}</span>
+      <span class="spacer"></span><span class="toolbar">${toolsHtml}</span>
+      <span class="badge" style="border:1px solid var(--divider);border-radius:3px;padding:0 6px;font-size:var(--fs-micro);color:var(--warning)">ДЕМО</span></div>`;
+  }
+
+  function render(moduleId, ctx) {
+    switch (moduleId) {
+      case 'panel': return panelBoard(ctx.panelId, ctx.sel, ctx.zoom);
+      case 'points':
+        if (ctx.subview === 'wall') return wallElevation(ctx.zoom);
+        if (ctx.subview === 'box') return socketBox(ctx.zoom);
+        return floorPlan(ctx.floorId, ctx.sel, ctx.zoom);
+      case 'model3d': return model3d(ctx.sel, ctx.zoom);
+      case 'routing': return routing(ctx.zoom);
+      case 'schematics': return schematics(ctx.zoom);
+      case 'documentation': return documentation();
+      case 'library': return library(ctx.catalogFilter);
+      default: return '<p style="padding:20px">Модуль не реализован в прототипе</p>';
+    }
+  }
+
+  return { render, head, MODULE_TOOLS };
+})();
+/* ===== app.js ===== */
+/* ALPHA8-UX-B · Общее состояние и взаимодействия прототипа.
+   Реальные интерактивные возможности помечены в README; имитации помечены
+   в UI тегом «демо». Все данные демонстрационные. */
+
+const App = (() => {
+  'use strict';
+
+  const state = {
+    concept: 'A',
+    module: 'panel',            // panel | points | model3d | routing | schematics | documentation | library
+    subview: 'plan',            // подвиды модуля «Электроточки»: plan | wall | box
+    buildingId: 'b1',
+    panelId: 'p1',
+    floorId: 'f1',
+    sel: null,                  // { kind:'dev'|'point'|'floor3d'|'panel', id }
+    zoom: 1,
+    density: 'standard',
+    catalogFilter: '',
+    dirty: false,
+    expanded: { root: true, b1: true, p1: true, pr1: true },
+    ui: {
+      caLeftW: 260, caRightW: 300,
+      bTreeOpen: false, bInspOpen: false, bFocus: false,
+      ccRailExpanded: false, ccTreeCollapsed: false, ccInspFloating: false, ccTreeAuto: false,
+    },
+    paletteOpen: false,
+  };
+
+  const MODULES = [
+    { id: 'panel', name: 'Щитовая', icon: '▦' },
+    { id: 'points', name: 'Электроточки', icon: '◉' },
+    { id: 'model3d', name: '3D-модель', icon: '⛰' },
+    { id: 'routing', name: 'Трассировка', icon: '↭' },
+    { id: 'schematics', name: 'Схемы', icon: '⌁' },
+    { id: 'documentation', name: 'Документация', icon: '≣' },
+    { id: 'library', name: 'Библиотека', icon: '⊞' },
+  ];
+
+  // ---------- Поиск сущностей ----------
+  function findDevice(id) {
+    for (const pid of Object.keys(Data.PANELS)) {
+      const p = Data.PANELS[pid];
+      for (const r of p.rails) for (const d of r.devices) if (d.id === id) return { dev: d, rail: r, panel: p };
+    }
+    return null;
+  }
+  function findPoint(id) { return Data.POINTS.find(p => p.id === id) || null; }
+  function buildingOfPanel(pid) { return Data.BUILDINGS.find(b => b.panels.includes(pid)); }
+
+  function ctx() {
+    const sel = state.sel;
+    let selObj = null;
+    if (sel) {
+      if (sel.kind === 'dev') { const f = findDevice(sel.id); selObj = f && f.dev; }
+      else if (sel.kind === 'point') selObj = findPoint(sel.id);
+      else if (sel.kind === 'panel') selObj = Data.PANELS[sel.id];
+    }
+    const panel = Data.PANELS[state.panelId];
+    const floor = Data.FLOORS[state.floorId];
+    return {
+      panelId: state.panelId,
+      panelName: panel ? panel.name : '',
+      subview: state.subview,
+      floorId: state.floorId,
+      floorName: floor ? floor.name : '',
+      floors: (buildingOfPanel(state.panelId) ? Data.BUILDINGS.find(b => b.id === state.buildingId).floors : []).map(id => Data.FLOORS[id]),
+      sel: selObj,
+      zoom: state.zoom,
+      catalogFilter: state.catalogFilter,
+    };
+  }
+
+  // ---------- Уведомления ----------
+  function toast(msg, kind) {
+    const box = document.getElementById('toasts');
+    const t = document.createElement('div');
+    t.className = 'toast ' + (kind || '');
+    t.textContent = msg;
+    box.appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+  function demo(label) { toast(`Демо-действие: «${label}» — не реализовано в прототипе`, 'demo'); }
+
+  // ---------- Действия ----------
+  function setConcept(c) { state.concept = c; syncExpbar(); rerender(); }
+  function setModule(m) {
+    state.module = m;
+    if (m === 'points') {
+      const b = Data.BUILDINGS.find(x => x.id === state.buildingId);
+      if (b && !b.floors.includes(state.floorId)) state.floorId = b.floors[0];
+    }
+    rerender();
+  }
+  function setPanel(bid, pid) {
+    state.buildingId = bid; state.panelId = pid;
+    if (state.sel && state.sel.kind === 'dev') {
+      const f = findDevice(state.sel.id);
+      if (f && f.panel.id !== pid) state.sel = null;
+    }
+    rerender();
+  }
+  function setFloor(fid) { state.floorId = fid; rerender(); }
+  function select(kind, id) {
+    state.sel = { kind, id };
+    if (kind === 'dev') {
+      const f = findDevice(id);
+      if (f) { state.panelId = f.panel.id; state.buildingId = f.panel.buildingId; state.module = 'panel'; }
+    } else if (kind === 'point') {
+      const p = findPoint(id);
+      if (p) { state.floorId = p.floorId; state.module = 'points'; }
+    } else if (kind === 'floor3d') {
+      if (id !== 'fg') state.module = 'model3d';
+    }
+    rerender();
+  }
+  function setZoom(z) { state.zoom = Math.min(2, Math.max(0.5, Math.round(z * 100) / 100)); rerenderCanvas(); }
+  function toggleDensity() {
+    state.density = state.density === 'standard' ? 'compact' : 'standard';
+    document.body.classList.toggle('density-compact', state.density === 'compact');
+    syncExpbar();
+    toast(`Плотность интерфейса: ${state.density === 'compact' ? 'компактная' : 'обычная'}`);
+  }
+  function resetAll() { location.reload(); }
+
+  // ---------- Рендер ----------
+  function syncExpbar() {
+    document.querySelectorAll('#expbar [data-concept]').forEach(b =>
+      b.setAttribute('aria-pressed', String(b.dataset.concept === state.concept)));
+    const d = document.getElementById('exp-density');
+    if (d) d.textContent = state.density === 'compact' ? 'Плотность: компактная' : 'Плотность: обычная';
+  }
+
+  function renderCanvasInto(el) {
+    const c = ctx();
+    el.innerHTML = Views.head(state.module, c) +
+      `<div class="canvas-body" data-canvas>${Views.render(state.module, c)}</div>` +
+      `<div class="zoom-ctl">
+        <button class="btn icon" data-zoom="out" title="Уменьшить">−</button>
+        <button class="btn icon" data-zoom="reset" title="Масштаб 100%">${Math.round(state.zoom * 100)}%</button>
+        <button class="btn icon" data-zoom="in" title="Увеличить">+</button>
+      </div>`;
+  }
+  function rerenderCanvas() {
+    const el = document.querySelector('[data-canvas-host]');
+    if (el) renderCanvasInto(el);
+  }
+  function rerender() {
+    const root = document.getElementById('app');
+    const concept = Concepts[state.concept];
+    root.innerHTML = '';
+    const holder = document.createElement('div');
+    holder.className = 'concept-root';
+    root.appendChild(holder);
+    holder.innerHTML = concept.layout(state);
+    concept.bind(holder);
+    renderCanvasInto(document.querySelector('[data-canvas-host]'));
+    syncExpbar();
+  }
+
+  // ---------- Дерево проекта ----------
+  function renderTree() {
+    const ex = state.expanded;
+    const parts = ['<div class="tree">'];
+    parts.push(`<div class="depth-0"><div class="t-node ${state.sel === null ? '' : ''}" data-tree-node="project"><span class="caret">▼</span><span class="glyph">⌂</span><span class="nm"><b>${esc(Data.state.project.name)}</b></span></div></div>`);
+    for (const b of Data.BUILDINGS) {
+      const openB = ex[b.id];
+      parts.push(`<div class="depth-1"><div class="t-node ${state.sel && state.sel.kind === 'panel' && false ? 'sel' : ''}" data-tree-node="building" data-id="${b.id}">
+        <span class="caret" data-tree-caret="${b.id}">${openB ? '▼' : '▶'}</span><span class="glyph">🏠</span><span class="nm">${esc(b.name)}</span></div></div>`);
+      if (!openB) continue;
+      for (const pid of b.panels) {
+        const p = Data.PANELS[pid];
+        const devCount = p.rails.reduce((a, r) => a + r.devices.length, 0);
+        const openP = ex[pid];
+        const selP = state.sel && state.sel.kind === 'panel' && state.sel.id === pid;
+        parts.push(`<div class="depth-2"><div class="t-node ${selP ? 'sel' : ''}" data-tree-node="panel" data-id="${pid}">
+          <span class="caret" data-tree-caret="${pid}">${openP ? '▼' : '▶'}</span><span class="glyph">▦</span><span class="nm">${esc(p.name)}</span><span class="meta">${devCount}</span></div></div>`);
+        if (!openP) continue;
+        for (const r of p.rails) {
+          const openR = ex[r.id];
+          parts.push(`<div class="depth-3"><div class="t-node" data-tree-node="rail" data-id="${r.id}">
+            <span class="caret" data-tree-caret="${r.id}">${openR ? '▼' : '▶'}</span><span class="glyph">≡</span><span class="nm">${esc(r.name)}</span></div></div>`);
+          if (!openR) continue;
+          for (const d of r.devices) {
+            const selD = state.sel && state.sel.kind === 'dev' && state.sel.id === d.id;
+            parts.push(`<div class="depth-4"><div class="t-node ${selD ? 'sel' : ''}" data-tree-node="dev" data-id="${d.id}">
+              <span class="caret"></span><span class="glyph" style="color:${Data.KINDS[d.kind].color}">${Data.KINDS[d.kind].short}</span><span class="nm">${esc(d.name)}</span></div></div>`);
+          }
+        }
+        for (const fid of b.floors) {
+          const fl = Data.FLOORS[fid];
+          const openF = ex[fid];
+          const pts = Data.POINTS.filter(p => p.floorId === fid);
+          parts.push(`<div class="depth-2"><div class="t-node" data-tree-node="floor" data-id="${fid}">
+            <span class="caret" data-tree-caret="${fid}">${openF ? '▼' : '▶'}</span><span class="glyph">▤</span><span class="nm">${esc(fl.name)}</span><span class="meta">${pts.length}</span></div></div>`);
+          if (!openF) continue;
+          for (const pt of pts) {
+            const selPt = state.sel && state.sel.kind === 'point' && state.sel.id === pt.id;
+            parts.push(`<div class="depth-3"><div class="t-node ${selPt ? 'sel' : ''}" data-tree-node="point" data-id="${pt.id}">
+              <span class="caret"></span><span class="glyph">${pt.kind === 'lamp' ? '⊙' : pt.kind === 'switch' ? '○' : '◇'}</span><span class="nm">${esc(pt.name)}</span></div></div>`);
+          }
+        }
+      }
+    }
+    parts.push('</div>');
+    return parts.join('');
+  }
+
+  // ---------- Инспектор ----------
+  function renderInspector(tab) {
+    const sel = state.sel;
+    if (!sel) return `<div class="inspector"><div class="empty">Ничего не выбрано.<br>Выберите аппарат на щите, точку на плане<br>или элемент в дереве проекта.</div>
+      <div class="demo-note">Прототип ALPHA8-UX-B: все данные демонстрационные, изменения не сохраняются.</div></div>`;
+    if (sel.kind === 'dev') {
+      const f = findDevice(sel.id);
+      if (!f) return '';
+      const d = f.dev;
+      const circuits = Data.CIRCUITS.filter(c => c.panelId === f.panel.id);
+      const wires = Data.CIRCUITS.filter(c => c.id === d.circuit);
+      return `<div class="inspector" style="padding:10px">
+        <div class="h-label">Свойства · ${esc(Data.KINDS[d.kind].label)}</div>
+        <div class="fields">
+          <label>Название</label><input class="input" data-insp="name" value="${esc(d.name)}">
+          <label>Параметры</label><input class="input" data-insp="params" value="${esc(d.params)}">
+          <label>Тип</label><span class="badge">${esc(Data.KINDS[d.kind].short)} · ${d.mw} мод.</span>
+          <label>Расположение</label><span class="badge">${esc(f.panel.name)} · ${esc(f.rail.name)}</span>
+          <label>Группа</label><select class="input" data-insp="circuit">
+            <option value="">— без группы —</option>
+            ${circuits.map(c => `<option value="${c.id}" ${d.circuit === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+          </select>
+          <label>Комментарий</label><textarea class="input" rows="2" data-insp="comment">${esc(d.comment || '')}</textarea>
+        </div>
+        ${wires.length ? `<div class="h-label">Проводные соединения (демо)</div>
+        <ul class="wire-list">${wires[0].points.map(pid => {
+          const pt = findPoint(pid);
+          return `<li><span class="wk">кабель</span> ${esc(f.panel.name)} → ${esc(pt ? pt.name : pid)} <span class="wk">3×2,5 (демо)</span></li>`;
+        }).join('')}</ul>` : ''}
+        <div style="margin-top:10px;display:flex;gap:6px">
+          <button class="btn" data-demo="Удаление аппарата">Удалить…</button>
+          <button class="btn" data-demo="Дублирование аппарата">Дублировать…</button>
+        </div>
+        <div class="demo-note">Изменения работают только в памяти прототипа (до перезагрузки).</div></div>`;
+    }
+    if (sel.kind === 'point') {
+      const p = findPoint(sel.id);
+      if (!p) return '';
+      const fl = Data.FLOORS[p.floorId];
+      return `<div class="inspector" style="padding:10px">
+        <div class="h-label">Свойства · электроточка</div>
+        <div class="fields">
+          <label>Название</label><input class="input" data-insp="name" value="${esc(p.name)}">
+          <label>Тип</label><span class="badge">${p.kind === 'lamp' ? 'Лампа' : p.kind === 'switch' ? 'Выключатель' : 'Розетка'}</span>
+          <label>Этаж</label><span class="badge">${esc(fl.name)}</span>
+          <label>Группа</label><span class="badge">${esc((Data.CIRCUITS.find(c => c.id === p.circuit) || {}).name || '—')}</span>
+        </div>
+        <div class="demo-note">Координаты точки — условные (демо).</div></div>`;
+    }
+    if (sel.kind === 'floor3d') {
+      const names = { f1: 'Этаж 1', f2: 'Этаж 2', fg: 'Гостевой дом' };
+      return `<div class="inspector" style="padding:10px">
+        <div class="h-label">3D-модель</div>
+        <div class="fields"><label>Объект</label><span class="badge">${esc(names[sel.id] || sel.id)}</span></div>
+        <div class="demo-note">Упрощённое изометрическое представление, не BIM-модель (демо).</div></div>`;
+    }
+    if (sel.kind === 'panel') {
+      const p = Data.PANELS[sel.id];
+      if (!p) return '';
+      const devCount = p.rails.reduce((a, r) => a + r.devices.length, 0);
+      return `<div class="inspector" style="padding:10px">
+        <div class="h-label">Свойства · щит</div>
+        <div class="fields">
+          <label>Название</label><span class="badge">${esc(p.name)}</span>
+          <label>Назначение</label><span class="badge">${esc(p.kind)}</span>
+          <label>Реек</label><span class="badge">${p.rails.length}</span>
+          <label>Аппаратов</label><span class="badge">${devCount}</span>
+        </div>
+        <div style="margin-top:10px"><button class="btn primary" data-open-panel="${p.id}">Открыть Щитовую</button></div>
+        <div class="demo-note">Демонстрационный щит, не проектные данные.</div></div>`;
+    }
+    return '';
+  }
+
+  // ---------- Поиск ----------
+  function search(q) {
+    const s = (q || '').toLowerCase();
+    if (!s) return [];
+    const out = [];
+    for (const pid of Object.keys(Data.PANELS)) {
+      const p = Data.PANELS[pid];
+      if (p.name.toLowerCase().includes(s)) out.push({ kind: 'Щит', label: p.name, go: () => { setPanel(p.buildingId, pid); select('panel', pid); } });
+      for (const r of p.rails) for (const d of r.devices)
+        if (d.name.toLowerCase().includes(s) || d.params.toLowerCase().includes(s))
+          out.push({ kind: 'Аппарат', label: `${d.name} · ${p.name}`, go: () => select('dev', d.id) });
+    }
+    for (const pt of Data.POINTS) if (pt.name.toLowerCase().includes(s))
+      out.push({ kind: 'Точка', label: pt.name, go: () => select('point', pt.id) });
+    for (const c of Data.CATALOG) if (c.name.toLowerCase().includes(s))
+      out.push({ kind: 'Каталог', label: c.name, go: () => { state.module = 'library'; state.catalogFilter = c.name; rerender(); } });
+    return out.slice(0, 12);
+  }
+
+  // ---------- Палитра команд ----------
+  function commands() {
+    const cmds = [];
+    for (const m of MODULES) cmds.push({ label: `Модуль: ${m.name}`, grp: 'Навигация', run: () => setModule(m.id) });
+    cmds.push({ label: 'Масштаб: увеличить', grp: 'Вид', run: () => setZoom(state.zoom + 0.25) });
+    cmds.push({ label: 'Масштаб: уменьшить', grp: 'Вид', run: () => setZoom(state.zoom - 0.25) });
+    cmds.push({ label: 'Масштаб: 100%', grp: 'Вид', run: () => setZoom(1) });
+    cmds.push({ label: 'Плотность: переключить', grp: 'Интерфейс', run: toggleDensity });
+    cmds.push({ label: 'Концепция: A · Инженерная', grp: 'Интерфейс', run: () => setConcept('A') });
+    cmds.push({ label: 'Концепция: B · Рабочее полотно', grp: 'Интерфейс', run: () => setConcept('B') });
+    cmds.push({ label: 'Концепция: C · Адаптивная', grp: 'Интерфейс', run: () => setConcept('C') });
+    for (const b of Data.BUILDINGS) {
+      cmds.push({ label: `Здание: ${b.name}`, grp: 'Проект', run: () => { state.buildingId = b.id; state.floorId = b.floors[0]; rerender(); } });
+      for (const pid of b.panels) cmds.push({ label: `Щит: ${Data.PANELS[pid].name}`, grp: 'Проект', run: () => setPanel(b.id, pid) });
+    }
+    return cmds;
+  }
+
+  function openPalette() {
+    if (state.paletteOpen) return;
+    state.paletteOpen = true;
+    const mask = document.createElement('div');
+    mask.className = 'palette-mask';
+    mask.innerHTML = `<div class="palette" role="dialog" aria-label="Палитра команд">
+      <input placeholder="Команда или раздел…" data-palette-input>
+      <div class="plist" data-palette-list></div>
+      <div class="phint">Enter — выполнить · Esc — закрыть</div></div>`;
+    document.body.appendChild(mask);
+    const input = mask.querySelector('[data-palette-input]');
+    const list = mask.querySelector('[data-palette-list]');
+    const all = commands();
+    function draw() {
+      const q = input.value.toLowerCase();
+      const items = all.filter(c => !q || c.label.toLowerCase().includes(q));
+      list.innerHTML = items.map((c, i) =>
+        `<button class="pitem ${i === 0 ? 'active' : ''}" data-pi="${i}"><span>${esc(c.label)}</span><span class="grp">${esc(c.grp)}</span></button>`).join('') ||
+        '<div class="empty" style="padding:10px;color:var(--secondary)">Ничего не найдено</div>';
+      list.onclick = e => {
+        const b = e.target.closest('[data-pi]');
+        if (b) { closePalette(); items[Number(b.dataset.pi)].run(); }
+      };
+    }
+    draw();
+    input.oninput = draw;
+    input.onkeydown = e => {
+      if (e.key === 'Enter') { const b = list.querySelector('.pitem'); if (b) { closePalette(); b.click(); } }
+      if (e.key === 'Escape') closePalette();
+    };
+    mask.onclick = e => { if (e.target === mask) closePalette(); };
+    input.focus();
+  }
+  function closePalette() {
+    state.paletteOpen = false;
+    const m = document.querySelector('.palette-mask');
+    if (m) m.remove();
+  }
+
+  // ---------- Контекстное меню ----------
+  function showCtx(x, y, target) {
+    closeCtx();
+    const menu = document.createElement('div');
+    menu.className = 'ctxmenu';
+    menu.id = 'ctxmenu';
+    const kind = target ? target.dataset.sel : null;
+    let items;
+    if (kind === 'dev') {
+      const f = findDevice(target.dataset.id);
+      items = [
+        { label: 'Свойства', run: () => select('dev', target.dataset.id) },
+        { sep: true },
+        { label: 'Присоединить провод', hint: 'демо', run: () => demo('Присоединение провода') },
+        { label: 'Дублировать', hint: 'демо', run: () => demo('Дублирование') },
+        { label: 'Удалить', hint: 'демо', run: () => demo('Удаление') },
+        { sep: true },
+        { label: `Щит: ${f ? f.panel.name : '—'}`, hint: 'открыть', run: () => { if (f) { setPanel(f.panel.buildingId, f.panel.id); } } },
+      ];
+    } else if (kind === 'point') {
+      const p = findPoint(target.dataset.id);
+      items = [
+        { label: 'Свойства', run: () => select('point', target.dataset.id) },
+        { sep: true },
+        { label: 'Перейти к группе', hint: 'демо', run: () => demo('Переход к группе') },
+        { label: 'Изменить тип', hint: 'демо', run: () => demo('Изменение типа точки') },
+      ];
+    } else if (kind === 'floor3d') {
+      items = [
+        { label: 'Свойства этажа', run: () => select('floor3d', target.dataset.id) },
+        { sep: true },
+        { label: 'Развёртка стены', run: () => { state.module = 'points'; state.subview = 'wall'; rerender(); } },
+      ];
+    } else {
+      items = [
+        { label: 'Палитра команд', hint: 'Ctrl+K', run: openPalette },
+        { label: 'Масштаб: 100%', run: () => setZoom(1) },
+        { sep: true },
+        { label: 'Вставить', hint: 'демо', run: () => demo('Вставка') },
+        { label: 'Настроить полотно', hint: 'демо', run: () => demo('Настройка полотна') },
+      ];
+    }
+    menu.innerHTML = items.map((it, i) => it.sep ? '<div class="sep"></div>' :
+      `<button data-ci="${i}">${esc(it.label)}${it.hint ? `<span class="hint">${esc(it.hint)}</span>` : ''}</button>`).join('');
+    document.body.appendChild(menu);
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.min(x, innerWidth - mw - 8) + 'px';
+    menu.style.top = Math.min(y, innerHeight - mh - 8) + 'px';
+    menu.onclick = e => {
+      const b = e.target.closest('[data-ci]');
+      if (b) { closeCtx(); items[Number(b.dataset.ci)].run(); }
+    };
+  }
+  function closeCtx() { const m = document.getElementById('ctxmenu'); if (m) m.remove(); }
+
+  // ---------- Делегированные события ----------
+  function bindGlobal() {
+    const app = document.getElementById('app');
+
+    app.addEventListener('click', e => {
+      closeCtx();
+      const caret = e.target.closest('[data-tree-caret]');
+      if (caret) {
+        const id = caret.dataset.treeCaret;
+        state.expanded[id] = !state.expanded[id];
+        rerender(); e.stopPropagation(); return;
+      }
+      const conceptBtn = e.target.closest('[data-concept]');
+      if (conceptBtn) { setConcept(conceptBtn.dataset.concept); return; }
+      const modBtn = e.target.closest('[data-module]');
+      if (modBtn) { setModule(modBtn.dataset.module); return; }
+      const node = e.target.closest('[data-tree-node]');
+      if (node) {
+        const kind = node.dataset.treeNode, id = node.dataset.id;
+        if (kind === 'building') { state.expanded[id] = !state.expanded[id]; rerender(); }
+        else if (kind === 'panel') { select('panel', id); }
+        else if (kind === 'dev') { select('dev', id); }
+        else if (kind === 'point') { select('point', id); }
+        else if (kind === 'floor') { state.expanded[id] = !state.expanded[id]; setFloor(id); }
+        else if (kind === 'rail') { state.expanded[id] = !state.expanded[id]; rerender(); }
+        return;
+      }
+      const selEl = e.target.closest('[data-sel]');
+      if (selEl) { select(selEl.dataset.sel, selEl.dataset.id); return; }
+      const svBtn = e.target.closest('[data-subview]');
+      if (svBtn) { state.subview = svBtn.dataset.subview; rerender(); return; }
+      const floorBtn = e.target.closest('[data-floor]');
+      if (floorBtn) { setFloor(floorBtn.dataset.floor); return; }
+      const openPanel = e.target.closest('[data-open-panel]');
+      if (openPanel) { const p = Data.PANELS[openPanel.dataset.openPanel]; setPanel(p.buildingId, p.id); return; }
+      const zoomBtn = e.target.closest('[data-zoom]');
+      if (zoomBtn) {
+        const z = zoomBtn.dataset.zoom;
+        if (z === 'in') setZoom(state.zoom + 0.25);
+        else if (z === 'out') setZoom(state.zoom - 0.25);
+        else setZoom(1);
+        return;
+      }
+      const demoBtn = e.target.closest('[data-demo]');
+      if (demoBtn) { demo(demoBtn.dataset.demo); return; }
+      const toggle = e.target.closest('[data-toggle]');
+      if (toggle) { handleToggle(toggle.dataset.toggle); return; }
+    });
+
+    app.addEventListener('change', e => {
+      const mSel = e.target.closest('[data-module-select]');
+      if (mSel) { setModule(mSel.value); return; }
+      const bSel = e.target.closest('[data-building-select]');
+      if (bSel) {
+        const b = Data.BUILDINGS.find(x => x.id === bSel.value);
+        if (b) setPanel(b.id, b.panels[0]);
+        return;
+      }
+      const pSel = e.target.closest('[data-panel-select]');
+      if (pSel) { setPanel(state.buildingId, pSel.value); return; }
+      const insp = e.target.closest('[data-insp]');
+      if (insp && state.sel) {
+        const field = insp.dataset.insp;
+        if (state.sel.kind === 'dev') {
+          const f = findDevice(state.sel.id);
+          if (f) {
+            if (field === 'name' || field === 'params' || field === 'comment') f.dev[field] = insp.value;
+            if (field === 'circuit') f.dev.circuit = insp.value || undefined;
+            state.dirty = true;
+            toast(`Свойство изменено (демо, в памяти): ${fieldLabel(field)}`);
+            rerender();
+          }
+        } else if (state.sel.kind === 'point' && field === 'name') {
+          const p = findPoint(state.sel.id);
+          if (p) { p.name = insp.value; state.dirty = true; toast('Свойство изменено (демо, в памяти)'); rerender(); }
+        }
+      }
+    });
+
+    app.addEventListener('input', e => {
+      const cf = e.target.closest('[data-catalog-filter]');
+      if (cf) {
+        state.catalogFilter = cf.value;
+        rerenderCanvas();
+        const again = document.querySelector('[data-catalog-filter]');
+        if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+        return;
+      }
+      const si = e.target.closest('[data-search-input]');
+      if (si) renderSearchDrop(si);
+    });
+
+    app.addEventListener('wheel', e => {
+      const canvas = e.target.closest('.canvas-body');
+      if (!canvas) return;
+      if (e.ctrlKey) { e.preventDefault(); setZoom(state.zoom + (e.deltaY < 0 ? 0.1 : -0.1)); }
+    }, { passive: false });
+
+    app.addEventListener('contextmenu', e => {
+      const target = e.target.closest('[data-sel]');
+      const canvas = e.target.closest('.canvas-body');
+      if (target || canvas) {
+        e.preventDefault();
+        showCtx(e.clientX, e.clientY, target);
+      }
+    });
+
+    app.addEventListener('mousedown', e => {
+      const sp = e.target.closest('[data-splitter]');
+      if (sp) startResize(sp, e);
+    });
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+      if (e.key === 'Escape') { closeCtx(); closePalette(); }
+    });
+
+    document.addEventListener('click', e => {
+      if (!e.target.closest('[data-search-input]') && !e.target.closest('.search-drop')) {
+        const d = document.querySelector('.search-drop');
+        if (d) d.remove();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (state.concept === 'C') {
+        const auto = window.innerWidth < 1400;
+        if (auto !== state.ui.ccTreeAuto) { state.ui.ccTreeAuto = auto; rerender(); }
+      }
+    });
+
+    // expbar
+    document.getElementById('expbar').addEventListener('click', e => {
+      const c = e.target.closest('[data-concept]');
+      if (c) { setConcept(c.dataset.concept); return; }
+      const d = e.target.closest('[data-exp-density]');
+      if (d) { toggleDensity(); return; }
+      const r = e.target.closest('[data-exp-reset]');
+      if (r) resetAll();
+    });
+  }
+
+  function fieldLabel(f) {
+    return { name: 'название', params: 'параметры', circuit: 'группа', comment: 'комментарий' }[f] || f;
+  }
+
+  function handleToggle(t) {
+    const ui = state.ui;
+    if (t === 'palette') { openPalette(); return; }
+    if (t === 'density') { toggleDensity(); return; }
+    if (t === 'deselect') { state.sel = null; rerender(); return; }
+    if (t === 'a-tab-tree') { ui.aLeftTab = 'tree'; rerender(); return; }
+    if (t === 'a-tab-catalog') { ui.aLeftTab = 'catalog'; rerender(); return; }
+    if (t === 'a-tab-props') { ui.aRightTab = 'props'; rerender(); return; }
+    if (t === 'a-tab-wires') { ui.aRightTab = 'wires'; rerender(); return; }
+    if (t === 'a-tab-groups') { ui.aRightTab = 'groups'; rerender(); return; }
+    if (t === 'b-tree') { ui.bTreeOpen = !ui.bTreeOpen; }
+    else if (t === 'b-insp') { ui.bInspOpen = !ui.bInspOpen; }
+    else if (t === 'b-focus') { ui.bFocus = !ui.bFocus; }
+    else if (t === 'cc-tree') { ui.ccTreeCollapsed = !ui.ccTreeCollapsed; ui.ccTreeAuto = false; }
+    else if (t === 'cc-insp-float') { ui.ccInspFloating = !ui.ccInspFloating; }
+    else if (t === 'cc-rail') { ui.ccRailExpanded = !ui.ccRailExpanded; }
+    else if (t === 'a-left') { ui.aLeftCollapsed = !ui.aLeftCollapsed; }
+    else if (t === 'a-right') { ui.aRightCollapsed = !ui.aRightCollapsed; }
+    rerender();
+  }
+
+  function startResize(sp, e) {
+    const side = sp.dataset.splitter; // left | right | cc-left
+    const startX = e.clientX;
+    const sel = side === 'left' ? '.ca-left' : side === 'right' ? '.ca-right' : '.cc-tree';
+    const panelEl = document.querySelector(sel);
+    if (!panelEl) return;
+    const startW = panelEl.offsetWidth;
+    const growRight = side === 'left' || side === 'cc-left';
+    const move = ev => {
+      const dx = ev.clientX - startX;
+      const w = growRight ? startW + dx : startW - dx;
+      const clamped = Math.min(420, Math.max(200, w));
+      panelEl.style.width = clamped + 'px';
+      panelEl.style.flexBasis = clamped + 'px';
+      if (side === 'left') state.ui.caLeftW = clamped;
+      else if (side === 'cc-left') state.ui.ccTreeW = clamped;
+      else state.ui.caRightW = clamped;
+    };
+    const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+    e.preventDefault();
+  }
+
+  function renderSearchDrop(input) {
+    let drop = input.parentElement.querySelector('.search-drop');
+    if (!drop) {
+      drop = document.createElement('div');
+      drop.className = 'search-drop';
+      input.parentElement.appendChild(drop);
+    }
+    const res = search(input.value);
+    if (!input.value) { drop.remove(); return; }
+    drop.innerHTML = res.length ? res.map((r, i) =>
+      `<button class="sitem" data-si="${i}"><span>${esc(r.label)}</span><span class="kind">${r.kind}</span></button>`).join('')
+      : '<div class="empty">Ничего не найдено</div>';
+    drop.onclick = e => {
+      const b = e.target.closest('[data-si]');
+      if (b) { drop.remove(); input.value = ''; res[Number(b.dataset.si)].go(); }
+    };
+  }
+
+  function init() {
+    bindGlobal();
+    rerender();
+    toast('Прототип ALPHA8-UX-B: три концепции интерфейса «Точно». Данные демонстрационные.', 'demo');
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  return { state, MODULES, ctx, toast, demo, setConcept, setModule, setPanel, setFloor, select, setZoom, toggleDensity, renderTree, renderInspector, renderCanvasInto, rerenderCanvas, rerender, init, search, openPalette };
+})();
+/* ===== concepts.js ===== */
+/* ALPHA8-UX-B · Три концепции интерфейса «Точно».
+   A — Инженерная (высокая плотность, постоянные панели).
+   B — Рабочее полотно (минимум хрома, контекстные инструменты).
+   C — Адаптивная (навигационный рельс, сворачиваемые панели).
+   Концепции действительно различаются организацией взаимодействия:
+   A — доки с ресайзом и лента инструментов; B — оверлей-ящики и плавающая
+   панель инструментов у выделения; C — рельс модулей, авто-сворачивание на
+   узких экранах, инспектор dock/float. */
+
+const Concepts = (() => {
+  'use strict';
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function selLabel() {
+    const sel = App.state.sel;
+    if (!sel) return 'Ничего не выбрано';
+    if (sel.kind === 'dev') { const f = findDev(sel.id); return f ? `${f.dev.name} · ${f.panel.name}` : sel.id; }
+    if (sel.kind === 'point') { const p = Data.POINTS.find(x => x.id === sel.id); return p ? p.name : sel.id; }
+    if (sel.kind === 'panel') { const p = Data.PANELS[sel.id]; return p ? `Щит ${p.name}` : sel.id; }
+    if (sel.kind === 'floor3d') return `3D: ${sel.id}`;
+    return sel.id;
+  }
+  function findDev(id) {
+    for (const pid of Object.keys(Data.PANELS)) {
+      const p = Data.PANELS[pid];
+      for (const r of p.rails) for (const d of r.devices) if (d.id === id) return { dev: d, panel: p };
+    }
+    return null;
+  }
+
+  function buildingSelect() {
+    return `<select class="input" data-building-select style="width:150px" aria-label="Здание">
+      ${Data.BUILDINGS.map(b => `<option value="${b.id}" ${b.id === App.state.buildingId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
+    </select>`;
+  }
+  function panelSelect() {
+    const b = Data.BUILDINGS.find(x => x.id === App.state.buildingId);
+    return `<select class="input" data-panel-select style="width:120px" aria-label="Щит">
+      ${b.panels.map(pid => `<option value="${pid}" ${pid === App.state.panelId ? 'selected' : ''}>${esc(Data.PANELS[pid].name)}</option>`).join('')}
+    </select>`;
+  }
+  function searchBox(w) {
+    return `<div class="search-wrap" style="width:${w || 220}px">
+      <input class="input" data-search-input placeholder="Поиск: аппараты, точки, каталог…" aria-label="Поиск">
+    </div>`;
+  }
+  function statusExtra() {
+    const st = App.state;
+    return st.dirty ? ' · есть изменения (в памяти)' : '';
+  }
+
+  // ================= Концепция A · Инженерная =================
+  const A = {
+    layout() {
+      const st = App.state, ui = st.ui;
+      const leftTab = ui.aLeftTab || 'tree';
+      const rightTab = ui.aRightTab || 'props';
+      let leftBody;
+      if (leftTab === 'tree') leftBody = App.renderTree();
+      else leftBody = Views.render('library', App.ctx());
+      let rightBody = App.renderInspector();
+      if (rightTab === 'wires') rightBody = wiresTab();
+      if (rightTab === 'groups') rightBody = groupsTab();
+      const navRail = App.MODULES.map(m =>
+        `<button class="tb-btn ca-nav-btn ${st.module === m.id ? 'active' : ''}" data-module="${m.id}" title="${esc(m.name)}" aria-label="${esc(m.name)}">
+          <span class="ic">${m.icon}</span></button>`).join('');
+      return `<div class="ca">
+        <div class="ca-top">
+          <span class="brand">То<strong>чно</strong></span>
+          ${buildingSelect()}
+          ${panelSelect()}
+          ${searchBox(240)}
+          <span class="grow"></span>
+          <button class="btn" data-toggle="palette" title="Палитра команд (Ctrl+K)">⌘ Команды <kbd>Ctrl+K</kbd></button>
+          <button class="btn icon" data-demo="Уведомления" title="Уведомления (демо)">🔔</button>
+        </div>
+        <div class="ca-tools toolbar">
+          <span class="tb-group">
+            <button class="tb-btn active" title="Выделение (реально: выбор элементов)">▢ Выделение</button>
+            <button class="tb-btn" data-demo="Перемещение полотна" title="Демо">✥ Панорама</button>
+            <button class="tb-btn" data-demo="Измерение" title="Демо">↔ Измерить</button>
+          </span>
+          <span class="tb-group">
+            <button class="tb-btn" data-zoom="out" title="Уменьшить масштаб">−</button>
+            <button class="tb-btn" data-zoom="reset" title="Масштаб 100%">${Math.round(st.zoom * 100)}%</button>
+            <button class="tb-btn" data-zoom="in" title="Увеличить масштаб">+</button>
+          </span>
+          <span class="tb-group">
+            <button class="tb-btn" data-demo="Провод" title="Демо">⌇ Провод</button>
+            <button class="tb-btn" data-demo="Текст" title="Демо">T Текст</button>
+            <button class="tb-btn" data-demo="Спецификация" title="Демо">≣ Специф.</button>
+          </span>
+          <span class="tb-group">
+            <button class="tb-btn" data-toggle="a-left" title="Свернуть/развернуть левую панель">${ui.aLeftCollapsed ? '▶ Дерево' : '◀ Дерево'}</button>
+            <button class="tb-btn" data-toggle="a-right" title="Свернуть/развернуть инспектор">${ui.aRightCollapsed ? 'Инспектор ▶' : 'Инспектор ◀'}</button>
+            <button class="tb-btn" data-toggle="density" title="Плотность интерфейса">Плотность</button>
+          </span>
+        </div>
+        <div class="ca-body">
+          <nav class="ca-nav" aria-label="Модули">${navRail}</nav>
+          ${ui.aLeftCollapsed ? '' : `
+          <div class="ca-panel ca-left" style="width:${ui.caLeftW}px;flex:0 0 ${ui.caLeftW}px">
+            <div class="tabs">
+              <button data-toggle="a-tab-tree" aria-pressed="${leftTab === 'tree'}">Проект</button>
+              <button data-toggle="a-tab-catalog" aria-pressed="${leftTab === 'catalog'}">Каталог</button>
+            </div>
+            <div class="p-head"><span>${leftTab === 'tree' ? 'Дерево проекта' : 'Каталог (демо)'}</span><span class="spacer"></span>
+              <button data-toggle="a-left" title="Свернуть">◀</button></div>
+            <div class="p-body">${leftBody}</div>
+          </div>
+          <div class="ca-splitter" data-splitter="left" title="Потяните для изменения ширины"></div>`}
+          <div class="canvas-wrap" data-canvas-host style="position:relative"></div>
+          ${ui.aRightCollapsed ? '' : `
+          <div class="ca-splitter" data-splitter="right" title="Потяните для изменения ширины"></div>
+          <div class="ca-panel ca-right" style="width:${ui.caRightW}px;flex:0 0 ${ui.caRightW}px">
+            <div class="tabs">
+              <button data-toggle="a-tab-props" aria-pressed="${rightTab === 'props'}">Свойства</button>
+              <button data-toggle="a-tab-wires" aria-pressed="${rightTab === 'wires'}">Провода</button>
+              <button data-toggle="a-tab-groups" aria-pressed="${rightTab === 'groups'}">Группы</button>
+            </div>
+            <div class="p-head"><span>Инспектор</span><span class="spacer"></span>
+              <button data-toggle="a-right" title="Свернуть">▶</button></div>
+            <div class="p-body">${rightBody}</div>
+          </div>`}
+        </div>
+        <div class="statusbar ca-status">
+          <span class="st" title="Выбор">Выбор: ${esc(selLabel())}</span>
+          <span class="st">Модуль: ${esc(moduleName())}</span>
+          <span class="st grow"><span class="dot demo"></span>Демонстрационные данные${esc(statusExtra())} · сохранение не реализовано</span>
+          <span class="st mono">${Math.round(st.zoom * 100)}%</span>
+          <span class="st"><kbd>Ctrl+K</kbd> команды · ПКМ контекстное меню</span>
+        </div>
+      </div>`;
+    },
+    bind() { /* всё через делегированные обработчики App */ },
+  };
+
+  function moduleName() {
+    const m = App.MODULES.find(x => x.id === App.state.module);
+    return m ? m.name : App.state.module;
+  }
+
+  function wiresTab() {
+    const st = App.state;
+    let html = '<div class="inspector" style="padding:10px"><div class="h-label">Проводные соединения (демо)</div>';
+    if (st.sel && st.sel.kind === 'dev') {
+      const f = findDev(st.sel.id);
+      const circuits = f ? Data.CIRCUITS.filter(c => c.id === f.dev.circuit) : [];
+      if (circuits.length) {
+        html += `<p><b>${esc(circuits[0].name)}</b></p><ul class="wire-list">`;
+        for (const pid of circuits[0].points) {
+          const pt = Data.POINTS.find(x => x.id === pid);
+          html += `<li><span class="wk">L/N/PE</span> ${esc(f.panel.name)} → ${esc(pt ? pt.name : pid)} <span class="wk">3×2,5 (демо)</span></li>`;
+        }
+        html += '</ul>';
+      } else html += '<p>Для выбранного аппарата группа не задана.</p>';
+    } else {
+      html += '<p>Выберите аппарат в Щитовой, чтобы увидеть соединения группы.</p>';
+    }
+    html += '<div class="demo-note">Трассировка соединений — имитация; реальный проводной редактор не реализован.</div></div>';
+    return html;
+  }
+
+  function groupsTab() {
+    const st = App.state;
+    const circuits = Data.CIRCUITS.filter(c => c.panelId === st.panelId);
+    return `<div class="inspector" style="padding:10px"><div class="h-label">Группы щита ${esc(Data.PANELS[st.panelId].name)}</div>
+      <ul class="wire-list">${circuits.map(c => {
+        const from = c.fromDev;
+        return `<li><button class="btn" style="border:0;padding:0;text-align:left" data-sel="dev" data-id="${from}">${esc(c.name)}</button>
+          <span class="wk" style="margin-left:auto">${c.points.length} точек</span></li>`;
+      }).join('')}</ul>
+      <div class="demo-note">Клик по группе выбирает аппарат-источник (реально в прототипе).</div></div>`;
+  }
+
+  // ================= Концепция B · Рабочее полотно =================
+  const B = {
+    layout() {
+      const st = App.state, ui = st.ui;
+      const focusCls = ui.bFocus ? ' data-focus="1"' : '';
+      let floatbar = '';
+      if (st.module === 'points') {
+        const b = Data.BUILDINGS.find(x => x.id === st.buildingId);
+        floatbar = b.floors.map(fid => {
+          const fl = Data.FLOORS[fid];
+          return `<button class="tb-btn ${fid === st.floorId ? 'active' : ''}" data-floor="${fid}">${esc(fl.name)}</button>`;
+        }).join('');
+      }
+      if (st.sel) {
+        floatbar += `<button class="tb-btn" data-toggle="b-insp">Свойства…</button>
+          <button class="tb-btn" data-demo="Контекстное действие">Действие…</button>`;
+      } else {
+        floatbar += '<span class="fb-title">Выберите элемент — здесь появятся контекстные инструменты</span>';
+      }
+      return `<div class="cb"${focusCls}>
+        <div class="canvas-wrap" data-canvas-host></div>
+        ${ui.bFocus ? '' : `
+        <div class="cb-topbar">
+          <span class="brand">Точно</span>
+          <select class="input" data-module-select style="width:150px" aria-label="Модуль">
+            ${App.MODULES.map(m => `<option value="${m.id}" ${m.id === st.module ? 'selected' : ''}>${esc(m.icon + ' ' + m.name)}</option>`).join('')}
+          </select>
+          <span class="crumb">${esc(currentBuildingName())} / <b>${esc(currentTargetName())}</b></span>
+          <button class="btn icon" data-toggle="b-tree" title="Дерево проекта">☰ Дерево</button>
+          <button class="btn icon" data-toggle="b-insp" title="Инспектор">◧ Инспектор</button>
+          <button class="btn icon" data-toggle="palette" title="Палитра (Ctrl+K)">⌘</button>
+          <button class="btn icon" data-toggle="b-focus" title="Режим фокуса: скрыть панели">⤢ Фокус</button>
+        </div>`}
+        <div class="cb-drawer left ${ui.bTreeOpen ? 'open' : ''}">
+          <div class="p-head"><span class="title">Дерево проекта</span><span class="spacer"></span>
+            ${buildingSelect()}
+            <button data-toggle="b-tree" title="Закрыть">✕</button></div>
+          <div class="p-body">${App.renderTree()}</div>
+        </div>
+        <div class="cb-drawer right ${ui.bInspOpen ? 'open' : ''}">
+          <div class="p-head"><span class="title">Инспектор</span><span class="spacer"></span>
+            <button data-toggle="b-insp" title="Закрыть">✕</button></div>
+          <div class="p-body">${App.renderInspector()}</div>
+        </div>
+        ${ui.bFocus ? '<button class="cb-collapsed-hint btn" data-toggle="b-focus" title="Выйти из режима фокуса">⤢ Выйти из фокуса</button>' : ''}
+        <div class="cb-floatbar"><span class="fb-title">${esc(moduleName())}</span>${floatbar}</div>
+        <div class="cb-chip">${Math.round(st.zoom * 100)}% · ${esc(selLabel())}${st.dirty ? ' · изм. (память)' : ''}</div>
+      </div>`;
+    },
+    bind() {},
+  };
+
+  function currentBuildingName() {
+    const b = Data.BUILDINGS.find(x => x.id === App.state.buildingId);
+    return b ? b.name : '';
+  }
+  function currentTargetName() {
+    if (App.state.module === 'points') {
+      const fl = Data.FLOORS[App.state.floorId];
+      return fl ? fl.name : '';
+    }
+    const p = Data.PANELS[App.state.panelId];
+    return p ? p.name : '';
+  }
+
+  // ================= Концепция C · Адаптивная =================
+  const C = {
+    layout() {
+      const st = App.state, ui = st.ui;
+      const treeCollapsed = ui.ccTreeCollapsed || ui.ccTreeAuto;
+      const treeCls = ['cc-tree', treeCollapsed ? 'collapsed' : ''].join(' ');
+      const treeStyle = treeCollapsed ? '' : ` style="width:${ui.ccTreeW || 230}px;flex:0 0 ${ui.ccTreeW || 230}px"`;
+      const inspectorHtml = `<div class="p-head"><span>Инспектор</span><span class="spacer"></span>
+        <button data-toggle="cc-insp-float" title="${ui.ccInspFloating ? 'Закрепить' : 'Сделать плавающим'}">${ui.ccInspFloating ? '⊞ Закрепить' : '⧉ Плавающий'}</button>
+        <button data-toggle="deselect" title="Снять выделение">✕</button></div>
+        <div class="p-body">${App.renderInspector()}</div>`;
+      const navItems = App.MODULES.map(m =>
+        `<button class="nav-item" data-module="${m.id}" aria-current="${st.module === m.id}">
+          <span class="ic">${m.icon}</span><span class="lbl">${esc(m.name)}</span></button>`).join('');
+      return `<div class="cc">
+        <nav class="cc-rail ${ui.ccRailExpanded ? 'expanded' : ''}" aria-label="Модули">
+          <div class="brand"><span class="mark">Т</span><span class="lbl">Точно</span></div>
+          ${navItems}
+          <span class="spacer"></span>
+          <button class="rail-toggle" data-toggle="cc-rail" title="Развернуть/свернуть навигацию">${ui.ccRailExpanded ? '❮❮ свернуть' : '❯❯'}</button>
+        </nav>
+        <aside class="${treeCls}"${treeStyle}>
+          <div class="p-head"><span>Проект</span><span class="spacer"></span>
+            <button data-toggle="cc-tree" title="Свернуть дерево">✕</button></div>
+          <div style="padding:6px 8px;border-bottom:1px solid var(--divider)">${buildingSelect()}</div>
+          <div class="p-body">${App.renderTree()}</div>
+        </aside>
+        ${ui.ccTreeCollapsed || ui.ccTreeAuto ? '' : '<div class="ca-splitter" data-splitter="cc-left" title="Потяните для изменения ширины"></div>'}
+        <div class="cc-center">
+          <div class="cc-main">
+            <div class="canvas-wrap" data-canvas-host></div>
+            ${ui.ccInspFloating ? '' : `<div class="cc-inspector">${inspectorHtml}</div>`}
+          </div>
+          <div class="statusbar cc-status">
+            <span class="st">Выбор: ${esc(selLabel())}</span>
+            <span class="st grow"><span class="dot demo"></span>Демо-данные${esc(statusExtra())}</span>
+            <span class="st mono">${Math.round(st.zoom * 100)}%</span>
+          </div>
+        </div>
+        ${ui.ccInspFloating ? `<div class="cc-inspector floating">${inspectorHtml}</div>` : ''}
+      </div>`;
+    },
+    bind() {},
+  };
+
+  return { A, B, C };
+})();
+
+// Индекс концепций по букве
+const ConceptIndex = { A: Concepts.A, B: Concepts.B, C: Concepts.C };
+
+// Запуск прототипа (скрипты подключены в конце body, DOM готов)
+App.init();
+</script>
+</body>
+</html>
