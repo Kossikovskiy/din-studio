@@ -3,18 +3,19 @@
 // По умолчанию ожидает dev-сервер http://127.0.0.1:5174/shell.html
 // Снимки: docs/screenshots/alpha8-d-*.png
 
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const url = process.argv[2] || 'http://127.0.0.1:5174/shell.html';
-const shots = resolve(root, 'docs/screenshots');
+const shots = resolve(process.env.SMOKE_SCREENSHOTS || resolve(root, 'docs/screenshots'));
 mkdirSync(shots, { recursive: true });
 
 const candidates = [
   process.env.CHROME_PATH,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
   `${process.env.LOCALAPPDATA || ''}/Google/Chrome/Application/chrome.exe`,
@@ -51,11 +52,18 @@ try {
   check('реальный борд Щитовой на месте', await page.locator('.drawing-area svg').count() > 0 && await page.locator('[data-world]').count() > 0);
   check('реальный каталог в левом доке', await page.locator('.shell-left .library .catalog-item').count() > 0);
   check('реальный инспектор в правом доке', await page.locator('.shell-right .inspector').count() === 1);
-  check('инструменты редактора в панели инструментов', await page.locator('.panel-toolbar-slot .canvas-toolbar .tool').count() >= 6);
-  check('высота верхней панели 40 px', Math.round((await box('.shell-topbar')).height) === 40);
-  check('высота вкладок 32 px', Math.round((await box('.shell-tabs')).height) === 32);
-  check('высота инструментов 36 px', Math.round((await box('.shell-toolbar')).height) === 36);
-  check('высота строки состояния 24 px', Math.round((await box('.status-bar')).height) === 24);
+  const toolbar = page.getByRole('toolbar', { name: 'Инструменты редактора', exact: true });
+  check('инструменты редактора в панели инструментов', await toolbar.getByRole('button', { name: 'Выбор', exact: true }).isVisible());
+  const overflowButton = toolbar.getByRole('button', { name: 'Другие инструменты' });
+  await overflowButton.click();
+  const overflowMenu = toolbar.locator('.workbench-tool-menu:popover-open');
+  check('переполнение открывает группы команд', await overflowMenu.getByRole('group').count() > 0);
+  await page.keyboard.press('Escape');
+  check('Escape закрывает меню инструментов', await overflowMenu.count() === 0);
+  check('высота верхней панели 42 px', Math.round((await box('.shell-topbar')).height) === 42);
+  check('контекст щита и инструменты в одном ряду', await page.locator('.shell-toolbar').getByText('Щитовая', { exact: true }).isVisible());
+  check('высота инструментов 40 px', Math.round((await box('.shell-toolbar')).height) === 40);
+  check('высота строки состояния 25 px', Math.round((await box('.status-bar')).height) === 25);
   const overflow = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
   check('нет горизонтального переполнения', overflow.s <= overflow.c + 1, `scroll=${overflow.s}, client=${overflow.c}`);
 
@@ -65,14 +73,18 @@ try {
   await page.getByRole('tab', { name: 'Каталог' }).click();
   await page.locator('.shell-left .catalog-item').first().waitFor({ timeout: 10000 });
   await shot('catalog');
+  const devices = page.locator('[data-device]');
+  const countBefore = await devices.count();
   const before = await page.locator('.status-bar').innerText();
   await page.locator('.shell-left .catalog-item').first().click();
   await page.waitForTimeout(250);
   const after = await page.locator('.status-bar').innerText();
-  check('установка оборудования меняет реальный проект', before !== after, `${before} -> ${after}`);
+  check('установка оборудования меняет реальный проект', before !== after && await devices.count() === countBefore + 1, `${before} -> ${after}`);
   check('инспектор показывает выбранный модуль', await page.locator('.shell-right .inspector .object-title h3').count() > 0);
-  await page.getByRole('tab', { name: 'Структура' }).click();
-  check('дерево показывает объект активного документа', await page.locator('.shell-left .tree-item.leaf').count() > 0);
+  await page.getByRole('tab', { name: 'Проект' }).click();
+  const label = await page.locator('.status-selection').innerText();
+  await page.getByRole('searchbox', { name: 'Поиск в структуре' }).fill(label);
+  check('дерево показывает объект активного документа', await page.locator('.shell-left [data-kind="device"] .tree-item.selected').isVisible());
   await shot('device-inspector');
 
   await page.getByRole('button', { name: 'Провод', exact: true }).click();
@@ -82,9 +94,10 @@ try {
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(150);
   const afterUndo = await page.locator('.status-bar').innerText();
-  check('Undo доступен после правки', afterUndo !== after);
+  check('Undo отменяет установку оборудования', afterUndo !== after && await devices.count() === countBefore);
   await page.keyboard.press('Control+y');
   await page.waitForTimeout(150);
+  check('Redo восстанавливает правку', await devices.count() === countBefore + 1);
 
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 15000 }),
@@ -92,9 +105,33 @@ try {
   ]);
   const savedPath = await download.path();
   check('сохранение проекта создаёт файл', Boolean(savedPath), download.suggestedFilename());
-  await page.locator('input[aria-label="Файл проекта"]').setInputFiles(savedPath);
-  await page.waitForTimeout(400);
-  check('сохранённый проект открывается повторно', pageErrors.length === 0 && await page.locator('[data-world]').count() > 0);
+  const replaceTestProject = (dialog) => dialog.type() === 'confirm' ? dialog.accept() : dialog.dismiss();
+  page.on('dialog', replaceTestProject);
+  try {
+    await page.locator('.file-menu > summary').click();
+    await page.getByRole('menuitem', { name: 'Новый проект' }).click();
+    await devices.first().waitFor({ state: 'detached' });
+    await page.locator('input[aria-label="Файл проекта"]').setInputFiles(savedPath);
+    await devices.first().waitFor();
+  } finally {
+    page.off('dialog', replaceTestProject);
+  }
+  check('сохранённый проект открывается повторно', pageErrors.length === 0 && await devices.count() === countBefore + 1);
+
+  await page.getByRole('button', { name: 'Спецификация', exact: true }).click();
+  const specification = page.getByRole('dialog', { name: 'Спецификация' });
+  check('спецификация показывает ведомость открытого проекта', await specification.getByRole('heading', { name: 'Ведомость проекта' }).isVisible()
+    && await specification.getByRole('row').count() > 1);
+  const [csv] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    specification.getByRole('button', { name: 'Скачать CSV' }).click(),
+  ]);
+  const csvText = readFileSync(await csv.path(), 'utf8');
+  check('спецификация выгружается в CSV', csv.suggestedFilename().endsWith('.csv')
+    && csvText.includes('Оборудование') && csvText.split('\r\n').length > 2);
+  await page.keyboard.press('Escape');
+  await specification.waitFor({ state: 'hidden' });
+  check('закрытие спецификации сохраняет щит', await devices.count() === countBefore + 1);
 
   await page.getByRole('button', { name: 'Полноэкранное пространство' }).click();
   check('полноэкранный режим скрывает доки', await page.locator('.shell-left:not([hidden])').count() === 0 && await page.locator('.shell-right:not([hidden])').count() === 0);
@@ -102,14 +139,14 @@ try {
   await page.keyboard.press('Escape');
   check('Escape восстанавливает доки', await page.locator('.shell-left:not([hidden])').count() === 1);
 
-  await page.getByRole('button', { name: /Точки/ }).first().click();
-  check('недоступный модуль показывает причину', /недоступен/.test(await page.locator('.state-panel').innerText()));
-  await page.getByRole('button', { name: /Щитовая/ }).first().click();
-  check('возврат в Щитовую сохраняет борд', await page.locator('[data-world]').count() > 0);
+  const points = page.getByRole('button', { name: 'Электроточки' });
+  check('недоступный модуль показывает причину', /Планируемый модуль/.test(await points.getAttribute('title') || ''));
+  await points.evaluate(el => el.click());
+  check('недоступный модуль сохраняет борд', await page.getByLabel('Рабочее поле щита').isVisible());
 
   await page.getByRole('separator', { name: 'Ширина левого дока' }).focus();
   await page.keyboard.press('ArrowLeft');
-  check('изменение ширины дока с клавиатуры', (await page.locator('.shell-left').first().evaluate((el) => el.style.width)) === '248px');
+  check('изменение ширины дока с клавиатуры', (await page.locator('.shell-left').first().evaluate((el) => el.style.getPropertyValue('--dock-width'))) === '248px');
   check('борд сохраняет размеры холста', (await box('.drawing-area')).width > 400);
 
   check('нет ошибок страницы после сценария', pageErrors.length === 0, pageErrors.join(' | '));

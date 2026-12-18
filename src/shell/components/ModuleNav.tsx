@@ -1,12 +1,11 @@
 import {
-  Box, FileText, FolderTree, Library, ListTree, Lock, MapPin, Route,
+  ArrowLeft, ArrowRight, Box, FileText, Library, Lock, MapPin, Route,
   Workflow, LayoutPanelTop, type LucideIcon,
 } from 'lucide-react';
 import { WORKSPACES, type WorkspaceId } from '../demo.ts';
 
 const ICONS: Record<string, LucideIcon> = {
   panel: LayoutPanelTop,
-  project: FolderTree,
   catalog: Library,
   points: MapPin,
   routing: Route,
@@ -26,7 +25,7 @@ export function ModuleNav({ activeId, compact, onSelect, onToggleCompact }: Modu
   return (
     <nav className={`shell-nav${compact ? ' compact' : ''}`} aria-label="Модули">
       <div className="nav-modules">
-        {WORKSPACES.map((module) => {
+        {WORKSPACES.filter((module) => module.id !== 'project').map((module) => {
           const Icon = ICONS[module.icon] ?? LayoutPanelTop;
           const unavailable = !module.available;
           const description = unavailable && module.reason ? `Недоступно: ${module.reason}` : module.title;
@@ -36,14 +35,14 @@ export function ModuleNav({ activeId, compact, onSelect, onToggleCompact }: Modu
               type="button"
               className={`module-button${module.id === activeId ? ' active' : ''}${unavailable ? ' unavailable' : ''}`}
               aria-current={module.id === activeId ? 'page' : undefined}
-              data-unavailable={unavailable || undefined}
+              aria-disabled={unavailable || undefined}
+              aria-label={module.title}
               title={description}
-              onClick={() => onSelect(module.id)}
+              onClick={() => { if (!unavailable) onSelect(module.id); }}
             >
               <span className="module-icon"><Icon size={20} strokeWidth={1.5} aria-hidden="true" /></span>
-              <span className="module-label">{module.label}</span>
+              <span className="module-label">{module.title}</span>
               {unavailable && <Lock className="module-lock" size={12} aria-hidden="true" />}
-              <span className="sr-only">{description}</span>
             </button>
           );
         })}
@@ -53,10 +52,11 @@ export function ModuleNav({ activeId, compact, onSelect, onToggleCompact }: Modu
         className="nav-compact-toggle"
         aria-label={compact ? 'Обычная навигация' : 'Компактный режим навигации'}
         aria-pressed={compact}
-        title={compact ? 'Обычная навигация (72 px)' : 'Компактный режим (48 px)'}
+        title={compact ? 'Развернуть меню' : 'Свернуть меню'}
         onClick={onToggleCompact}
       >
-        <ListTree size={20} strokeWidth={1.5} aria-hidden="true" />
+        {compact ? <ArrowRight size={16} aria-hidden="true" /> : <ArrowLeft size={16} aria-hidden="true" />}
+        <span className="module-label">{compact ? 'Развернуть меню' : 'Свернуть меню'}</span>
       </button>
     </nav>
   );

@@ -39,6 +39,7 @@ export interface CommandDefinition<T = undefined> {
   readonly shortcut?: string;
   readonly enabled: boolean;
   readonly reason?: string;
+  readonly preview?: { readonly kind: 'device' | 'wire' | 'mount' | 'equipment'; readonly id: string };
   readonly run: () => CommandOutcome<T>;
 }
 

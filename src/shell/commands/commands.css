@@ -1,89 +1,69 @@
-/* Alpha 8 · пакет E: временное оформление палитры. Все цвета — токены
-   дизайн-системы пакета C; замена оформления не затрагивает механизма. */
-.cmd-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 12vh 16px 16px;
-  background: rgba(24, 40, 50, 0.32);
-}
-
 .cmd-dialog {
-  width: min(720px, 100%);
-  max-height: 72vh;
-  display: flex;
-  flex-direction: column;
+  position: fixed;
+  inset: 11vh 0 auto;
+  margin: 0 auto;
+  width: min(720px, calc(100% - 32px));
+  max-height: 76vh;
+  padding: 0;
+  color: var(--ink);
   background: var(--surface);
-  border: 1px solid var(--control);
-  border-radius: 6px;
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  box-shadow: var(--pp-shadow-2);
   overflow: hidden;
 }
-
+.cmd-dialog[open] { animation: chrome-enter var(--chrome-motion) var(--chrome-ease) both; }
+.cmd-dialog::backdrop { background: rgb(45 32 39 / .22); }
+.cmd-surface { display: flex; flex-direction: column; max-height: 76vh; }
 .cmd-search {
+  min-height: 48px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 9px;
+  padding: 0 14px;
+  color: var(--secondary);
   border-bottom: 1px solid var(--divider);
 }
-
-.cmd-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 32px;
-  border: 1px solid var(--control);
-  border-radius: 4px;
-  padding: 0 8px;
-  background: var(--surface);
-}
-
-.cmd-results {
-  flex: 1 1 auto;
-  min-height: 96px;
-  overflow: auto;
-  padding: 4px 8px 8px;
-}
-
-.cmd-group h4 {
-  margin: 12px 4px 4px;
-  font-size: 11px;
-  line-height: 16px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--secondary);
-}
-
+.cmd-search input { flex: 1; min-width: 0; height: 42px; border: 0; background: transparent; color: var(--ink); }
+.cmd-search input:focus-visible { outline: none; }
+.cmd-search:focus-within { box-shadow: inset 0 -1px var(--accent); }
+.cmd-search input::-webkit-search-cancel-button { display: none; }
+.cmd-search button { display: grid; place-items: center; width: 27px; height: 27px; padding: 0; border: 0; border-radius: 5px; background: transparent; }
+.cmd-search button:hover { background: var(--pp-surface-sunken); }
+.cmd-body { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 auto; min-height: 0; }
+.cmd-body[data-preview="true"] { grid-template-columns: minmax(0, 1fr) minmax(150px, 29%); }
+.cmd-results { min-height: 88px; overflow: auto; padding: 4px 8px 8px; }
+.cmd-group h4 { margin: 10px 7px 4px; }
 .cmd-row {
-  width: 100%;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  padding: 4px 8px;
+  width: 100%; min-height: 41px; display: flex; align-items: center; gap: 8px; text-align: left;
+  border: 1px solid transparent; border-radius: 5px; background: transparent; padding: 4px 8px;
+  transition: background-color var(--chrome-motion) var(--chrome-ease), border-color var(--chrome-motion) var(--chrome-ease);
 }
-
-.cmd-row:hover { background: var(--workspace); }
-.cmd-row.active { border-color: var(--accent); background: var(--selected); }
-.cmd-row.disabled { background: var(--disabled-bg); color: var(--disabled-ink); }
+.cmd-row.active { border-color: color-mix(in srgb, var(--accent) 28%, var(--divider)); background: var(--selected); }
+.cmd-row.disabled { color: var(--disabled-ink); background: transparent; }
 .cmd-row-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.cmd-row-main strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmd-row-main small { color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmd-row.disabled .cmd-row-main small { color: var(--error); }
-.cmd-empty { color: var(--secondary); padding: 24px 8px; margin: 0; }
-
+.cmd-row-main strong, .cmd-row-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-row-main strong { font-weight: 650; }
+.cmd-row mark { color: var(--accent); background: var(--pp-accent-100); border-radius: 3px; }
+.cmd-empty { color: var(--secondary); padding: 22px 8px; margin: 0; }
+.cmd-preview {
+  display: flex; align-items: flex-start; flex-direction: column; gap: 6px; min-height: 0; overflow: auto;
+  border-left: 1px solid var(--divider); padding: 14px 12px; background: var(--pp-surface); overflow-wrap: anywhere;
+}
+.cmd-preview > svg { color: var(--accent); }
+.cmd-preview span { color: var(--secondary); font-size: var(--pp-fs-sm); }
+.cmd-artwork {
+  display: grid; place-items: center; width: 100%; min-height: 95px; margin-bottom: 4px;
+  border: 1px solid var(--divider); border-radius: 6px; background: var(--surface);
+}
+.cmd-artwork svg { width: 68px; height: 76px; }
 .cmd-footer {
-  display: flex;
-  gap: 16px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--divider);
-  color: var(--secondary);
-  font-size: 12px;
+  display: flex; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--divider);
+  color: var(--secondary); font-size: var(--pp-fs-xs);
 }
 .cmd-footer span { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 520px) {
+  .cmd-body[data-preview="true"] { grid-template-columns: minmax(0, 1fr); }
+  .cmd-preview { max-height: 90px; border-left: 0; border-top: 1px solid var(--divider); }
+  .cmd-artwork { display: none; }
+}

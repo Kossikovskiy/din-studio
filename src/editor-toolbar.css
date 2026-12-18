@@ -1,0 +1,103 @@
+.canvas-toolbar.workbench-tools {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: visible;
+}
+
+.workbench-tool-group {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.workbench-tools > .workbench-tool-group {
+  margin-right: 4px;
+  padding-right: 4px;
+  border-right: 1px solid var(--pp-border);
+}
+
+.workbench-tools .workbench-command {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  min-width: 0;
+  height: 29px;
+  padding: 0;
+  color: var(--pp-text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--pp-radius-sm);
+  cursor: pointer;
+  font: inherit;
+}
+
+.workbench-tools .workbench-command[aria-pressed="true"] {
+  background: var(--pp-accent-200);
+  color: var(--pp-accent-800);
+}
+
+.workbench-tools .workbench-command:hover:not(:disabled) {
+  background: var(--pp-accent-100);
+  color: var(--pp-accent-800);
+}
+
+.workbench-tools .workbench-command:disabled {
+  color: var(--pp-text-disabled);
+  cursor: default;
+}
+
+.workbench-tools > .workbench-tool-group:not(.with-labels) .workbench-command-label {
+  display: none;
+}
+
+.workbench-tools > .with-labels .workbench-command {
+  width: 100px;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.workbench-tool-menu {
+  position: fixed;
+  inset: auto;
+  width: min(236px, calc(100vw - 16px));
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-md);
+  background: var(--pp-surface-raised);
+  color: var(--pp-text);
+  box-shadow: var(--pp-shadow-2);
+  overflow: auto;
+}
+
+.workbench-tool-menu .workbench-tool-group {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.workbench-tool-menu .workbench-tool-group + .workbench-tool-group {
+  border-top: 1px solid var(--pp-border);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.workbench-tool-heading {
+  padding: 5px 8px;
+  color: var(--pp-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.workbench-tool-menu .workbench-command {
+  justify-content: flex-start;
+  width: 100%;
+  gap: 8px;
+  padding-inline: 8px;
+  font-size: 12px;
+}

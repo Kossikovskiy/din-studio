@@ -18,12 +18,12 @@ export interface WorkspaceInfo {
 export const WORKSPACES: readonly WorkspaceInfo[] = [
   { id: 'panel', title: 'Щитовая', label: 'Щитовая', icon: 'panel', available: true },
   { id: 'project', title: 'Проект', label: 'Проект', icon: 'project', available: true },
-  { id: 'catalog', title: 'Каталог', label: 'Каталог', icon: 'catalog', available: true },
+  { id: 'catalog', title: 'Библиотека', label: 'Каталог', icon: 'catalog', available: true },
   { id: 'points', title: 'Электроточки', label: 'Точки', icon: 'points', available: false, reason: 'Планируемый модуль точек (после Project Core)' },
   { id: 'routing', title: 'Трассировка', label: 'Трассы', icon: 'routing', available: false, reason: 'Пространственная трассировка не реализована' },
-  { id: 'schematics', title: 'Схемы', label: 'Схемы', icon: 'schematics', available: false, reason: 'Схемы и расключение не реализованы' },
+  { id: 'schematics', title: 'Электросхемы', label: 'Схемы', icon: 'schematics', available: false, reason: 'Схемы и расключение не реализованы' },
   { id: 'documentation', title: 'Документация', label: 'Документы', icon: 'documentation', available: false, reason: 'Выходная документация не реализована' },
-  { id: 'ifc', title: 'IFC', label: 'IFC', icon: 'ifc', available: false, reason: 'IFC-интеграция не входит в пакет C' },
+  { id: 'ifc', title: '3D-модель', label: 'IFC', icon: 'ifc', available: false, reason: 'IFC-интеграция не входит в пакет C' },
 ];
 
 export interface DemoProject {

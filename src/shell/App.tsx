@@ -18,14 +18,16 @@ import {
   type EditorCapabilities, type PanelEditorInfo, type PanelEditorSlots, type EditorTarget,
 } from '../panel/editor-bridge.ts';
 import {
-  deviceModel, projectMounts, wireIndex, wireKindName, type Project,
+  deviceModel, getModel, projectMounts, wireIndex, wireKindName, endpointName, type Project,
 } from '../model.ts';
 import { libraryEquipmentCandidates, sharedCatalogReader } from '../library';
 import { buildDefinitions, type CommandActions } from './commands/definitions.ts';
 import { commandIdForShortcut, routeKey, shortcutOf } from './commands/hotkeys.ts';
 import { createCommandRegistry } from './commands/registry.ts';
 import { groupHits, searchCommands } from './commands/search.ts';
-import type { EquipmentCandidate, ObjectCandidate } from './commands/types.ts';
+import type { CommandDefinition, EquipmentCandidate, ObjectCandidate } from './commands/types.ts';
+import { DeviceDrawing } from '../Board.tsx';
+import { Cable, SquareStack } from 'lucide-react';
 import { BottomArea } from './components/BottomArea.tsx';
 import { CenterArea } from './components/CenterArea.tsx';
 import { CommandPalette } from './components/CommandPalette.tsx';
@@ -33,7 +35,7 @@ import { LeftDock, type LeftDockTab } from './components/LeftDock.tsx';
 import { ModuleNav } from './components/ModuleNav.tsx';
 import { RightDock } from './components/RightDock.tsx';
 import { TopBar } from './components/TopBar.tsx';
-import { WORKSPACES, type WorkspaceId } from './demo.ts';
+import type { WorkspaceId } from './demo.ts';
 import { createShellIntegration } from './integration.ts';
 import {
   DEFAULT_SHELL_LAYOUT, PROFILE_STORAGE_KEY, normalizeLayout,
@@ -86,6 +88,31 @@ function projectObjects(project: Project | null): readonly ObjectCandidate[] {
   ];
 }
 
+function previewResult(target: CommandDefinition['preview'], project: Project | undefined) {
+  if (!target) return null;
+  if (target.kind === 'wire') {
+    const wire = project?.wires.find((item) => item.id === target.id);
+    if (!wire || !project) return null;
+    return <><Cable size={24} /><strong>Провод {wireIndex(project.wires, wire)}</strong>
+      <span>{wireKindName(wire)} · {wire.section} мм²</span>
+      <span>{endpointName(project.devices, wire.from)} → {endpointName(project.devices, wire.to)}</span></>;
+  }
+  if (target.kind === 'mount') {
+    const mount = project && projectMounts(project).find((item) => item.id === target.id);
+    return mount ? <><SquareStack size={24} /><strong>{mount.name}</strong><span>{mount.width} × {mount.height} мм</span></> : null;
+  }
+  const device = target.kind === 'device' ? project?.devices.find((item) => item.id === target.id) : undefined;
+  const model = device ? deviceModel(device) : target.kind === 'equipment' ? getModel(target.id) : undefined;
+  if (!model) return null;
+  return <><div className="cmd-artwork"><svg viewBox={`0 0 ${model.width} ${model.height}`} aria-hidden="true">
+    <DeviceDrawing model={model} />
+  </svg></div><strong>{device?.label || model.name}</strong>
+    {device?.label && <span>{model.name}</span>}
+    {model.code && <span>{model.code}</span>}
+    {device?.notes && <span>{device.notes}</span>}
+    <span>{model.width} × {model.height} мм</span></>;
+}
+
 function initialProfile(): ShellLayout {
   try {
     return parseProfile(localStorage.getItem(PROFILE_STORAGE_KEY)) ?? { ...DEFAULT_SHELL_LAYOUT };
@@ -108,6 +135,7 @@ export function App() {
   layoutRef.current = layout;
   const [editorInfo, setEditorInfo] = useState<PanelEditorInfo | null>(null);
   const [leftTab, setLeftTab] = useState<LeftDockTab>('tree');
+  const [docksSwapped, setDocksSwapped] = useState(false);
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ 'project:active': true });
   const [adapterReady, setAdapterReady] = useState(false);
@@ -115,6 +143,7 @@ export function App() {
   const [paletteQuery, setPaletteQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const previousDocks = useRef<{ left: boolean; right: boolean }>({ left: true, right: true });
+  const focusStartedNarrow = useRef(false);
   // Настройки доков до перехода в узкий режим: возвращаются при расширении окна.
   const dockPreferences = useRef<{ left: boolean; right: boolean }>({ left: true, right: true });
   const narrowRef = useRef(false);
@@ -149,7 +178,7 @@ export function App() {
   }
   function selectObject(kind: ObjectKind, id: string, origin: SelectionOrigin) {
     const current = getEditorHandle()?.getInfo();
-    if (!current) return;
+    if (!current) return false;
     const ref: ObjectRef = {
       projectId: SHELL_PROJECT, documentId: PANEL_DOCUMENT,
       kind, localId: existingLocalId(id),
@@ -157,11 +186,10 @@ export function App() {
     pendingSelection.current = `${kind}:${id}`;
     if (origin !== 'canvas') focusObject(kind, id);
     void adapter.select({ document: documentRef(generation(current.generation)), ref, origin });
+    return true;
   }
   function openPalette() {
     paletteReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setPaletteQuery('');
-    setActiveIndex(0);
     setPaletteOpen(true);
   }
   function closePalette() {
@@ -184,13 +212,19 @@ export function App() {
   function toggleFullscreen() {
     const current = layoutRef.current;
     if (current.fullscreen) {
+      const { left, right } = previousDocks.current;
+      const changedBreakpoint = focusStartedNarrow.current !== narrowRef.current;
+      const restored = changedBreakpoint
+        ? narrowRef.current ? { left: false, right: false } : dockPreferences.current
+        : { left, right };
       patchLayout({
         fullscreen: false,
-        leftDockVisible: previousDocks.current.left,
-        rightDockVisible: previousDocks.current.right,
+        leftDockVisible: restored.left,
+        rightDockVisible: restored.right,
       });
     } else {
       previousDocks.current = { left: current.leftDockVisible, right: current.rightDockVisible };
+      focusStartedNarrow.current = narrowRef.current;
       patchLayout({ fullscreen: true, leftDockVisible: false, rightDockVisible: false });
     }
     return true;
@@ -214,7 +248,7 @@ export function App() {
     const nextVisible = !layoutRef.current[key];
     const dock = document.querySelector(side === 'left' ? '.shell-left' : '.shell-right');
     const hadFocusInside = dock instanceof HTMLElement && dock.contains(document.activeElement);
-    const patch: Partial<ShellLayout> = { [key]: nextVisible };
+    const patch: Partial<ShellLayout> = { [key]: nextVisible, fullscreen: false };
     if (nextVisible && narrowRef.current) {
       if (side === 'left') patch.rightDockVisible = false;
       else patch.leftDockVisible = false;
@@ -224,8 +258,13 @@ export function App() {
     return true;
   }
   function resetLayout() {
+    setDocksSwapped(false);
     previousDocks.current = { left: DEFAULT_SHELL_LAYOUT.leftDockVisible, right: DEFAULT_SHELL_LAYOUT.rightDockVisible };
-    patchLayout({ ...DEFAULT_SHELL_LAYOUT, activeWorkspaceId: layoutRef.current.activeWorkspaceId });
+    patchLayout({
+      ...DEFAULT_SHELL_LAYOUT,
+      leftDockVisible: !narrowRef.current,
+      rightDockVisible: !narrowRef.current,
+    });
     resetZoom();
     return true;
   }
@@ -248,7 +287,7 @@ export function App() {
         return handle ? Boolean(handle.commands.addDevice(modelId)) : false;
       },
     },
-    selection: { focus: focusObject },
+    selection: { focus: (kind, id) => selectObject(kind, id, 'command') },
     view: {
       zoomIn: () => changeZoom(10), zoomOut: () => changeZoom(-10),
       reset: resetZoom, fit: () => runEditor('fit'),
@@ -308,6 +347,7 @@ export function App() {
       document.documentElement.dataset.narrow = narrow ? 'true' : 'false';
       if (narrow === narrowRef.current) return;
       narrowRef.current = narrow;
+      if (layoutRef.current.fullscreen) return;
       if (narrow) {
         dockPreferences.current = {
           left: layoutRef.current.leftDockVisible,
@@ -415,16 +455,20 @@ export function App() {
     });
   }, [editorInfo?.selection.kind, editorInfo?.selection.id, editorInfo?.generation, adapterReady, adapter]);
 
-  const hits = useMemo(() => searchCommands(definitions, paletteQuery), [definitions, paletteQuery]);
+  const hits = useMemo(() => paletteOpen ? searchCommands(definitions, paletteQuery) : [], [definitions, paletteQuery, paletteOpen]);
   const groups = useMemo(() => groupHits(hits), [hits]);
-  const selectable = useMemo(() => hits.filter((hit) => hit.command.enabled), [hits]);
+  const selectable = useMemo(() => groups.flatMap((group) => group.items.filter((command) => command.enabled)), [groups]);
   const activeHit = selectable[Math.min(activeIndex, Math.max(0, selectable.length - 1))] ?? null;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (paletteOpen && event.key === 'Enter' && event.target instanceof HTMLButtonElement
+        && event.target.closest('.cmd-search')) return;
       // Палитра — поддерживаемый диалог оболочки; остальные модалки принадлежат
       // редактору и перехватывают клавиши сами.
-      const modalOpen = !paletteOpen && Boolean(document.querySelector('[role="dialog"], .overlay'));
+      const modalOpen = !paletteOpen && Boolean(document.querySelector(
+        '[role="dialog"], dialog[open], .overlay, .file-menu[open], .workbench-tool-menu:popover-open',
+      ));
       const route = routeKey(event, paletteOpen, modalOpen);
       if (route === 'up' || route === 'down') {
         event.preventDefault();
@@ -438,7 +482,7 @@ export function App() {
       if (route === 'accept') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (activeHit) run(activeHit.command.id);
+        if (activeHit) run(activeHit.id);
         closePalette();
         return;
       }
@@ -449,7 +493,7 @@ export function App() {
         return;
       }
       if (route === 'escape') {
-        if (modalOpen) return; // Escape закрывает модалку редактора, не меняя раскладку
+        if (modalOpen || (event.target instanceof Element && event.target.closest('.tree-rename'))) return;
         if (layoutRef.current.fullscreen) {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -477,8 +521,13 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [paletteOpen, selectable, activeHit, registry]);
 
-  const workspace = WORKSPACES.find((w) => w.id === layout.activeWorkspaceId) ?? WORKSPACES[0];
   const info = editorInfo;
+  const projectTitle = info?.tree.find((node) => node.kind === 'project')?.label ?? info?.title ?? '';
+  function showWorkspace(id: WorkspaceId) {
+    const catalog = id === 'catalog';
+    setLeftTab(catalog ? 'catalog' : 'tree');
+    if (catalog && !layoutRef.current.leftDockVisible) toggleDock('left');
+  }
   const slotRefs = useMemo(() => {
     const make = (key: keyof SlotNodes) => (node: HTMLDivElement | null) =>
       setSlots((prev) => (prev[key] === (node ?? detached[key]) ? prev : { ...prev, [key]: node ?? detached[key] }));
@@ -487,18 +536,23 @@ export function App() {
       inspector: make('inspector'), status: make('status'),
     };
   }, [detached]);
-  const editorSlots: PanelEditorSlots = slots;
+  const editorSlots: PanelEditorSlots = useMemo(() => ({
+    ...slots, docksSwapped, swapDocks: () => setDocksSwapped((value) => !value),
+  }), [slots, docksSwapped]);
   const moveActive = (id: string) => {
-    const index = selectable.findIndex((hit) => hit.command.id === id);
+    const index = selectable.findIndex((command) => command.id === id);
     if (index >= 0) setActiveIndex(index);
   };
 
   return (
-    <div className="shell-app" data-density={layout.density}>
+    <div className="shell-app" data-density={layout.density} data-focus={layout.fullscreen}>
       <PanelEditor initial={null} slots={editorSlots} />
       <TopBar
-        title={info?.title ?? ''}
+        title={projectTitle}
         dirty={Boolean(info?.dirty)}
+        warningCount={info?.warnings.length ?? 0}
+        warningsVisible={layout.problemsVisible}
+        onToggleWarnings={() => run('panel.toggleProblems')}
         leftVisible={layout.leftDockVisible}
         rightVisible={layout.rightDockVisible}
         onNew={() => run('file.new')}
@@ -510,16 +564,17 @@ export function App() {
         onToggleRight={() => run('panel.toggleRight')}
         onResetLayout={() => run('panel.resetLayout')}
       />
-      <main className="shell-body">
+      <main className="shell-body" data-swapped={docksSwapped}>
         <ModuleNav
-          activeId={workspace.id as WorkspaceId}
+          activeId={layout.leftDockVisible && leftTab === 'catalog' ? 'catalog' : 'panel'}
           compact={layout.compactNav}
-          onSelect={(id) => patchLayout({ activeWorkspaceId: id })}
+          onSelect={showWorkspace}
           onToggleCompact={() => patchLayout({ compactNav: !layout.compactNav })}
         />
         <LeftDock
           tab={leftTab}
           width={layout.leftDockWidth}
+          swapped={docksSwapped}
           tree={info?.tree ?? []}
           selectedId={info?.selection.id ?? null}
           activeDocumentId={info?.activeDocumentId ?? null}
@@ -541,7 +596,6 @@ export function App() {
           hidden={!layout.leftDockVisible}
         />
         <CenterArea
-          workspace={workspace}
           title={info?.title ?? ''}
           fullscreen={layout.fullscreen}
           zoom={info?.view.zoom ?? 1}
@@ -549,15 +603,18 @@ export function App() {
           onToolbarSlot={slotRefs.toolbar}
           onZoom={changeZoom}
           onZoomReset={resetZoom}
+          onFit={() => runEditor('fit')}
           onToggleFullscreen={toggleFullscreen}
         />
         <RightDock
           width={layout.rightDockWidth}
+          swapped={docksSwapped}
           title={info?.title ?? ''}
           selection={info?.selection.label ?? ''}
           inspectorSlot={slotRefs.inspector}
           onResize={(width) => patchLayout({ rightDockWidth: width })}
           onHide={() => run('panel.toggleRight')}
+          onSpecification={() => run('view.specification')}
           hidden={!layout.rightDockVisible}
         />
       </main>
@@ -568,8 +625,6 @@ export function App() {
         title={info?.title ?? ''}
         coords={info?.coords ?? ''}
         selection={info?.selection.label ?? ''}
-        zoom={info?.view.zoom ?? 1}
-        dirty={Boolean(info?.dirty)}
         warnings={info?.warnings ?? []}
         onToggle={() => patchLayout({ problemsVisible: !layout.problemsVisible })}
         onResize={(height) => patchLayout({ problemsHeight: height })}
@@ -578,7 +633,8 @@ export function App() {
         <CommandPalette
           query={paletteQuery}
           groups={groups}
-          activeId={activeHit?.command.id ?? null}
+          activeId={activeHit?.id ?? null}
+          preview={previewResult(activeHit?.preview, getEditorHandle()?.getProject())}
           onQuery={(value) => { setPaletteQuery(value); setActiveIndex(0); }}
           onMove={moveActive}
           onAccept={(id) => { run(id); closePalette(); }}

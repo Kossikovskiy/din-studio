@@ -19,6 +19,8 @@ export interface PanelEditorSlots {
   readonly board: HTMLElement | null;
   readonly inspector: HTMLElement | null;
   readonly status: HTMLElement | null;
+  readonly swapDocks?: () => void;
+  readonly docksSwapped?: boolean;
 }
 
 export interface EditorSelectionInfo {
@@ -53,7 +55,7 @@ export interface PanelEditorInfo {
 export type EditorAction =
   | 'delete' | 'duplicate' | 'group' | 'ungroup'
   | 'copy' | 'cut' | 'paste' | 'selectAll' | 'fit'
-  | 'tool.select' | 'tool.wire' | 'tool.pan' | 'reveal';
+  | 'tool.select' | 'tool.wire' | 'tool.pan' | 'reveal' | 'specification';
 
 export interface EditorTarget {
   readonly kind: ObjectKind;

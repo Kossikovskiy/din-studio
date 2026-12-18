@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, LayoutPanelTop } from 'lucide-react';
 import { DOCK_LIMITS } from '../profile.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
 
@@ -9,21 +9,19 @@ interface BottomAreaProps {
   readonly title: string;
   readonly coords: string;
   readonly selection: string;
-  readonly zoom: number;
-  readonly dirty: boolean;
   readonly warnings: readonly string[];
   readonly onToggle: () => void;
   readonly onResize: (height: number) => void;
 }
 
 export function BottomArea({
-  visible, height, status, title, coords, selection, zoom, dirty, warnings, onToggle, onResize,
+  visible, height, status, title, coords, selection, warnings, onToggle, onResize,
 }: BottomAreaProps) {
   return (
     <footer className="shell-footer">
       {visible && (
         <section className="problems-panel" style={{ height, flexBasis: height }} aria-label="Предупреждения редактора">
-          <ResizeHandle orientation="horizontal" label="Высота панели проблем" value={height} min={DOCK_LIMITS.problems.min} max={DOCK_LIMITS.problems.max} onResize={onResize} />
+          <ResizeHandle orientation="horizontal" label="Высота панели проблем" value={height} min={DOCK_LIMITS.problems.min} max={DOCK_LIMITS.problems.max} onResize={onResize} reverse />
           <div className="problems-head">
             <strong>Предупреждения редактора</strong>
             <button type="button" aria-label="Свернуть панель проблем" onClick={onToggle}><ChevronDown size={16} /></button>
@@ -36,16 +34,12 @@ export function BottomArea({
         </section>
       )}
       <div className="status-bar">
-        <button type="button" onClick={onToggle} aria-expanded={visible} aria-label={visible ? 'Скрыть проблемы' : 'Показать проблемы'}>
-          {visible ? <ChevronDown size={14} /> : <ChevronUp size={14} />} Проблемы{warnings.length ? ` (${warnings.length})` : ''}
-        </button>
+        <LayoutPanelTop size={13} aria-hidden="true" />
+        <span className="status-document">{title}</span>
+        {selection && <><ChevronRight size={12} aria-hidden="true" /><span className="status-selection" title={selection}>{selection}</span></>}
         <span className="status-message" aria-live="polite">{status}</span>
         <span className="grow" />
         <span className="tabular">{coords}</span>
-        <span>{title}</span>
-        <span>{selection || 'нет выбора'}</span>
-        {dirty && <span className="status-dirty">изменения</span>}
-        <span className="tabular">{Math.round(zoom * 100)}%</span>
       </div>
     </footer>
   );

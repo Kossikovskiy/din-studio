@@ -57,10 +57,9 @@ try {
   await page.locator('.shell-left .catalog-item').first().waitFor({ state: 'attached', timeout: 10000 });
   await page.locator('.shell-left .catalog-item').first().click();
   await page.waitForTimeout(250);
-  await page.getByRole('tab', { name: 'Структура' }).click();
-  const summaries = page.locator('.shell-left .tree-node > summary');
-  await summaries.filter({ hasText: 'Монтажная панель' }).click();
-  await summaries.filter({ hasText: 'Оборудование' }).click();
+  await page.getByRole('tab', { name: 'Проект' }).click();
+  await page.getByRole('button', { name: /^Развернуть: Монтажная панель/ }).click();
+  await page.getByRole('button', { name: /^Развернуть: Оборудование/ }).click();
   await page.locator('.shell-left .tree-item.leaf').first().waitFor({ state: 'visible', timeout: 10000 });
 
   const before = await modelSignature();
@@ -73,7 +72,7 @@ try {
   check('если категории файлов, инструментов и объектов', labels.includes('Файловые операции')
     && labels.includes('Инструменты редактора') && labels.includes('Действия над объектами'), labels.join(' / '));
   check('отображаются сочетания клавиш', await page.locator('.cmd-row kbd').count() > 0);
-  const paletteSearch = page.getByRole('searchbox', { name: 'Поиск команд и объектов' });
+  const paletteSearch = page.getByRole('combobox', { name: 'Поиск команд и объектов' });
   await paletteSearch.fill('вставить');
   await page.waitForTimeout(100);
   const pasteRow = page.locator('.cmd-row[data-command-id="object.paste"]');
@@ -84,6 +83,7 @@ try {
 
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+  await page.waitForFunction(() => document.activeElement?.id === 'shell-search');
   const restored = await page.evaluate(() => document.activeElement?.id ?? '');
   check('Escape закрывает палитру и возвращает фокус', restored === 'shell-search', restored);
 
@@ -93,7 +93,7 @@ try {
 
   const leaf = page.locator('.shell-left .tree-item.leaf').first();
   const label = (await leaf.innerText()).trim();
-  const query = page.getByRole('searchbox', { name: 'Поиск команд и объектов' });
+  const query = page.getByRole('combobox', { name: 'Поиск команд и объектов' });
   await query.fill(label);
   await page.waitForTimeout(150);
   const objectHits = page.locator('.cmd-row[data-command-id^="object.focus:"]');
@@ -104,7 +104,7 @@ try {
   await query.fill('несуществующий-артикул-0000');
   await page.waitForTimeout(100);
   check('понятное пустое состояние', /Ничего не найдено/.test(await page.locator('.cmd-empty').innerText()));
-  await query.fill(label);
+  await query.fill('');
   await page.waitForTimeout(100);
 
   const activeBefore = await page.locator('.cmd-row.active').getAttribute('data-command-id');
@@ -112,9 +112,11 @@ try {
   const activeAfter = await page.locator('.cmd-row.active').getAttribute('data-command-id');
   check('стрелки перемещаются по доступным командам', Boolean(activeAfter) && activeAfter !== activeBefore,
     `${activeBefore} → ${activeAfter}`);
+  await query.fill(label);
   await objectHits.first().hover();
   const focusedId = await page.locator('.cmd-row.active').getAttribute('data-command-id');
   check('активная строка — объект активного документа', Boolean(focusedId?.startsWith('object.focus:')), String(focusedId));
+  await page.locator('.cmd-preview').waitFor();
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'hidden', timeout: 5000 });
   const selectedByPalette = await page.locator('.shell-left .tree-item.leaf.selected').count();

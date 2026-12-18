@@ -139,6 +139,7 @@ export function buildDefinitions(input: DefinitionInput): readonly CommandDefini
   navigate('view.zoomOut', 'Отдалить', 'zoom out', actions.view.zoomOut);
   navigate('view.resetZoom', 'Масштаб 100%', 'reset zoom', actions.view.reset);
   navigate('view.fit', 'Показать весь щит', 'fit', actions.view.fit);
+  navigate('view.specification', 'Спецификация', 'bill of materials CSV ведомость', () => actions.editor.run('specification'));
   navigate('command.palette', 'Палитра команд', 'command palette', actions.palette.open, 'Ctrl+K');
 
   const panel = (id: string, title: string, en: string, run: () => boolean) => define({
@@ -164,6 +165,7 @@ export function buildDefinitions(input: DefinitionInput): readonly CommandDefini
       title: `Установить ${model.name}`,
       description: `Оборудование · ${model.keywords[0] || model.name}`,
       category: 'equipment',
+      preview: { kind: 'equipment', id: model.modelId },
       keywords: [...model.keywords, 'оборудование', 'equipment', 'install', 'установить', model.name.toLowerCase()],
       enabled: !why, reason: why,
       run: fromBoolean(() => actions.equipment.add(model.modelId), why ?? 'Модель недоступна.'),
@@ -177,6 +179,7 @@ export function buildDefinitions(input: DefinitionInput): readonly CommandDefini
       title: object.label,
       description: `${kindLabel} активного документа`,
       category: 'document',
+      preview: { kind: object.kind, id: object.id },
       keywords: [...object.keywords, object.label.toLowerCase(), kindLabel.toLowerCase(),
         object.kind, CATEGORY_LABELS.document.toLowerCase()],
       enabled: has('hasDocument'),

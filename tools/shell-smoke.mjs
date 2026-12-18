@@ -11,11 +11,12 @@ import { chromium } from 'playwright-core';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const url = process.argv[2] || 'http://127.0.0.1:5174/shell.html';
-const shots = resolve(root, 'docs/screenshots');
+const shots = resolve(process.env.SMOKE_SCREENSHOTS || resolve(root, 'docs/screenshots'));
 mkdirSync(shots, { recursive: true });
 
 const candidates = [
   process.env.CHROME_PATH,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
   `${process.env.LOCALAPPDATA || ''}/Google/Chrome/Application/chrome.exe`,
@@ -27,7 +28,7 @@ if (!executablePath) {
 }
 
 const browser = await chromium.launch({ executablePath, headless: true });
-const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, reducedMotion: 'reduce' });
 const page = await context.newPage();
 const pageErrors = [];
 const consoleErrors = [];
@@ -41,7 +42,7 @@ function check(name, ok, extra = '') {
 }
 const box = async (selector) => page.locator(selector).first().boundingBox();
 const widthOf = async (selector) => (await box(selector))?.width ?? 0;
-const cssWidth = async (selector) => page.locator(selector).first().evaluate((el) => el.style.width);
+const cssWidth = async (selector) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).width);
 const overflow = () => page.evaluate(() => ({
   scroll: document.documentElement.scrollWidth,
   client: document.documentElement.clientWidth,
@@ -52,20 +53,22 @@ try {
   await page.locator('.shell-app').waitFor({ timeout: 10000 });
 
   check('оболочка загружена без ошибок страницы', pageErrors.length === 0, pageErrors.join(' | '));
-  check('высота верхней панели 40 px', Math.round((await box('.shell-topbar')).height) === 40);
-  check('высота вкладок 32 px', Math.round((await box('.shell-tabs')).height) === 32);
-  check('высота инструментов 36 px', Math.round((await box('.shell-toolbar')).height) === 36);
-  check('высота строки состояния 24 px', Math.round((await box('.status-bar')).height) === 24);
-  check('обычная навигация 72 px', Math.round(await widthOf('.shell-nav')) === 72);
+  check('высота верхней панели 42 px', Math.round((await box('.shell-topbar')).height) === 42);
+  check('контекст щита и инструменты в одном ряду', await page.locator('.shell-toolbar').getByText('Щитовая', { exact: true }).isVisible());
+  check('высота инструментов 40 px', Math.round((await box('.shell-toolbar')).height) === 40);
+  check('высота строки состояния 25 px', Math.round((await box('.status-bar')).height) === 25);
+  check('обычная навигация 158 px', Math.round(await widthOf('.shell-nav')) === 158);
   check('левый док 264 px, правый 304 px',
     Math.round(await widthOf('.shell-left')) === 264 && Math.round(await widthOf('.shell-right')) === 304);
 
-  // Три разрешения: логическая ширина 2560 соответствует 4K при 150%.
-  for (const [w, h] of [[1366, 768], [1920, 1080], [2560, 1440]]) {
+  for (const [w, h] of [[1024, 600], [1366, 768], [1920, 1080], [2560, 1440]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(120);
     const o = await overflow();
     check(`${w}×${h}: нет горизонтального переполнения`, o.scroll <= o.client + 1, `scroll=${o.scroll}, client=${o.client}`);
+    const toolbar = page.getByRole('toolbar', { name: 'Инструменты редактора', exact: true });
+    const fits = await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth);
+    check(`${w}×${h}: команды помещаются в панели инструментов`, fits);
     await page.screenshot({ path: resolve(shots, `shell-${w}x${h}.png`), fullPage: false });
   }
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -74,7 +77,7 @@ try {
   await page.getByRole('button', { name: 'Компактный режим навигации' }).click();
   check('компактная навигация 48 px', Math.round(await widthOf('.shell-nav')) === 48);
   await page.getByRole('button', { name: 'Обычная навигация' }).click();
-  check('возврат к навигации 72 px', Math.round(await widthOf('.shell-nav')) === 72);
+  check('возврат к навигации 158 px', Math.round(await widthOf('.shell-nav')) === 158);
 
   // Реальный редактор вместо удалённых демонстрационных документов.
   await page.getByRole('tab', { name: 'Каталог' }).click();
@@ -87,9 +90,11 @@ try {
   check('левый док скрыт', await page.locator('.shell-left:not([hidden])').count() === 0);
   await page.getByRole('button', { name: 'Структура', exact: true }).click();
   check('левый док показан', await page.locator('.shell-left:not([hidden])').count() === 1);
-  await page.getByRole('button', { name: 'Свойства', exact: true }).click();
+  const inspectorToggle = page.locator('#shell-toggle-right');
+  await inspectorToggle.click();
   check('правый док скрыт', await page.locator('.shell-right:not([hidden])').count() === 0);
-  await page.getByRole('button', { name: 'Свойства', exact: true }).click();
+  await inspectorToggle.click();
+  check('правый док показан', await page.locator('.shell-right:not([hidden])').count() === 1);
 
   const separator = page.getByRole('separator', { name: 'Ширина левого дока' });
   await separator.focus();
@@ -102,7 +107,7 @@ try {
   await page.keyboard.press('End');
   check('максимум левого дока 420 px', (await cssWidth('.shell-left')) === '420px');
 
-  // Фокус: контур 2 px цвета #125CBC.
+  // Клавиатурный фокус сохраняет контур из дизайн-системы.
   await page.locator('#shell-search').focus();
   const focus = await page.locator('#shell-search').evaluate((el) => {
     const s = getComputedStyle(el);
@@ -128,10 +133,11 @@ try {
   await page.getByRole('button', { name: 'Свернуть панель проблем' }).click();
   check('панель проблем свернута', await page.locator('.problems-panel').count() === 0);
 
-  // Недоступный модуль сохраняет объяснение и доступ к файлу.
-  await page.getByRole('button', { name: /Точки/ }).first().click();
-  check('недоступный модуль показывает причину', /недоступен|Планируемый модуль точек/.test(await page.locator('.state-panel').innerText()));
-  await page.getByRole('button', { name: /Щитовая/ }).first().click();
+  // Недоступный модуль объясняет ограничение прямо в навигации.
+  const points = page.getByRole('button', { name: 'Электроточки' });
+  check('недоступный модуль показывает причину', /Планируемый модуль/.test(await points.getAttribute('title') || ''));
+  await points.evaluate(el => el.click());
+  check('недоступный модуль сохраняет полотно', await page.getByLabel('Рабочее поле щита').isVisible());
 
   // Палитра команд — реально поддерживаемая функциональность оболочки.
   await page.locator('#shell-search').click();
@@ -143,7 +149,7 @@ try {
   // Восстановление раскладки и сохранение профиля между перезагрузками.
   await page.locator('.file-menu > summary').click();
   await page.getByRole('menuitem', { name: /Восстановить раскладку/ }).click();
-  check('восстановление раскладки', (await cssWidth('.shell-left')) === '264px' && Math.round(await widthOf('.shell-nav')) === 72);
+  check('восстановление раскладки', (await cssWidth('.shell-left')) === '264px' && Math.round(await widthOf('.shell-nav')) === 158);
   await page.getByRole('button', { name: 'Компактный режим навигации' }).click();
   await page.reload({ waitUntil: 'load' });
   await page.locator('.shell-app').waitFor();
@@ -151,6 +157,23 @@ try {
   await page.getByRole('button', { name: 'Обычная навигация' }).click();
 
   await page.screenshot({ path: resolve(shots, 'shell-final.png'), fullPage: false });
+  const dock = page.locator('.shell-right');
+  const reducedDuration = await dock.evaluate(el => getComputedStyle(el).transitionDuration);
+  check('режим уменьшенного движения отключает переходы', reducedDuration.split(',').every(value => value.trim() === '0s'));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const dockWidth = (await box('.drawing-area')).width;
+  const seconds = await dock.evaluate(async el => {
+    const finished = new Promise(resolve => {
+      el.addEventListener('transitionend', event => {
+        if (event.target === el && event.propertyName === 'width') resolve(event.elapsedTime);
+      });
+      setTimeout(() => resolve(0), 2000);
+    });
+    document.getElementById('shell-toggle-right').click();
+    return finished;
+  });
+  await dock.waitFor({ state: 'hidden' });
+  check('инспектор освобождает полотно за 120–220 мс', seconds >= .12 && seconds <= .22 && (await box('.drawing-area')).width > dockWidth, String(seconds));
   check('нет ошибок страницы после сценария', pageErrors.length === 0, pageErrors.join(' | '));
   if (consoleErrors.length) console.log(`INFO console errors: ${consoleErrors.join(' | ')}`);
 } catch (err) {

@@ -86,7 +86,7 @@ export const MountDrawing = memo(function MountDrawing({mount,selected=false}:{m
 function pointAlong(points:Point[],distance:number):{point:Point;angle:number}{let remain=Math.max(0,distance);for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],len=Math.hypot(b.x-a.x,b.y-a.y);if(!len)continue;const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(remain<=len)return {point:{x:a.x+(b.x-a.x)*remain/len,y:a.y+(b.y-a.y)*remain/len},angle};remain-=len;}return {point:points.at(-1)!,angle:0};}
 const WireDecorations = memo(function WireDecorations({wire,points,project,devices}:{wire:Wire;points:Point[];project:Project;devices:Device[]}){const s=wireStyle(wire);return <g pointerEvents="none">{(['start','end'] as const).map(end=>{const g=terminalGeometry(devices,wire,end,project.wires),label=wireLabel(devices,wire,project.wires,end),height=s.markWidth,loc=wireMarkGeometry(devices,wire,end,project.wires),len=loc.length,angle=loc.angle;return <g key={end}>{g.owner&&<g transform={`translate(${g.collarX},${g.tip.y}) scale(1,${g.dir})`}><rect x={-g.width*.31} y={g.pinStart} width={g.width*.62} height={g.collarStart+1-g.pinStart} rx=".18" fill="#aab5bf" stroke="#596575" strokeWidth=".22"/><path d={`M${-g.width/2} ${g.collarStart} H${g.width/2} V${g.collarStart+g.collarLength-1} L${g.width*.35} ${g.collarStart+g.collarLength} H${-g.width*.35} L${-g.width/2} ${g.collarStart+g.collarLength-1} Z`} fill={s.ferruleColor} stroke="#46556a" strokeWidth=".3"/><path d={`M${-g.width*.32} ${g.collarStart+.6} V${g.collarStart+g.collarLength-1.2}`} stroke="#ffffff" opacity=".38" strokeWidth=".35"/><title>{g.group?'Двойной':'Одинарный'} наконечник {ferruleSize(wire)} мм²</title></g>}{label&&loc&&<g transform={`translate(${loc.point.x},${loc.point.y}) rotate(${angle})`}><rect x={-len/2} y={-height/2} width={len} height={height} rx=".25" fill={s.markColor} stroke="#56504a" strokeWidth=".22"/><text textAnchor="middle" dominantBaseline="central" fontSize={Math.min(height*.76,(len-1)/Math.max(1,label.length)*1.65)} fill="#202935">{label}</text></g>}</g>;})}</g>;});
 
-const WireStroke = memo(function WireStroke({wire,points,selected=false}:{wire:Wire;points:Point[];selected?:boolean}){const s=wireStyle(wire),width=s.lineWidth/3.78,path=pathData(points,s.rounding/3.78);return <><path d={path} fill="none" stroke={selected?'#DEC3CD':'#f5f6fa'} strokeWidth={width+(selected?1.8:1.4)} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke="#85909e" strokeWidth={width+.35} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke={wire.color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"/>{wire.color==='#93ad23'&&<path d={path} fill="none" stroke="#e8ce2d" strokeWidth={width} strokeDasharray="4 4" strokeLinecap="butt"/>}</>;});
+const WireStroke = memo(function WireStroke({wire,points,selected=false}:{wire:Wire;points:Point[];selected?:boolean}){const s=wireStyle(wire),width=s.lineWidth/3.78,path=pathData(points,s.rounding/3.78);return <><path d={path} fill="none" stroke={selected?'var(--pp-accent-300)':'#f5f6fa'} strokeWidth={width+(selected?5:1.4)} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke={selected?'var(--pp-accent-700)':'#85909e'} strokeWidth={width+(selected?2:.35)} strokeLinecap="round" strokeLinejoin="round"/><path d={path} fill="none" stroke={wire.color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"/>{wire.color==='#93ad23'&&<path d={path} fill="none" stroke="#e8ce2d" strokeWidth={width} strokeDasharray="4 4" strokeLinecap="butt"/>}</>;});
 
 type Props = {
   committedProject?: Project;
@@ -384,7 +384,12 @@ export function Board({ project, committedProject, routeSnapshot, devices, selec
     return <g key={device.id} className={locked?'locked-object':undefined} {...(locked?{inert:true}:{})}>
       <g data-device={device.id} transform={`translate(${device.x},${device.y})`} role="button" aria-label={device.label ? `${device.label}, ${model.name}` : model.name} tabIndex={!locked && mode === 'select' ? 0 : -1} className="device-target" onPointerDown={event => dragDevice(event, device)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') onSelect({ kind: 'device', id: device.id }); }}>
         {device.frame?<FrameDrawing frame={device.frame}/>:device.bus?<BusDrawing bus={device.bus}/>:device.cross?<CrossDrawing cross={device.cross}/>:<DeviceDrawing model={model} />}<DeviceLabel device={device} />
-        {selected && <rect x="0" y="0" width={model.width} height={model.height} fill="none" className="device-selection" strokeWidth={1.5/scale} />}
+        {selected && <g fill="none" pointerEvents="none">
+          <rect x="0" y="0" width={model.width} height={model.height} rx={1.5/scale}
+            stroke="var(--pp-accent-200)" strokeWidth={5/scale}/>
+          <rect x="0" y="0" width={model.width} height={model.height} rx={1.5/scale}
+            className="device-selection" strokeWidth={2/scale}/>
+        </g>}
       </g>
       {(mode==='wire'||showContacts)&&(['top', 'bottom'] as const).flatMap(side => contactsOn(model, side).map((contact, pole) => {
         const end = { device: device.id, side, pole, contactId:contactId(model,side,pole) };
@@ -405,10 +410,11 @@ export function Board({ project, committedProject, routeSnapshot, devices, selec
   return <div ref={surface} className={`board board-${mode}`} onDragOver={event => event.preventDefault()} onDrop={drop}>
     <svg ref={scrollCapture} width="100%" height="100%" aria-label="Рабочее поле щита" onPointerDown={panStart} onPointerMove={event => move(event, false)} onPointerUp={event => move(event, true)} onPointerCancel={cancelGesture} onPointerLeave={clearPreview}>
       <defs>
-        <pattern id="small-grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" stroke="#e1e5f1" fill="none" /></pattern>
-        <pattern id="large-grid" width="80" height="80" patternUnits="userSpaceOnUse"><rect width="80" height="80" fill="url(#small-grid)"/><path d="M80 0H0V80" stroke="#d4daea" fill="none"/></pattern>
+        <pattern id="small-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+          <circle cx="8" cy="8" r=".75" fill="var(--pp-accent-400)" opacity=".43"/>
+        </pattern>
       </defs>
-      <rect width="100%" height="100%" fill="url(#large-grid)" />
+      <rect width="100%" height="100%" fill="url(#small-grid)" aria-hidden="true"/>
       <g data-world="true" transform={`translate(${offset.x},${offset.y}) scale(${scale})`}>
         {!layerFlag(project,'din-case','hidden')&&!enclosure.free&&<text x="0" y="-13" className="board-dimension" data-board-size>{enclosure.width.toLocaleString('ru')} × {enclosure.height.toLocaleString('ru')}{enclosure.cabinet?` × ${enclosure.cabinet.depth.toLocaleString('ru')}`:''} мм</text>}
         {project.guides.map(g=><line key={g.id} x1={g.axis==='x'?g.position:-100000} x2={g.axis==='x'?g.position:100000} y1={g.axis==='y'?g.position:-100000} y2={g.axis==='y'?g.position:100000} strokeWidth={1/scale} strokeDasharray={`${5/scale} ${4/scale}`} className="board-guide" pointerEvents="none"/>)}

@@ -45,7 +45,7 @@ test('4. история Undo/Redo принадлежит документу', ()
 test('5. здания раскрыты в дереве по умолчанию', () => {
   assert.match(
     leftDock,
-    /open=\{expanded\[key\] \?\? \(node\.kind === 'project' \|\| node\.kind === 'building'\)\}/,
+    /expanded\[key\] \?\? \(\s*node\.kind === 'project' \|\| isBuilding/,
   );
 });
 

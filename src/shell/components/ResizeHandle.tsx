@@ -6,11 +6,12 @@ interface ResizeHandleProps {
   readonly value: number;
   readonly min: number;
   readonly max: number;
+  readonly reverse?: boolean;
   readonly onResize: (value: number) => void;
 }
 
 /** Перетаскивание с клавиатурной альтернативой (стрелки, Home, End). */
-export function ResizeHandle({ orientation, label, value, min, max, onResize }: ResizeHandleProps) {
+export function ResizeHandle({ orientation, label, value, min, max, reverse, onResize }: ResizeHandleProps) {
   const start = useRef<{ pos: number; value: number } | null>(null);
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v)));
 
@@ -21,13 +22,15 @@ export function ResizeHandle({ orientation, label, value, min, max, onResize }: 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!start.current) return;
     const pos = orientation === 'vertical' ? event.clientX : event.clientY;
-    onResize(clamp(start.current.value + pos - start.current.pos));
+    const delta = pos - start.current.pos;
+    onResize(clamp(start.current.value + (reverse ? -delta : delta)));
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const decrease = orientation === 'vertical' ? 'ArrowLeft' : 'ArrowUp';
     const increase = orientation === 'vertical' ? 'ArrowRight' : 'ArrowDown';
-    if (event.key === decrease) { onResize(clamp(value - 16)); event.preventDefault(); }
-    else if (event.key === increase) { onResize(clamp(value + 16)); event.preventDefault(); }
+    const step = reverse ? -16 : 16;
+    if (event.key === decrease) { onResize(clamp(value - step)); event.preventDefault(); }
+    else if (event.key === increase) { onResize(clamp(value + step)); event.preventDefault(); }
     else if (event.key === 'Home') { onResize(min); event.preventDefault(); }
     else if (event.key === 'End') { onResize(max); event.preventDefault(); }
   };
