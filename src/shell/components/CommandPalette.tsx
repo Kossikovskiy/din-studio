@@ -1,12 +1,13 @@
 // Alpha 8 · пакет E: только представление палитры. Никакого поиска, регистра
 // или диспетчеризации — всё приходит через props и возвращается колбэками.
 
-import { Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { ArrowUpRight, Search, X } from 'lucide-react';
 import { normalizeQuery, type ResultGroup } from '../commands/search.ts';
 import '../commands/commands.css';
 
 interface CommandPaletteProps {
+  readonly dialog: RefObject<HTMLDialogElement | null>;
   readonly query: string;
   readonly groups: readonly ResultGroup[];
   readonly activeId: string | null;
@@ -18,15 +19,14 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({
-  query, groups, activeId, preview, onQuery, onMove, onAccept, onClose,
+  dialog, query, groups, activeId, preview, onQuery, onMove, onAccept, onClose,
 }: CommandPaletteProps) {
   const input = useRef<HTMLInputElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
     input.current?.focus();
-  }, []);
+  }, [dialog]);
   useEffect(() => {
     activeOption.current?.scrollIntoView({ block: 'nearest' });
   }, [activeId]);
@@ -49,7 +49,7 @@ export function CommandPalette({
     }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section className="cmd-surface">
         <div className="cmd-search">
-          <Search size={19} aria-hidden="true" />
+          <Search size={18} strokeWidth={1.5} aria-hidden="true" />
           <input
             ref={input}
             type="search"
@@ -65,14 +65,16 @@ export function CommandPalette({
           {query && <button type="button" aria-label="Очистить поиск" title="Очистить поиск" onClick={() => {
             onQuery('');
             input.current?.focus();
-          }}><X size={15} /></button>}
+          }}><X size={15} strokeWidth={1.5} /></button>}
         </div>
         <div className="cmd-body" data-preview={Boolean(query && preview)}>
         <div className="cmd-results" id="cmd-options" role="listbox" aria-label="Результаты поиска">
           {count === 0 ? (
-            <p className="cmd-empty">
-              Ничего не найдено. Попробуйте название команды, артикул оборудования или маркировку объекта.
-            </p>
+            <div className="cmd-empty" role="status">
+              <Search size={21} strokeWidth={1.5} aria-hidden="true" />
+              <strong>Ничего не найдено</strong>
+              <span>Введите название команды, артикул или маркировку.</span>
+            </div>
           ) : groups.map((group) => (
             <div className="cmd-group" key={group.category} role="group" aria-label={group.label}>
               <h4>{group.label}</h4>

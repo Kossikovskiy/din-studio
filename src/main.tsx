@@ -765,10 +765,10 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
         try{
           const opened=await nativeFiles!.coreOpen();
           if(!opened)return;
-          if(!isOpenedV2(opened))throw new Error(opened.message||'Контейнер не является DINPROJ v2.');
+          if(!isOpenedV2(opened))throw new Error(opened.message||'Контейнер не является DINPROJ.');
           const next=applyV2(opened);
           const warn=opened.state.warnings.filter(Boolean).join(' ');
-          setNotice('Открыт проект DINPROJ v2 «'+next.title+'»'+(warn?' '+warn:''));
+          setNotice('Открыт проект DINPROJ «'+next.title+'»'+(warn?' '+warn:''));
           refreshRecents();
         }catch(reason){applyV2Error(reason);}
         return;
@@ -809,7 +809,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
           unpacked=await unpackUnifiedDinproj(bytes,{parseProject});
         }catch(reason){
           const message=reason instanceof Error?reason.message:String(reason);
-          if(/Неподдерживаемая версия контейнера DINPROJ/.test(message))throw new Error('DINPROJ v2 открывается в Windows-приложении DIN Studio (Portable).');
+          if(/Неподдерживаемая версия контейнера DINPROJ/.test(message))throw new Error('Этот контейнер DINPROJ открывается в Windows-приложении DIN Studio (Portable).');
           throw new Error('Не удалось открыть DINPROJ: '+message);
         }
         const {project:next}=unpacked;
@@ -1037,7 +1037,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   }
   function saveV2Session(saveAs=false){
     const state=v2Ref.current;
-    if(!nativeFiles||!state){setError('Проект DINPROJ v2 не открыт.');return;}
+    if(!nativeFiles||!state){setError('Проект DINPROJ не открыт.');return;}
     const title=currentTitle();
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
@@ -1074,7 +1074,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
         documentsRef.current.set(meta.documentId,{...stored,name:meta.name,dirty:false,...(active?{content:activeDocumentContent(snapshot,snap.electrical),project:snapshot}:{})});
       }
       const prefix=report.warning?report.warning+' ':'';
-      setNotice(prefix+(stillDirty?'Файл v2 записан, но во время сохранения были правки — сохраните ещё раз.':'DINPROJ v2 сохранён: '+report.path));
+      setNotice(prefix+(stillDirty?'Файл DINPROJ записан, но во время сохранения были правки — сохраните ещё раз.':'DINPROJ сохранён: '+report.path));
       refreshRecents();
     });
   }
@@ -1082,7 +1082,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     if(home)return;
     // Уже открытый v2 сохраняется в свой файл, повторная миграция не нужна.
     if(v2Ref.current){saveV2Session(false);return;}
-    if(!nativeFiles){setError('Создание DINPROJ v2 доступно только в приложении Windows.');return;}
+    if(!nativeFiles){setError('Создание DINPROJ доступно только в приложении Windows.');return;}
     const title=currentTitle();
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
@@ -1092,14 +1092,14 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       try{
         opened=await nativeFiles!.coreCreateV2(bytesToBase64(bytes),filename(snapshot.title));
       }catch(reason){
-        throw new Error('Не удалось создать копию v2: '+coreErrorMessage(reason));
+        throw new Error('Не удалось создать копию DINPROJ: '+coreErrorMessage(reason));
       }
       if(!opened)return;
-      if(!isOpenedV2(opened))throw new Error('Контейнер не является DINPROJ v2.');
+      if(!isOpenedV2(opened))throw new Error('Контейнер не является DINPROJ.');
       if(snapshot!==project)setProject(snapshot);
       const next=applyV2(opened);
       dirty.current=false;
-      setNotice('Создана копия DINPROJ v2 «'+next.title+'»: '+opened.state.path);
+      setNotice('Создана копия DINPROJ «'+next.title+'»: '+opened.state.path);
       refreshRecents();
     });
   }
@@ -1136,7 +1136,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     return next;
   }
   function applyV2Error(reason:unknown){
-    setError('Не удалось открыть DINPROJ v2: '+coreErrorMessage(reason));
+    setError('Не удалось открыть DINPROJ: '+coreErrorMessage(reason));
   }
   /**
    * Загрузить контейнер DINPROJ v3 в автономной сборке без Rust Core. Все документы
@@ -1505,7 +1505,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
           <div className="new-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setNewMenu(false);}}><button ref={newMenuRef} className="button secondary" title="Новый проект или пример" aria-expanded={newMenu} onClick={() => setNewMenu(!newMenu)}><FilePlus2 size={17}/>Создать</button>
             {newMenu && <div className="menu"><button onClick={() => newProject('blank')}><FilePlus2 size={16} /> Новый проект</button><button onClick={() => newProject('free')}>Свободный холст</button><button onClick={() => newProject('cabinet')}>Шкаф с размерами</button><button onClick={() => newProject('panel')}>Генератор щита</button><button onClick={() => newProject('example')}><Grid2X2 size={16} /> Открыть пример</button></div>}</div>
           <button className="button secondary" aria-label="Открыть проект" onClick={() => chooseOpen()}><FolderOpen size={17} /> <span>Открыть</span></button>
-          <button className="button primary" aria-label={nativeFiles?"Сохранить":"Скачать проект"} onClick={()=>saveCurrent()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary" onClick={()=>saveCurrent(true)} disabled={fileBusy} title="Копия проекта в формате DINPROJ v2">Сохранить как</button>}
+          <button className="button primary" aria-label={nativeFiles?"Сохранить":"Скачать проект"} onClick={()=>saveCurrent()} disabled={fileBusy}><ArrowDownToLine size={17}/> <span>{nativeFiles?"Сохранить":"Скачать проект"}</span></button>{nativeFiles&&<button className="button secondary" onClick={()=>saveCurrent(true)} disabled={fileBusy} title="Копия проекта в формате DINPROJ">Сохранить как</button>}
         </div>
         <input ref={fileInput} type="file" accept=".json,.dinproj,application/json,application/octet-stream" className="visually-hidden" tabIndex={-1} aria-label="Файл проекта" onChange={event => void openFile(event)} />
       </header>}

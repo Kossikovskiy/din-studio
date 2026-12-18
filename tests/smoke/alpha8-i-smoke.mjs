@@ -185,7 +185,7 @@ try {
   await page.keyboard.press('Control+s');
   await page.waitForTimeout(3000);
   const text = await statusText(page);
-  check('v2 сохранён на месте без диалога', /DINPROJ v2 сохранён/.test(text), (text.match(/DINPROJ v2[^\n]*/) ?? [''])[0]);
+  check('v2 сохранён на месте без диалога', /DINPROJ сохранён/.test(text), (text.match(/DINPROJ[^\n]*/) ?? [''])[0]);
   check('нет ошибок консоли', errors.length === 0, errors.slice(0, 2).join(' | '));
 
   await session.browser.close();

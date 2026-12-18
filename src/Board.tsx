@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { DragEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { expandGroups, mountLayer, clamp, contactId, visibleDevice, visibleWire, layerFlag, contactPoint, contactsOn, endpointName, wireStyle, wireIndex, wireLabel, ferrulePresent, ferruleSize, sharedFerrule, terminalGeometry, wireMarkGeometry, shiftWireSegment, snapWireAxis, terminalOffset, terminalWires, equalEndpoint, getModel, pathData, projectEnclosure, deviceModel, railBounds, busContacts, crossContacts, wireRoute, devicesInRectangle, isTerminalPortDevice, findEndpointAt, END_SNAP_RADIUS, cabinetMountLabels, projectMounts, mountKindLabels } from './model';
 import type { Device, Endpoint, Model, Point, Project, Wire, FrameConfig, BusConfig, CrossConfig, MountElement } from './model';
@@ -192,7 +193,12 @@ export function Board({ project, committedProject, routeSnapshot, devices, selec
 
   useEffect(() => {
     const element = surface.current!;
-    const observer = new ResizeObserver(([entry]) => setSize({ x: entry.contentRect.width, y: entry.contentRect.height }));
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      // ResizeObserver runs before paint. Keep the SVG transform and hit targets
+      // in the same frame as the flex layout while a dock is moving.
+      flushSync(() => setSize({ x: width, y: height }));
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);

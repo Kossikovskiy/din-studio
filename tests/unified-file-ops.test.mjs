@@ -114,14 +114,14 @@ test('в реестре и меню нет дублирующих файловы
     assert.equal(ids.includes(removed), false);
   }
   const open = definitions.find((command) => command.id === 'file.open');
-  assert.match(open.description, /JSON, DINPROJ v1 или DINPROJ v2/);
+  assert.match(open.description, /JSON или DINPROJ/);
   assert.equal(open.shortcut, 'Ctrl+O');
   const save = definitions.find((command) => command.id === 'file.save');
   assert.equal(save.shortcut, 'Ctrl+S');
   const saveCopy = definitions.find((command) => command.id === 'file.saveCopy');
   assert.equal(saveCopy.title, 'Сохранить как');
   assert.equal(saveCopy.shortcut, 'Ctrl+Shift+S');
-  assert.match(saveCopy.description, /DINPROJ v2/);
+  assert.match(saveCopy.description, /DINPROJ/);
 
   const topbar = read('src/shell/components/TopBar.tsx');
   for (const removed of ['onOpenDinproj', 'onSaveDinproj', 'onSaveV2', 'Открыть DINPROJ', 'Сохранить DINPROJ']) {

@@ -30,7 +30,11 @@
   margin: 10px 12px 8px;
   background: var(--pp-surface);
   border: 1px solid var(--pp-border);
-  border-radius: var(--pp-radius-sm);
+  border-radius: var(--pp-radius-md);
+}
+.equipment-dock .equipment-search:focus-within {
+  border-color: var(--pp-border-strong);
+  box-shadow: 0 0 0 2px var(--pp-accent-200);
 }
 .equipment-search input {
   min-width: 0;
@@ -43,21 +47,37 @@
 .equipment-scopes {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
+  width: fit-content;
+  padding: 2px;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-md);
+  background: var(--pp-surface-sunken);
 }
 .equipment-scopes button,
 .equipment-filters > summary {
   padding: 4px 8px;
   border: 1px solid var(--pp-border);
-  border-radius: 12px;
+  border-radius: var(--pp-radius-sm);
   background: var(--pp-surface-raised);
   color: var(--pp-text-secondary);
   font-size: var(--pp-fs-xs);
   cursor: pointer;
 }
+.equipment-scopes button {
+  border-color: transparent;
+  background: transparent;
+}
 .equipment-scopes button[aria-pressed="true"] {
-  background: var(--pp-accent-200);
-  border-color: var(--pp-accent-400);
+  background: var(--pp-surface-raised);
+  border-color: var(--pp-border);
+  color: var(--pp-accent-800);
+  box-shadow: var(--pp-shadow-1);
+  font-weight: 600;
+}
+.equipment-scopes button:not([aria-pressed="true"]):hover,
+.equipment-filters > summary:hover {
+  background-color: var(--pp-accent-100);
   color: var(--pp-accent-800);
 }
 .equipment-filters {
@@ -105,6 +125,11 @@
   min-width: 0;
 }
 .equipment-category-toggle small {
+  min-width: 20px;
+  padding: 1px 4px;
+  text-align: center;
+  background: var(--pp-surface-sunken);
+  border-radius: var(--pp-radius-sm);
   font-size: var(--pp-fs-xs);
   font-variant-numeric: tabular-nums;
 }
@@ -119,15 +144,22 @@
   flex: 1 1 auto;
   min-width: 0;
   gap: 8px;
-  padding: 4px;
+  min-height: 45px;
+  padding: 4px 6px;
   margin: 0;
-  border-radius: var(--pp-radius-sm);
+  border: 1px solid var(--pp-border);
+  background: var(--pp-surface-raised);
+  border-radius: var(--pp-radius-md);
+}
+.equipment-dock .catalog-item:hover {
+  border-color: var(--pp-accent-400);
+  background: var(--pp-accent-50);
 }
 .equipment-dock .catalog-art {
   width: 27px;
   height: 34px;
   border-radius: var(--pp-radius-xs);
-  background: var(--pp-bg);
+  background: var(--pp-surface-sunken);
 }
 .equipment-dock .catalog-art svg {
   width: 19px;
@@ -144,6 +176,7 @@
   line-height: 1.25;
 }
 .equipment-dock .catalog-copy small {
+  color: var(--pp-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -156,6 +189,11 @@
   border-radius: var(--pp-radius-sm);
   color: var(--pp-accent-700);
   background: var(--pp-surface-raised);
+}
+.equipment-dock .catalog-item:hover .catalog-plus,
+.equipment-edit:hover {
+  background: var(--pp-accent-200);
+  border-color: var(--pp-accent-400);
 }
 .equipment-edit {
   align-self: center;
@@ -215,6 +253,10 @@
   border-bottom-color: var(--pp-accent-700);
   font-weight: 600;
 }
+.context-inspector .inspector-tabs button:hover {
+  background-color: var(--pp-accent-50);
+  color: var(--pp-accent-800);
+}
 .context-inspector .inspector-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -235,8 +277,10 @@
 .context-inspector .object-title h3 {
   font-size: var(--pp-fs-xl);
   line-height: var(--pp-lh-tight);
+  letter-spacing: -.02em;
 }
 .context-inspector .object-title span {
+  color: var(--pp-text-secondary);
   font-size: var(--pp-fs-sm);
   line-height: var(--pp-lh-normal);
 }
@@ -288,13 +332,41 @@
   gap: 4px;
 }
 .context-inspector :is(.field, .wire-field) :is(input, select, textarea) {
+  min-width: 0;
   min-height: var(--pp-control-h);
   padding: 5px 8px;
   color: var(--pp-text);
-  background: var(--pp-bg);
+  background: var(--pp-surface-raised);
   border: 1px solid var(--pp-border-control);
-  border-radius: var(--pp-radius-sm);
+  border-radius: var(--pp-radius-md);
   font: inherit;
+}
+.context-inspector :is(.field, .wire-field) :is(input, select, textarea):hover:not(:disabled) {
+  border-color: var(--pp-border-strong);
+}
+.context-inspector :is(.field, .wire-field) :is(input, select, textarea):focus-visible {
+  border-color: var(--pp-border-strong);
+  outline: 2px solid var(--pp-accent-400);
+  outline-offset: 1px;
+}
+.context-inspector :is(.field, .wire-field) input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+.context-inspector :is(.field, .wire-field) select,
+.equipment-filters .field select {
+  appearance: none;
+  padding-inline-end: 24px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%235F7154' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 12px 12px;
+}
+@media (forced-colors: active) {
+  .context-inspector :is(.field, .wire-field) select,
+  .equipment-filters .field select {
+    appearance: auto;
+    background-image: none;
+  }
 }
 .context-inspector .field textarea {
   min-height: 48px;
@@ -307,9 +379,8 @@
   align-items: center;
   gap: 12px;
   padding: 10px;
-  background-color: var(--pp-bg);
-  background-image: radial-gradient(var(--pp-border) 1px, transparent 1px);
-  background-size: 12px 12px;
+  border: 1px solid var(--pp-border);
+  background-color: var(--pp-surface);
   border-radius: var(--pp-radius-md);
 }
 .inspector-preview svg {

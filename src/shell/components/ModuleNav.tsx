@@ -28,7 +28,7 @@ export function ModuleNav({ activeId, compact, onSelect, onToggleCompact }: Modu
         {WORKSPACES.filter((module) => module.id !== 'project').map((module) => {
           const Icon = ICONS[module.icon] ?? LayoutPanelTop;
           const unavailable = !module.available;
-          const description = unavailable && module.reason ? `Недоступно: ${module.reason}` : module.title;
+          const description = unavailable && module.reason ? `${module.title} · Недоступно: ${module.reason}` : module.title;
           return (
             <button
               key={module.id}
@@ -37,7 +37,8 @@ export function ModuleNav({ activeId, compact, onSelect, onToggleCompact }: Modu
               aria-current={module.id === activeId ? 'page' : undefined}
               aria-disabled={unavailable || undefined}
               aria-label={module.title}
-              title={description}
+              data-tooltip={description}
+              aria-description={unavailable ? module.reason : undefined}
               onClick={() => { if (!unavailable) onSelect(module.id); }}
             >
               <span className="module-icon"><Icon size={20} strokeWidth={1.5} aria-hidden="true" /></span>
@@ -52,7 +53,7 @@ export function ModuleNav({ activeId, compact, onSelect, onToggleCompact }: Modu
         className="nav-compact-toggle"
         aria-label={compact ? 'Обычная навигация' : 'Компактный режим навигации'}
         aria-pressed={compact}
-        title={compact ? 'Развернуть меню' : 'Свернуть меню'}
+        data-tooltip={compact ? 'Развернуть меню' : 'Свернуть меню'}
         onClick={onToggleCompact}
       >
         {compact ? <ArrowRight size={16} aria-hidden="true" /> : <ArrowLeft size={16} aria-hidden="true" />}

@@ -140,7 +140,7 @@ try {
   check('Escape восстанавливает доки', await page.locator('.shell-left:not([hidden])').count() === 1);
 
   const points = page.getByRole('button', { name: 'Электроточки' });
-  check('недоступный модуль показывает причину', /Планируемый модуль/.test(await points.getAttribute('title') || ''));
+  check('недоступный модуль показывает причину', /Планируемый модуль/.test(await points.getAttribute('aria-description') || ''));
   await points.evaluate(el => el.click());
   check('недоступный модуль сохраняет борд', await page.getByLabel('Рабочее поле щита').isVisible());
 

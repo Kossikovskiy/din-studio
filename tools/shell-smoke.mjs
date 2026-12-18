@@ -69,6 +69,10 @@ try {
     const toolbar = page.getByRole('toolbar', { name: 'Инструменты редактора', exact: true });
     const fits = await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth);
     check(`${w}×${h}: команды помещаются в панели инструментов`, fits);
+    const clippedModules = await page.locator('.nav-modules .module-label').evaluateAll(labels => labels
+      .filter(label => label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1)
+      .map(label => label.textContent));
+    check(`${w}×${h}: названия модулей видны целиком`, clippedModules.length === 0, clippedModules.join(', '));
     await page.screenshot({ path: resolve(shots, `shell-${w}x${h}.png`), fullPage: false });
   }
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -113,10 +117,10 @@ try {
     const s = getComputedStyle(el);
     return { width: s.outlineWidth, color: s.outlineColor, active: document.activeElement === el };
   });
-  // ALPHA8-UX-H: контур задаётся токеном Powder Precision --pp-accent-700 (#7A4F5D).
+  // ALPHA8-UX-H: контур задаётся токеном Powder Precision --pp-accent-700 (#5F7154).
   // Проверка остаётся строгой: активный элемент, ровно 2 px и точный цвет.
   check('клавиатурный фокус имеет видимый контур 2 px',
-    focus.active && focus.width === '2px' && focus.color === 'rgb(122, 79, 93)', JSON.stringify(focus));
+    focus.active && focus.width === '2px' && focus.color === 'rgb(95, 113, 84)', JSON.stringify(focus));
 
   // Полноэкранный режим и восстановление раскладки по Escape.
   await page.getByRole('button', { name: 'Полноэкранное пространство' }).click();
@@ -135,7 +139,9 @@ try {
 
   // Недоступный модуль объясняет ограничение прямо в навигации.
   const points = page.getByRole('button', { name: 'Электроточки' });
-  check('недоступный модуль показывает причину', /Планируемый модуль/.test(await points.getAttribute('title') || ''));
+  await points.evaluate(el => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+  await page.locator('.workspace-tooltip').waitFor();
+  check('недоступный модуль показывает причину', /Планируемый модуль/.test(await page.locator('.workspace-tooltip').textContent() || ''));
   await points.evaluate(el => el.click());
   check('недоступный модуль сохраняет полотно', await page.getByLabel('Рабочее поле щита').isVisible());
 
@@ -144,6 +150,7 @@ try {
   const palette = page.getByRole('dialog', { name: 'Палитра команд' });
   check('поиск открывает палитру команд', await palette.isVisible());
   await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'hidden' });
   check('Escape закрывает палитру', await palette.count() === 0);
 
   // Восстановление раскладки и сохранение профиля между перезагрузками.

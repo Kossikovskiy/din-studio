@@ -75,11 +75,11 @@ export function buildDefinitions(input: DefinitionInput): readonly CommandDefini
 
   file('file.new', 'Новый проект', 'Создать пустой проект', ['new', 'создать', 'новый'], actions.file.newProject,
     { capability: 'hasDocument', reason: 'Активный документ не открыт' });
-  file('file.open', 'Открыть проект', 'Открыть JSON, DINPROJ v1 или DINPROJ v2', ['open', 'открыть', 'json', 'dinproj'], actions.file.open,
+  file('file.open', 'Открыть проект', 'Открыть проект JSON или DINPROJ', ['open', 'открыть', 'json', 'dinproj'], actions.file.open,
     { shortcut: 'Ctrl+O' });
   file('file.save', 'Сохранить', 'Сохранить активный проект', ['save', 'сохранить'], actions.file.save,
     { shortcut: 'Ctrl+S', capability: 'hasDocument', reason: 'Активный документ не открыт' });
-  file('file.saveCopy', 'Сохранить как', 'Сохранить копию в DINPROJ v2', ['save as', 'копия', 'сохранить как', 'dinproj v2', 'v2'], actions.file.saveCopy,
+  file('file.saveCopy', 'Сохранить как', 'Сохранить копию проекта DINPROJ', ['save as', 'копия', 'сохранить как', 'dinproj v2', 'v2'], actions.file.saveCopy,
     { shortcut: 'Ctrl+Shift+S', capability: 'hasDocument', reason: 'Активный документ не открыт' });
 
   const edit = (

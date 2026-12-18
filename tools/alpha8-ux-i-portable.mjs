@@ -78,6 +78,59 @@ try {
   await page.screenshot({ path: screenshot, animations: 'disabled' });
   console.log(`PASS native DINPROJ open · ${count} equipment · ${wires} wires`);
 
+  // Test actual layout and SVG geometry across painted frames, not just transition duration.
+  assert(await page.evaluate(() => innerWidth >= 1280), 'use a desktop viewport for dock motion');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const side of ['left', 'right']) {
+    for (const closing of [true, false]) {
+      const frames = await page.evaluate(async (side) => {
+        const dock = document.querySelector(`.shell-${side}`);
+        const canvas = document.querySelector('.board');
+        const world = document.querySelector('[data-world]');
+        const toolbar = document.querySelector('.shell-toolbar');
+        const enclosure = Number(document.querySelector('[data-board-size]').textContent.split('×')[0].trim().replace(/\s/g, '').replace(',', '.'));
+        const sample = () => {
+          const panel = dock.getBoundingClientRect();
+          const field = canvas.getBoundingClientRect();
+          const tools = toolbar.getBoundingClientRect();
+          const matrix = world.transform.baseVal.consolidate().matrix;
+          const style = getComputedStyle(dock);
+          return {
+            width: panel.width,
+            opacity: Number(style.opacity),
+            visible: style.visibility === 'visible',
+            seam: side === 'left' ? panel.right - field.left : panel.left - field.right,
+            toolbarError: Math.max(Math.abs(tools.left - field.left), Math.abs(tools.right - field.right)),
+            centerError: matrix.e + enclosure * matrix.a / 2 - field.width / 2,
+          };
+        };
+        const rows = [sample()];
+        // The earlier Board observer has committed its transform by the time
+        // this observer runs in the same rendering step.
+        const observer = new ResizeObserver(() => rows.push(sample()));
+        observer.observe(canvas);
+        document.getElementById(`shell-toggle-${side}`).click();
+        await new Promise(resolve => setTimeout(resolve, 450));
+        observer.disconnect();
+        rows.push(sample());
+        return rows;
+      }, side);
+      const action = `${side} ${closing ? 'close' : 'open'}`;
+      const min = Math.min(frames[0].width, frames.at(-1).width);
+      const max = Math.max(frames[0].width, frames.at(-1).width);
+      const intermediate = frames.filter(frame => frame.width > min + 3 && frame.width < max - 3);
+      assert(max - min > 100 && (closing ? frames[0].width > frames.at(-1).width : frames[0].width < frames.at(-1).width), `${action}: dock did not move`);
+      assert(intermediate.length >= 2, `${action}: fewer than 2 intermediate frames`);
+      const centerError = Math.max(...intermediate.map(frame => Math.abs(frame.centerError)));
+      const seamError = Math.max(...intermediate.map(frame => Math.abs(frame.seam)));
+      const toolbarError = Math.max(...intermediate.map(frame => frame.toolbarError));
+      assert(intermediate.every(frame => frame.visible && frame.opacity === 1), `${action}: dock faded before its footprint was released`);
+      assert(centerError <= 1 && seamError <= 1 && toolbarError <= 1,
+        `${action}: canvas=${centerError}, seam=${seamError}, toolbar=${toolbarError}`);
+      console.log(`PASS WebView2 ${action}: ${intermediate.length} intermediate frames, canvas ${centerError.toFixed(2)}px, seam ${seamError.toFixed(2)}px, toolbar ${toolbarError.toFixed(2)}px`);
+    }
+  }
+
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('tab', { name: 'Каталог', exact: true }).waitFor();
   await page.getByRole('tab', { name: 'Проект', exact: true }).click();

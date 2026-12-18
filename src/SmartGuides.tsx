@@ -136,7 +136,7 @@ export function SmartGuides({ devices, project, draggedId, scale }: Props) {
       x2={line.axis === 'x' ? line.position : line.to}
       y1={line.axis === 'x' ? line.from : line.position}
       y2={line.axis === 'x' ? line.to : line.position}
-      stroke={line.kind === 'center' ? '#7A4F5D' : '#B78C99'}
+      stroke={line.kind === 'center' ? 'var(--pp-accent-700)' : 'var(--pp-accent-400)'}
       strokeWidth={strokeWidth}
       strokeDasharray={`${4 / s} ${3 / s}`}
       pointerEvents="none"
@@ -147,9 +147,9 @@ export function SmartGuides({ devices, project, draggedId, scale }: Props) {
       const height = 14 / s;
       return <g key={`gap-${index}`} pointerEvents="none">
         <rect x={gap.x - width / 2} y={gap.y - height / 2} width={width} height={height} rx={2 / s}
-          fill="#fff" fillOpacity="0.95" stroke="#7A4F5D" strokeWidth={strokeWidth} pointerEvents="none" />
+          fill="#fff" fillOpacity="0.95" stroke="var(--pp-accent-700)" strokeWidth={strokeWidth} pointerEvents="none" />
         <text data-gap-mm={text} data-gap-unit="mm" x={gap.x} y={gap.y} fontSize={fontSize}
-          textAnchor="middle" dominantBaseline="central" fontWeight="700" fill="#7A4F5D" pointerEvents="none">{text}</text>
+          textAnchor="middle" dominantBaseline="central" fontWeight="700" fill="var(--pp-accent-700)" pointerEvents="none">{text}</text>
       </g>;
     })}
   </g>;

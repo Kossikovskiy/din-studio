@@ -32,19 +32,32 @@
   color: var(--pp-text-secondary);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--pp-radius-sm);
+  border-radius: var(--pp-radius-md);
   cursor: pointer;
   font: inherit;
 }
 
 .workbench-tools .workbench-command[aria-pressed="true"] {
   background: var(--pp-accent-200);
+  border-color: var(--pp-accent-300);
   color: var(--pp-accent-800);
 }
 
 .workbench-tools .workbench-command:hover:not(:disabled) {
   background: var(--pp-accent-100);
+  border-color: var(--pp-border);
   color: var(--pp-accent-800);
+}
+
+.workbench-tools .workbench-command:active:not(:disabled),
+.workbench-tools .workbench-command[aria-pressed="true"]:hover {
+  background: var(--pp-accent-300);
+}
+
+.workbench-command svg {
+  width: var(--pp-icon-md);
+  height: var(--pp-icon-md);
+  stroke-width: var(--pp-icon-stroke);
 }
 
 .workbench-tools .workbench-command:disabled {
@@ -67,9 +80,9 @@
   inset: auto;
   width: min(236px, calc(100vw - 16px));
   margin: 0;
-  padding: 5px;
+  padding: var(--pp-space-1);
   border: 1px solid var(--pp-border);
-  border-radius: var(--pp-radius-md);
+  border-radius: var(--pp-radius-lg);
   background: var(--pp-surface-raised);
   color: var(--pp-text);
   box-shadow: var(--pp-shadow-2);
@@ -88,10 +101,12 @@
 }
 
 .workbench-tool-heading {
-  padding: 5px 8px;
+  padding: 5px var(--pp-space-2);
   color: var(--pp-text-secondary);
-  font-size: 11px;
+  font-size: var(--pp-fs-xs);
   font-weight: 600;
+  letter-spacing: var(--pp-tracking-caps);
+  text-transform: uppercase;
 }
 
 .workbench-tool-menu .workbench-command {

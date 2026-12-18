@@ -35,6 +35,7 @@ import { LeftDock, type LeftDockTab } from './components/LeftDock.tsx';
 import { ModuleNav } from './components/ModuleNav.tsx';
 import { RightDock } from './components/RightDock.tsx';
 import { TopBar } from './components/TopBar.tsx';
+import { WorkspaceTooltip } from './components/WorkspaceTooltip.tsx';
 import type { WorkspaceId } from './demo.ts';
 import { createShellIntegration } from './integration.ts';
 import {
@@ -149,6 +150,7 @@ export function App() {
   const narrowRef = useRef(false);
   const mountedRef = useRef(false);
   const paletteReturnFocus = useRef<HTMLElement | null>(null);
+  const paletteDialog = useRef<HTMLDialogElement>(null);
   // Храним ключ запрошенного выбора: эхо подавляем только для того же объекта.
   const pendingSelection = useRef<string | null>(null);
   const lastSelectionKey = useRef('');
@@ -192,11 +194,25 @@ export function App() {
     paletteReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPaletteOpen(true);
   }
-  function closePalette() {
-    setPaletteOpen(false);
-    const previous = paletteReturnFocus.current;
-    paletteReturnFocus.current = null;
-    if (previous?.isConnected) requestAnimationFrame(() => previous.focus());
+  function closePalette(commandId?: string) {
+    const dialog = paletteDialog.current;
+    if (!dialog?.open || dialog.dataset.closing === 'true') return;
+    dialog.dataset.closing = 'true';
+
+    const finish = () => {
+      dialog.close();
+      setPaletteOpen(false);
+      const previous = paletteReturnFocus.current;
+      paletteReturnFocus.current = null;
+      if (commandId) run(commandId);
+      if (previous?.isConnected) requestAnimationFrame(() => {
+        if (!document.querySelector('dialog[open], [role="dialog"], .overlay')) previous.focus();
+      });
+    };
+
+    const animations = dialog.getAnimations();
+    if (!animations.length) finish();
+    else void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
   }
   function changeZoom(delta: number) {
     const handle = getEditorHandle();
@@ -462,6 +478,11 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (paletteOpen && paletteDialog.current?.dataset.closing === 'true') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       if (paletteOpen && event.key === 'Enter' && event.target instanceof HTMLButtonElement
         && event.target.closest('.cmd-search')) return;
       // Палитра — поддерживаемый диалог оболочки; остальные модалки принадлежат
@@ -482,8 +503,7 @@ export function App() {
       if (route === 'accept') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (activeHit) run(activeHit.id);
-        closePalette();
+        closePalette(activeHit?.id);
         return;
       }
       if (route === 'close') {
@@ -546,6 +566,7 @@ export function App() {
 
   return (
     <div className="shell-app" data-density={layout.density} data-focus={layout.fullscreen}>
+      <WorkspaceTooltip />
       <PanelEditor initial={null} slots={editorSlots} />
       <TopBar
         title={projectTitle}
@@ -631,13 +652,14 @@ export function App() {
       />
       {paletteOpen && (
         <CommandPalette
+          dialog={paletteDialog}
           query={paletteQuery}
           groups={groups}
           activeId={activeHit?.id ?? null}
           preview={previewResult(activeHit?.preview, getEditorHandle()?.getProject())}
           onQuery={(value) => { setPaletteQuery(value); setActiveIndex(0); }}
           onMove={moveActive}
-          onAccept={(id) => { run(id); closePalette(); }}
+          onAccept={closePalette}
           onClose={closePalette}
         />
       )}
