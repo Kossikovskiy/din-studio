@@ -44,8 +44,8 @@ export function TopBar({
       <button type="button" id="shell-search" onClick={onSearch} title="Точка подключения реестра команд (пакет E)">
         <Search size={16} /> Поиск и команды <kbd>Ctrl+K</kbd>
       </button>
-      <button type="button" aria-label="Структура" aria-pressed={leftVisible} onClick={onToggleLeft}><PanelLeft size={16} /></button>
-      <button type="button" aria-label="Свойства" aria-pressed={rightVisible} onClick={onToggleRight}><PanelRight size={16} /></button>
+      <button type="button" id="shell-toggle-left" aria-label="Структура" aria-pressed={leftVisible} onClick={onToggleLeft}><PanelLeft size={16} /></button>
+      <button type="button" id="shell-toggle-right" aria-label="Свойства" aria-pressed={rightVisible} onClick={onToggleRight}><PanelRight size={16} /></button>
     </header>
   );
 }

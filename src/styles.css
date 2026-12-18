@@ -13,8 +13,12 @@ h1,h2,h3,p{margin:0}
 .app-shell.ifc-mode .ifc-workspace{flex:1;min-height:0}
 .topbar{height:64px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 24px;gap:14px;background:#fff;border-bottom:1px solid var(--edge);position:relative;z-index:3;flex:none}
 .brand,.file-actions,.navigation,.project-identity,.project-actions,.button,.tool,.toolbar-group,.pane-heading{display:flex;align-items:center}
-.brand{gap:10px;font-size:18px;letter-spacing:-.55px;white-space:nowrap}
-.brand-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--accent);color:white;box-shadow:0 2px 6px rgba(122,79,93,.20)}
+.brand{gap:10px;font-size:18px;letter-spacing:-.55px;white-space:nowrap;color:var(--pp-brand-ink)}
+/* ALPHA8-UX-H-FIX (M-01): единый знак «Точно» (T + 6) в автономной сборке.
+   Зелёный бренда — единственное исключение из пудровой палитры (План UX-G §2). */
+.brand-icon{width:34px;height:34px;position:relative;display:grid;place-items:center;border-radius:10px;background:var(--pp-brand-mark);color:var(--pp-text-on-accent);font:700 20px/1 var(--pp-font-sans);letter-spacing:-1px;box-shadow:0 2px 6px rgba(48,44,48,.14)}
+.brand-icon span{position:absolute;right:3px;bottom:2px;font:700 9px/1 var(--pp-font-sans);letter-spacing:0}
+.brand strong{color:var(--pp-brand-ink);font-weight:700}
 .navigation{align-self:stretch;align-items:stretch;gap:23px}
 .navigation button{display:flex;align-items:center;gap:7px;position:relative;border:0;padding:0 3px;background:none;color:var(--pp-text-secondary);font-weight:600;white-space:nowrap}
 .navigation .nav-active{color:var(--accent)}
@@ -53,7 +57,10 @@ h1,h2,h3,p{margin:0}
 .pane-heading h2{font-size:14px;font-weight:750;line-height:1.25;letter-spacing:-.13px}
 .pane-heading p{margin-top:3px;font-size:12px;color:var(--muted)}
 .search{display:flex;align-items:center;gap:7px;margin:0 12px 12px;padding:0 9px;border:1px solid var(--pp-border);border-radius:8px;height:37px;color:var(--pp-text-secondary);background:var(--pp-surface);flex:none;position:relative}
-.search input{padding:0;min-width:0;border:none;outline:none!important;flex:1;background:transparent;font-size:12px}
+.search input{padding:0;min-width:0;border:none;outline:2px solid transparent;outline-offset:2px;flex:1;background:transparent;font-size:12px}
+/* ALPHA8-UX-H-FIX (L-04): фокус-кольцо поля поиска больше не гасится outline:none.
+   Кольцо --pp-accent-700 (6,77:1) видно с клавиатуры; рамка остаётся подсказкой. */
+.search input:focus-visible{outline-color:var(--pp-accent-700)}
 .search input::placeholder{color:var(--pp-text-secondary)}
 .search:focus-within{border-color:var(--pp-accent-500);box-shadow:0 0 0 2px var(--pp-accent-100)}
 .search .icon-button{height:24px;width:23px;min-height:24px;margin-right:-5px}
@@ -189,7 +196,7 @@ kbd{font-family:Consolas,monospace;border:1px solid var(--pp-border);background:
 .start-recent{margin-top:38px}.start-recent h2,.start-recovery h2{font-size:19px;margin-bottom:14px}
 .recent-row{width:100%;background:#fff;border:1px solid var(--edge);border-radius:8px;padding:13px 16px;display:flex;align-items:center;text-align:left;gap:12px;margin-bottom:6px}.recent-row div{min-width:0;flex:1}.recent-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);margin-top:4px}.recent-row:hover{border-color:var(--accent)}
 .start-recovery{display:flex;align-items:center;justify-content:space-between;gap:15px;background:#fff;border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-top:30px}.start-recovery h2{margin-bottom:5px}.start-recovery small,.muted{color:var(--muted)}.start-error{color:var(--pp-error);margin-top:20px}
-.home-link{border:0;background:none;font-size:18px;font-weight:750;padding:0;color:var(--ink)}
+.home-link{border:0;background:none;font-size:18px;font-weight:750;padding:0;color:var(--pp-brand-ink)}
 .file-busy-overlay{position:fixed;inset:0;z-index:100;background:#FAF8F9CC;display:grid;place-items:center;font-weight:700}
 @media(max-width:650px){.start-content{padding:35px 20px}.start-actions{grid-template-columns:1fr}.start-card{min-height:110px}.start-recovery{align-items:flex-start;flex-direction:column}.start-top{padding:0 20px}}
 
@@ -259,14 +266,35 @@ kbd{font-family:Consolas,monospace;border:1px solid var(--pp-border);background:
 .primary:hover:not(:disabled){background:var(--pp-accent-800);border-color:var(--pp-accent-800)}
 .primary:active:not(:disabled){background:var(--pp-accent-900);border-color:var(--pp-accent-900)}
 .secondary{color:var(--pp-accent-700)}
-.tool.active,.category-tabs .active,.figure-tabs .active,
+.tool.active,.figure-tabs .active,
 .layer-row .selected-layer{background:var(--pp-accent-200);border-color:var(--pp-accent-700);color:var(--pp-accent-700)}
+/* Вкладки категорий объявлены без рамки (см. .category-tabs button), поэтому
+   активная вкладка выделяется заливкой и цветом текста, а не border-color (M-02). */
+.category-tabs .active{background:var(--pp-accent-200);color:var(--pp-accent-700)}
 .catalog-item:hover{background:var(--pp-accent-100);border-color:var(--pp-border)}
 
-/* Выделение в дереве и на полотне — без зелёного. */
-.tree-item.selected,.dock-tabs button.active,.document-tab.active{
-  background:var(--pp-accent-200);color:var(--pp-accent-700)}
-.selected-device, .device.selected{outline:2px solid var(--pp-accent-700);background:var(--pp-accent-200)}
+/* ALPHA8-UX-H-FIX (L-03): акцентные цвета SVG берутся из токенов через CSS-классы,
+   а не из hex-литералов в TSX (var() не вычисляется в presentation attributes).
+   Цвета проводников L/N/PE не затрагиваются. */
+.device-selection{stroke:var(--pp-accent-700)}
+.contact-dot{fill:var(--pp-surface-raised);stroke:var(--pp-accent-700)}
+.contact-dot.connected,.contact-dot.start{fill:var(--pp-accent-700)}
+.contact-dot.start{stroke:var(--pp-accent-300)}
+.board-guide{stroke:var(--pp-accent-600)}
+.route-handle{fill:var(--pp-surface-raised);stroke:var(--pp-accent-700)}
+.wire-end-handle{fill:var(--pp-success);stroke:var(--pp-surface-raised)}
+.mount-surface.selected{stroke:var(--pp-accent-700)}
+.end-ghost{stroke:var(--pp-surface-raised)}
+.end-ghost-valid{fill:var(--pp-success)}
+.end-ghost-invalid{fill:var(--pp-error)}
+.end-ghost-target{fill:none;stroke:var(--pp-success)}
+.end-ghost-caption{fill:var(--pp-success)}
+.wire-preview-line{stroke:var(--pp-accent-700)}
+.marquee{fill:var(--pp-accent-700);fill-opacity:.13;stroke:var(--pp-accent-700)}
+
+/* Выделение в дереве и вкладок документов задаёт оболочка (src/shell/shell.css):
+   дубли здесь не нужны (M-02). Правило .selected-device/.device.selected удалено:
+   таких классов в продукте нет, выделение устройства рисуется SVG-слоем. */
 
 /* Мягкие переходы и уважение prefers-reduced-motion. */
 .button,.icon-button,.tool,.nav-active,.catalog-item,.field input,.field select{
@@ -276,10 +304,15 @@ kbd{font-family:Consolas,monospace;border:1px solid var(--pp-border);background:
   *,*::before,*::after{transition-duration:0ms!important;animation-duration:0ms!important}
 }
 
-/* Плотность: по умолчанию компакт,comfortable — явный выбор пользователя. */
-:root[data-density=compact] .field input,:root[data-density=compact] .field select,
-:root[data-density=compact] .button,:root[data-density=compact] .tool{min-height:var(--pp-control-h)}
-:root[data-density=comfortable] .field input,:root[data-density=comfortable] .field select,
-:root[data-density=comfortable] .button,:root[data-density=comfortable] .tool{min-height:var(--pp-control-h)}
-:root[data-density=comfortable] .catalog-row,:root[data-density=comfortable] .metrics div{
-  min-height:var(--pp-row-table)}
+/* Плотность: по умолчанию компакт, comfortable — явный выбор пользователя.
+   ALPHA8-UX-H-FIX (H-01): селектор без :root совпадает и с .shell-app, и с :root;
+   ветки различаются, потому что --pp-control-h меняется в tokens.css (32 / 36).
+   Правила действуют и для встроенного в оболочку редактора: атрибут плотности
+   дублируется на корне документа. */
+[data-density=compact] .field input,[data-density=compact] .field select,
+[data-density=compact] .button,[data-density=compact] .tool{min-height:var(--pp-control-h)}
+[data-density=comfortable] .field input,[data-density=comfortable] .field select,
+[data-density=comfortable] .button,[data-density=comfortable] .tool{min-height:var(--pp-control-h)}
+[data-density=comfortable] .metrics div{padding:var(--pp-space-3) 1px}
+[data-density=comfortable] .catalog-item{padding:var(--pp-space-2) var(--pp-space-1)}
+[data-density=comfortable] .tree-item{min-height:var(--pp-row-tree)}

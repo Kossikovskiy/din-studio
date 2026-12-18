@@ -38,7 +38,9 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 
 .shell-app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--workspace); }
 .shell-topbar { height: 40px; flex: 0 0 40px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--divider); white-space: nowrap; min-width: 0; }
-.shell-topbar button, .shell-topbar select { height: 28px; border: 1px solid transparent; border-radius: 4px; background: var(--surface); padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; }
+/* ALPHA8-UX-H-FIX (H-01, L-02): размеры управления берутся из токенов плотности,
+   поэтому переключатель «компакт / комфорт» меняет интерфейс, а не только атрибут. */
+.shell-topbar button, .shell-topbar select { height: var(--pp-control-h-sm); border: 1px solid transparent; border-radius: var(--pp-radius-sm); background: var(--surface); padding: 0 var(--pp-space-2); display: inline-flex; align-items: center; gap: var(--pp-space-1); }
 .shell-topbar button:hover, .shell-topbar select:hover { border-color: var(--control); }
 .shell-topbar button.primary { background: var(--accent); color: #fff; }
 .shell-topbar button.primary:hover { background: var(--pp-accent-800); }
@@ -72,7 +74,7 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .module-button.active { border-left-color: var(--accent); background: var(--selected); color: var(--pp-accent-700); font-weight: 600; }
 .module-button.unavailable { background: var(--disabled-bg); color: var(--disabled-ink); }
 .module-button .module-icon { display: block; }
-.module-button .module-label { font-size: 12px; line-height: 16px; text-align: center; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.module-button .module-label { font-size: var(--pp-fs-sm); line-height: 16px; text-align: center; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .module-button .module-lock { position: absolute; right: 4px; top: 4px; }
 .shell-nav.compact .module-label { display: none; }
 .shell-nav.compact .module-button { min-height: 44px; }
@@ -81,17 +83,17 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .shell-left, .shell-right { position: relative; display: flex; flex-direction: column; flex-shrink: 0; min-width: 0; background: var(--surface); }
 .shell-left { border-right: 1px solid var(--divider); }
 .shell-right { border-left: 1px solid var(--divider); }
-.dock-tabs { height: 32px; flex: 0 0 32px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--divider); }
-.dock-tabs button { height: 28px; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 0 8px; }
+.dock-tabs { height: var(--pp-control-h); flex: 0 0 var(--pp-control-h); display: flex; align-items: center; gap: var(--pp-space-1); padding: 0 var(--pp-space-2); border-bottom: 1px solid var(--divider); }
+.dock-tabs button { height: var(--pp-control-h-sm); border: 1px solid transparent; border-radius: var(--pp-radius-sm); background: transparent; padding: 0 var(--pp-space-2); }
 .dock-tabs button.active { background: var(--selected); color: var(--pp-accent-700); font-weight: 600; }
 .dock-tabs .dock-close { margin-left: auto; padding: 0 4px; }
 .dock-title { font-size: 13px; }
-.dock-search { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--divider); }
-.dock-search input { width: 100%; min-width: 0; height: 28px; border: 1px solid var(--control); border-radius: 4px; padding: 0 8px; background: var(--surface); }
-.dock-content { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 8px 16px; }
-.tree-node > summary { display: flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; }
-.tree-children { padding-left: 16px; border-left: 1px solid var(--divider); }
-.tree-item { width: 100%; min-height: 28px; text-align: left; border: 0; border-radius: 4px; background: transparent; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-search { display: flex; align-items: center; gap: var(--pp-space-1); padding: var(--pp-space-2); border-bottom: 1px solid var(--divider); }
+.dock-search input { width: 100%; min-width: 0; height: var(--pp-control-h-sm); border: 1px solid var(--control); border-radius: var(--pp-radius-sm); padding: 0 var(--pp-space-2); background: var(--surface); }
+.dock-content { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--pp-space-2) var(--pp-space-2) var(--pp-space-4); }
+.tree-node > summary { display: flex; align-items: center; gap: var(--pp-space-1); min-height: var(--pp-row-tree); cursor: pointer; }
+.tree-children { padding-left: var(--pp-space-4); border-left: 1px solid var(--divider); }
+.tree-item { width: 100%; min-height: var(--pp-row-tree); text-align: left; border: 0; border-radius: var(--pp-radius-sm); background: transparent; padding: var(--pp-space-1) 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-item:hover, .catalog-row:hover { background: var(--workspace); }
 .tree-item.selected { background: var(--selected); color: var(--pp-accent-700); font-weight: 600; }
 .tree-item.leaf { font-size: 12px; }
@@ -101,8 +103,8 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .tree-confirm { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 11px; color: var(--secondary); }
 .tree-confirm button { border: 1px solid var(--control); border-radius: 3px; background: var(--surface); padding: 0 6px; font-size: 11px; cursor: pointer; }
 .tree-rename { flex: 1 1 auto; min-width: 0; height: 24px; border: 1px solid var(--focus); border-radius: 3px; padding: 0 6px; background: var(--surface); font-size: 12px; }
-.structure-actions { display: flex; gap: 6px; padding: 0 8px 8px; }
-.structure-actions button { display: inline-flex; align-items: center; gap: 4px; height: 26px; border: 1px solid var(--control); border-radius: 4px; background: var(--surface); padding: 0 8px; font-size: 12px; cursor: pointer; }
+.structure-actions { display: flex; gap: 6px; padding: 0 var(--pp-space-2) var(--pp-space-2); }
+.structure-actions button { display: inline-flex; align-items: center; gap: var(--pp-space-1); height: var(--pp-control-h-sm); border: 1px solid var(--control); border-radius: var(--pp-radius-sm); background: var(--surface); padding: 0 var(--pp-space-2); font-size: var(--pp-fs-sm); cursor: pointer; }
 .structure-actions button:hover { background: var(--workspace); }
 .catalog-row { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 8px; text-align: left; border: 0; border-bottom: 1px solid var(--divider); background: transparent; padding: 4px; }
 .catalog-row span { display: flex; flex-direction: column; min-width: 0; }
@@ -118,14 +120,14 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .resize-horizontal { height: 4px; flex-basis: 4px; width: 100%; cursor: row-resize; position: absolute; top: 0; left: 0; z-index: 5; }
 
 .shell-center { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--workspace); }
-.shell-tabs { height: 32px; flex: 0 0 32px; display: flex; align-items: stretch; gap: 2px; padding: 0 8px; background: var(--pp-surface); border-bottom: 1px solid var(--divider); overflow-x: auto; overflow-y: hidden; }
+.shell-tabs { height: var(--pp-control-h); flex: 0 0 var(--pp-control-h); display: flex; align-items: stretch; gap: 2px; padding: 0 var(--pp-space-2); background: var(--pp-surface); border-bottom: 1px solid var(--divider); overflow-x: auto; overflow-y: hidden; }
 .document-tab { display: flex; align-items: center; flex: 0 0 auto; border-radius: 4px 4px 0 0; }
 .document-tab button { height: 30px; border: 0; background: transparent; padding: 0 8px; white-space: nowrap; }
 .document-tab.active { background: var(--surface); border-bottom: 2px solid var(--accent); }
 .document-tab.active button { font-weight: 600; }
 .document-tab .tab-close { padding: 0 6px; color: var(--secondary); }
-.shell-toolbar { height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--divider); overflow-x: auto; }
-.shell-toolbar button { height: 28px; min-width: 28px; border: 1px solid transparent; border-radius: 4px; background: transparent; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; white-space: nowrap; }
+.shell-toolbar { height: calc(var(--pp-control-h) + 4px); flex: 0 0 calc(var(--pp-control-h) + 4px); display: flex; align-items: center; gap: var(--pp-space-1); padding: 0 var(--pp-space-2); background: var(--surface); border-bottom: 1px solid var(--divider); overflow-x: auto; }
+.shell-toolbar button { height: var(--pp-control-h-sm); min-width: var(--pp-control-h-sm); border: 1px solid transparent; border-radius: var(--pp-radius-sm); background: transparent; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; white-space: nowrap; }
 .shell-toolbar button:hover { border-color: var(--control); }
 .shell-toolbar .zoom-value { font-variant-numeric: tabular-nums; min-width: 52px; justify-content: center; }
 .workspace-title { font-size: 13px; white-space: nowrap; }
@@ -150,10 +152,10 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .problems-head { height: 28px; flex: 0 0 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-bottom: 1px solid var(--divider); }
 .problems-head button { height: 24px; width: 24px; border: 0; background: transparent; }
 .problems-list { flex: 1 1 auto; overflow: auto; margin: 0; padding: 4px 8px; list-style: none; }
-.problems-list li { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 2px 4px; }
+.problems-list li { display: flex; align-items: center; gap: var(--pp-space-2); min-height: var(--pp-row-table); padding: 2px 4px; }
 .problems-list li.warning { color: var(--warning); }
 .problems-list li.error { color: var(--error); }
-.status-bar { height: 24px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border-top: 1px solid var(--divider); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; }
+.status-bar { height: 24px; display: flex; align-items: center; gap: var(--pp-space-3); padding: 0 var(--pp-space-2); border-top: 1px solid var(--divider); font-size: var(--pp-fs-sm); line-height: 16px; white-space: nowrap; overflow: hidden; }
 .status-bar button { height: 20px; border: 0; background: transparent; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; }
 .status-message { color: var(--secondary); overflow: hidden; text-overflow: ellipsis; }
 .status-dirty { color: var(--warning); }
@@ -183,8 +185,29 @@ kbd { border: 1px solid var(--divider); border-radius: 4px; padding: 0 4px; font
 .panel-toolbar-slot .canvas-toolbar { height: 36px; width: 100%; padding: 0; border: 0; background: transparent; overflow-x: auto; }
 .shell-toolbar .zoom-value { min-width: 48px; justify-content: center; }
 
-@media (max-width: 1100px) {
-  .shell-topbar .brand { display: none; }
-  .shell-topbar .dirty-indicator { font-size: 11px; }
+/* ALPHA8-UX-H-FIX (H-02): адаптивность по порогам UX-G (1600 / 1280 / 1024).
+   До 1279 px доки становятся выдвижными панелями поверх полотна: они не отнимают
+   ширину у холста, а закрытие возвращает фокус кнопке вызова (см. App.tsx).
+   Пороги и ширины берутся из токенов --pp-rail-w / --pp-tree-w / --pp-inspector-w. */
+@media (max-width: 1279px) {
+  .shell-body { position: relative; }
+  .shell-nav { width: var(--pp-rail-w); flex: 0 0 var(--pp-rail-w); }
+  .shell-nav .module-label { display: none; }
+  .shell-nav .module-button { min-height: 44px; }
+  .shell-left, .shell-right {
+    position: absolute; top: 0; bottom: 0; z-index: 30;
+    box-shadow: var(--pp-shadow-2);
+    max-width: calc(100% - var(--pp-rail-w));
+  }
+  .shell-left { left: 0; }
+  .shell-right { right: 0; }
+  .shell-topbar .pp-brand-wordmark { display: none; }
+  .shell-topbar .dirty-indicator { font-size: var(--pp-fs-xs); }
   .shell-topbar .project-name { max-width: 140px; }
+}
+@media (max-width: 1023px) {
+  .shell-nav { width: var(--pp-rail-w); flex: 0 0 var(--pp-rail-w); }
+  .shell-left, .shell-right { max-width: calc(100% - var(--pp-rail-w)); }
+  .shell-center { min-width: 0; }
+  .status-bar { gap: var(--pp-space-2); }
 }

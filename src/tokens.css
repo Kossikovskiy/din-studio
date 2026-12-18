@@ -106,6 +106,10 @@
   --pp-duration: 140ms;
 }
 
+/* ALPHA8-UX-H-FIX (H-01): плотность применяется к корню документа и к оболочке.
+   Оболочка ставит атрибут на .shell-app, а App дублирует его на :root,
+   чтобы правило действовало и для порталов редактора. */
+:root[data-density=comfortable],
 [data-density=comfortable] {
   --pp-control-h: 36px;
   --pp-control-h-sm: 32px;

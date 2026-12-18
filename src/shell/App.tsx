@@ -42,6 +42,8 @@ import {
 
 const SHELL_PROJECT = projectId('shell-project');
 const PANEL_DOCUMENT = documentId('panel');
+/** Порог выдвижных панелей совпадает с медиаправилами tokens.css / shell.css (H-02). */
+const NARROW_QUERY = '(max-width: 1279px)';
 const INITIAL_PROJECT_REVISION = projectRevision(1);
 const documentRef = (gen: ReturnType<typeof generation>): DocumentRef => ({
   projectId: SHELL_PROJECT,
@@ -113,6 +115,9 @@ export function App() {
   const [paletteQuery, setPaletteQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const previousDocks = useRef<{ left: boolean; right: boolean }>({ left: true, right: true });
+  // Настройки доков до перехода в узкий режим: возвращаются при расширении окна.
+  const dockPreferences = useRef<{ left: boolean; right: boolean }>({ left: true, right: true });
+  const narrowRef = useRef(false);
   const mountedRef = useRef(false);
   const paletteReturnFocus = useRef<HTMLElement | null>(null);
   // Храним ключ запрошенного выбора: эхо подавляем только для того же объекта.
@@ -194,6 +199,30 @@ export function App() {
     patchLayout({ density: layoutRef.current.density === 'compact' ? 'comfortable' : 'compact' });
     return true;
   }
+  /** Кнопка вызова панели в шапке — точка возврата фокуса после закрытия дока. */
+  function focusDockToggle(side: 'left' | 'right') {
+    const button = document.getElementById(side === 'left' ? 'shell-toggle-left' : 'shell-toggle-right');
+    if (button instanceof HTMLElement) requestAnimationFrame(() => button.focus());
+  }
+  /**
+   * Переключение дока. На узком экране доки — выдвижные панели: открывается
+   * только одна, а закрытие (кнопка, команда, Escape) возвращает фокус кнопке
+   * вызова, чтобы клавиатурный пользователь не терял точку возврата (H-02).
+   */
+  function toggleDock(side: 'left' | 'right') {
+    const key = side === 'left' ? 'leftDockVisible' : 'rightDockVisible';
+    const nextVisible = !layoutRef.current[key];
+    const dock = document.querySelector(side === 'left' ? '.shell-left' : '.shell-right');
+    const hadFocusInside = dock instanceof HTMLElement && dock.contains(document.activeElement);
+    const patch: Partial<ShellLayout> = { [key]: nextVisible };
+    if (nextVisible && narrowRef.current) {
+      if (side === 'left') patch.rightDockVisible = false;
+      else patch.leftDockVisible = false;
+    }
+    patchLayout(patch);
+    if (!nextVisible && (hadFocusInside || narrowRef.current)) focusDockToggle(side);
+    return true;
+  }
   function resetLayout() {
     previousDocks.current = { left: DEFAULT_SHELL_LAYOUT.leftDockVisible, right: DEFAULT_SHELL_LAYOUT.rightDockVisible };
     patchLayout({ ...DEFAULT_SHELL_LAYOUT, activeWorkspaceId: layoutRef.current.activeWorkspaceId });
@@ -225,8 +254,8 @@ export function App() {
       reset: resetZoom, fit: () => runEditor('fit'),
     },
     panels: {
-      toggleLeft: () => { patchLayout({ leftDockVisible: !layoutRef.current.leftDockVisible }); return true; },
-      toggleRight: () => { patchLayout({ rightDockVisible: !layoutRef.current.rightDockVisible }); return true; },
+      toggleLeft: () => toggleDock('left'),
+      toggleRight: () => toggleDock('right'),
       toggleFullscreen,
       toggleProblems: () => { patchLayout({ problemsVisible: !layoutRef.current.problemsVisible }); return true; },
       toggleDensity,
@@ -261,6 +290,42 @@ export function App() {
     try { localStorage.setItem(PROFILE_STORAGE_KEY, serializeProfile(layout)); }
     catch { /* Профиль недоступен — рабочий редактор продолжает работать. */ }
   }, [layout]);
+
+  // ALPHA8-UX-H-FIX (H-01): плотность обязана менять интерфейс, поэтому атрибут
+  // дублируется на корне документа. Правило [data-density=comfortable] в
+  // tokens.css матчит и :root, и .shell-app, а порталы редактора наследуют
+  // переменные от корня.
+  useEffect(() => {
+    document.documentElement.dataset.density = layout.density;
+  }, [layout.density]);
+
+  // ALPHA8-UX-H-FIX (H-02): на узком экране доки — выдвижные панели. При входе
+  // в узкий режим полотно освобождается, выбранные пользователем настройки
+  // запоминаются и возвращаются при расширении окна.
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_QUERY);
+    const apply = (narrow: boolean) => {
+      document.documentElement.dataset.narrow = narrow ? 'true' : 'false';
+      if (narrow === narrowRef.current) return;
+      narrowRef.current = narrow;
+      if (narrow) {
+        dockPreferences.current = {
+          left: layoutRef.current.leftDockVisible,
+          right: layoutRef.current.rightDockVisible,
+        };
+        patchLayout({ leftDockVisible: false, rightDockVisible: false });
+      } else {
+        patchLayout({
+          leftDockVisible: dockPreferences.current.left,
+          rightDockVisible: dockPreferences.current.right,
+        });
+      }
+    };
+    apply(query.matches);
+    const onChange = (event: MediaQueryListEvent) => apply(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   const host = useMemo<AdapterHost>(() => ({
     contractVersion: ADAPTER_CONTRACT_VERSION,
@@ -389,6 +454,14 @@ export function App() {
           event.preventDefault();
           event.stopImmediatePropagation();
           toggleFullscreen();
+          return;
+        }
+        // Выдвижная панель узкого экрана закрывается Escape с возвратом фокуса.
+        if (narrowRef.current && (layoutRef.current.leftDockVisible || layoutRef.current.rightDockVisible)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (layoutRef.current.rightDockVisible) actionsRef.current?.panels.toggleRight();
+          else actionsRef.current?.panels.toggleLeft();
         }
         return;
       }
