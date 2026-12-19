@@ -16,10 +16,11 @@ import type { ProjectEquipmentRegistry, ProjectFile } from './types';
 import { createProjectFile, projectModules } from './document';
 import { buildProjectEquipment, emptyProjectEquipment } from './equipment';
 import { packProjectV3, unpackProjectV3 } from './container';
-import type { ProjectManifestV3 } from './container';
+import type { ProjectAttachmentPayload, ProjectManifestV3 } from './container';
 import { getLibraryIndex } from '../library/unified-library';
 import {
   clearProjectEquipmentOverlay, setProjectEquipmentOverlay,
+  withProjectEquipmentDocument, withProjectEquipmentOverlay,
 } from '../library/project-overlay';
 import type { Project } from '../model';
 
@@ -75,7 +76,15 @@ export interface UnpackedUnified {
   ifcName: string;
   /** Реестр оборудования открытого проекта: снимки моделей и графика. */
   equipment: ProjectEquipmentRegistry;
+  attachments: readonly ProjectAttachmentPayload[];
+  metadata: ProjectFile['metadata'];
+  projectName: string;
+  library: ProjectFile['library'];
+  extensions: ProjectFile['extensions'];
+  editorBoards: ReadonlyMap<string, Project>;
 }
+
+type PreservedProjectData = Pick<UnpackedUnified, 'manifest' | 'attachments' | 'metadata' | 'extensions' | 'projectName' | 'library'>;
 
 export interface UnifiedOptions {
   parseProject: (text: string) => Project;
@@ -87,6 +96,7 @@ let activeProjectId: string | null = null;
 let activeProjectRevision: number | null = null;
 /** Реестр открытого проекта: сохранённые снимки не переезжают на новую ревизию. */
 let activeEquipment: ProjectEquipmentRegistry | null = null;
+let activePreservedData: PreservedProjectData | null = null;
 const DOCUMENT_ID = 'board-main';
 
 function generatedProjectId(): string {
@@ -98,7 +108,9 @@ export function adoptUnifiedProject(
   equipment: ProjectEquipmentRegistry,
   projectId: string,
   projectRevision: number,
+  preserved?: PreservedProjectData,
 ): void {
+  if (preserved || activeProjectId !== projectId) activePreservedData = preserved ?? null;
   activeProjectId = projectId;
   activeProjectRevision = projectRevision;
   activeEquipment = equipment;
@@ -115,6 +127,7 @@ export function resetUnifiedProject(): void {
   activeProjectId = null;
   activeProjectRevision = null;
   activeEquipment = null;
+  activePreservedData = null;
   clearProjectEquipmentOverlay();
 }
 
@@ -149,6 +162,7 @@ export async function packUnifiedDinproj(
 ): Promise<PackedUnified> {
   const project = options.parseProject(JSON.stringify(panel));
   const projectId = activeProjectId ?? generatedProjectId();
+  const preserved = activePreservedData;
   // Ревизия проекта отражает изменения: первая запись — 1, повторная — +1.
   const projectRevision = activeProjectRevision === null ? 1 : activeProjectRevision + 1;
   // Полный список документов сохраняет ID зданий и щитов. Без него остаётся
@@ -181,29 +195,34 @@ export async function packUnifiedDinproj(
     if (!content || !isRecord(content.project)) {
       throw new Error('Документ щита не содержит проект: ' + document.documentId + '.');
     }
-    const board = options.parseProject(JSON.stringify(content.project));
+    const board = withProjectEquipmentDocument(document.documentId,
+      () => options.parseProject(JSON.stringify(content.project)));
     boards.push({ documentId: document.documentId, devices: devicesOf(board) });
   }
   if (!boards.length) throw new Error('В проекте нет ни одного щита.');
   const equipment = boards.some(board => board.devices.length)
     ? buildProjectEquipment({ boards, index: getLibraryIndex(), previous: activeEquipment })
     : emptyProjectEquipment();
+  const metadata = { ...preserved?.metadata };
+  if (payload.electrical) metadata.electrical = payload.electrical;
+  else delete metadata.electrical;
   const projectFile = createProjectFile({
     projectId,
-    name: project.title || 'Проект',
+    name: preserved?.projectName ?? (project.title || 'Проект'),
     modules: projectModules(documents.map(document => ({
       documentId: document.documentId,
       kind: document.kind,
       name: document.name,
       buildingId: document.buildingId,
     }))),
-    library: {
+    library: preserved?.library ?? {
       format: 'din-studio-library',
       version: 3,
       revision: getLibraryIndex().revision,
     },
     equipment,
-    metadata: payload.electrical ? { electrical: payload.electrical } : {},
+    metadata,
+    ...(preserved ? { extensions: preserved.extensions } : {}),
   });
   const { bytes, manifest } = await packProjectV3({
     project: projectFile,
@@ -216,10 +235,12 @@ export async function packUnifiedDinproj(
     ifcName: payload.ifcBytes ? normalizeIfcName(payload.ifcName) : null,
     generator: 'din-studio/alpha-8',
     projectRevision,
+    ...(preserved ? {
+      createdAt: preserved.manifest.createdAt,
+      optionalFeatures: preserved.manifest.features.optional,
+      preservedAttachments: preserved.attachments,
+    } : {}),
   });
-  activeProjectId = projectId;
-  activeProjectRevision = projectRevision;
-  activeEquipment = equipment;
   return { bytes, manifest, equipment };
 }
 
@@ -234,17 +255,20 @@ export async function unpackUnifiedDinproj(
   const opened = await unpackProjectV3(bytes);
   const board = opened.documents.find(document => document.kind === 'board');
   if (!board) throw new Error('В контейнере нет документа щита.');
-  const content = board.content;
-  if (!isRecord(content) || !isRecord(content.project)) {
-    throw new Error('Документ щита не содержит проект: ' + board.documentId + '.');
-  }
-  const project = options.parseProject(JSON.stringify(content.project));
-  if (content.projectId !== opened.project.projectId) {
-    throw new Error('projectId документа и project.json не совпадают.');
-  }
-  activeProjectId = opened.project.projectId;
-  activeProjectRevision = opened.manifest.projectRevision;
-  activeEquipment = opened.project.equipment;
+  const editorBoards = withProjectEquipmentOverlay(opened.project.equipment, opened.project.projectId, () => {
+    const boards = new Map<string, Project>();
+    for (const document of opened.documents) {
+      if (document.kind !== 'board') continue;
+      const content = document.content;
+      if (!isRecord(content) || !isRecord(content.project)) {
+        throw new Error('Документ щита не содержит проект: ' + document.documentId + '.');
+      }
+      boards.set(document.documentId, withProjectEquipmentDocument(document.documentId,
+        () => options.parseProject(JSON.stringify(content.project))));
+    }
+    return boards;
+  });
+  const project = editorBoards.get(board.documentId)!;
   return {
     project,
     manifest: opened.manifest,
@@ -254,5 +278,11 @@ export async function unpackUnifiedDinproj(
     ifcBytes: opened.ifcBytes,
     ifcName: normalizeIfcName(opened.ifcName ?? DEFAULT_IFC_NAME),
     equipment: opened.project.equipment,
+    attachments: opened.attachments,
+    metadata: opened.project.metadata,
+    projectName: opened.project.name,
+    library: opened.project.library,
+    extensions: opened.project.extensions,
+    editorBoards,
   };
 }

@@ -17,7 +17,9 @@ import { EquipmentCatalog } from './panel/EquipmentCatalog';
 import { ArrowLeftRight, GripHorizontal, PanelLeft, PanelRight, RectangleHorizontal, SquareDashed, Tags, Waypoints } from 'lucide-react';
 import { EditorToolbar } from './EditorToolbar';
 import { setProjectModelResolver } from './model';
-import { projectEditorModel } from './library/project-overlay';
+import {
+  projectEditorModel, setProjectEquipmentDocument, withProjectEquipmentDocument, withProjectEquipmentOverlay,
+} from './library/project-overlay';
 // Проектный overlay: снимки открытого проекта приоритетнее общего каталога.
 setProjectModelResolver((id, instanceId)=>projectEditorModel(id, instanceId));
 import { WireSettings } from './WireSettings';
@@ -114,8 +116,30 @@ async function readLocalProject():Promise<{project:Project|null;corrupted:boolea
   const legacy=loadInitial();
   return {project:legacy,corrupted:false};
 }
-async function loadProjectLocal():Promise<Project|null>{return (await readLocalProject()).project;}
-async function saveProjectLocal(project:Project):Promise<boolean>{try{const db=await projectDb();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(project,'current');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});return true;}catch{try{localStorage.setItem(storageKey,JSON.stringify(project));return true;}catch{return false;}}}
+async function readCheckpoint():Promise<Uint8Array|null>{
+  const db=await projectDb();
+  return new Promise((resolve,reject)=>{
+    const request=db.transaction('projects').objectStore('projects').get('dinproj');
+    request.onsuccess=()=>{
+      const bytes:unknown=request.result;
+      if(bytes==null)resolve(null);
+      else if(bytes instanceof Uint8Array)resolve(bytes);
+      else reject(new Error('Некорректная локальная копия DINPROJ.'));
+    };
+    request.onerror=()=>reject(request.error);
+  });
+}
+
+async function writeCheckpoint(bytes:Uint8Array):Promise<void>{
+  const db=await projectDb();
+  await new Promise<void>((resolve,reject)=>{
+    const tx=db.transaction('projects','readwrite',{durability:'strict'});
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(tx.error);
+    tx.objectStore('projects').put(bytes,'dinproj');
+  });
+}
+
 function download(filename: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const anchor = Object.assign(document.createElement('a'), { href: url, download: filename });
@@ -170,11 +194,14 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const [home,setHome]=useState(!embedded);
   // В оболочке локальная копия читается асинхронно: до её завершения автосохранение
   // не должно записать пустой проект поверх предыдущей сессии.
-  const [localReady,setLocalReady]=useState(!embedded);
+  const [localReady,setLocalReady]=useState(false);
   const revisionRef=useRef(0);
   const projectRef=useRef(project);projectRef.current=project;
   const ledger=useMemo(()=>createCommandLedger(),[]);
   const [recovery,setRecovery]=useState<Project|null>(initial);
+  const checkpointInFlight=useRef<Promise<void>|null>(null);
+  const checkpointTimer=useRef<number|undefined>(undefined);
+  const checkpointAction=useRef<()=>Promise<void>>(async()=>{});
   const [nativeFile,setNativeFile]=useState<string|null>(null);
   // Формат текущего файла определяется при открытии и сохраняется до следующего
   // открытия/нового проекта. Ссылка нужна синхронно в обработчиках меню.
@@ -296,7 +323,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const [wireStarts,setWireStarts]=useState<Endpoint[]>([]);const [wireEnds,setWireEnds]=useState<Endpoint[]>([]);
   const drawingColors=wireDraft.style.kind==='power'?[wireDraft.color]:wireDraft.style.kind==='twisted'?(wireDraft.pairMode==='single'?[wireDraft.pairColor]:['#f8f8f8',wireDraft.pairColor]):wireDraft.conductors;
   const clearDrawing=()=>{setStart(null);setWireStarts([]);setWireEnds([]);};
-  function changeWireDefaults(d:WireDraft){setWireDraft(d);if(d.style.kind!==wireDraft.style.kind||d.pairMode!==wireDraft.pairMode||d.conductors.length!==wireDraft.conductors.length||d.interfaceName!==wireDraft.interfaceName)clearDrawing();try{localStorage.setItem(defaultsKey,JSON.stringify(d));}catch{}setProject(p=>({...p,wireDefaults:d}));}
+  function changeWireDefaults(d:WireDraft){setWireDraft(d);if(d.style.kind!==wireDraft.style.kind||d.pairMode!==wireDraft.pairMode||d.conductors.length!==wireDraft.conductors.length||d.interfaceName!==wireDraft.interfaceName)clearDrawing();try{localStorage.setItem(defaultsKey,JSON.stringify(d));}catch{}commit({...project,wireDefaults:d});}
 
   const fileInput = useRef<HTMLInputElement>(null);
   function saveFigure(f:CustomFigure){const existing=project.customFigures.find(x=>x.id===f.id);const used=existing&&project.devices.some(d=>figureModelIds(existing).includes(d.model));if(used){f={...f,id:uid(),name:f.name+' (новая редакция)'};}const figures=validateLibrary([...project.customFigures.filter(x=>x.id!==f.id),f]);commit({...project,customFigures:figures});setFigureDraft(null);setCustomCatalogSession(session=>session+1);setSearch('');setNotice(used?'Сохранена новая редакция, старые экземпляры не изменены.':'Фигура сохранена в каталоге проекта.');}
@@ -315,24 +342,50 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
   const printArt=useMemo(()=><BoardArt devices={project.devices} project={project} routeSnapshot={routeSnapshot} print />,[project,routeSnapshot]);
   const printBox=printPoints.length?(()=>{const x=Math.min(...printPoints.map(p=>p.x))-10,y=Math.min(...printPoints.map(p=>p.y))-10;return `${x} ${y} ${Math.max(...printPoints.map(p=>p.x))-x+10} ${Math.max(...printPoints.map(p=>p.y))-y+10}`;})():`0 0 ${enclosure.width} ${enclosure.height}`;
 
-  useEffect(() => {if(home||!localReady)return;let active=true;const timer=window.setTimeout(()=>{saveProjectLocal(project).then(ok=>{if(active)setAutosave(ok);});},120);return()=>{active=false;window.clearTimeout(timer);};}, [project,home,localReady]);
+  checkpointAction.current=saveCheckpoint;
+  useEffect(()=>{
+    if(home||!localReady||fileBusy||checkpointTimer.current!==undefined)return;
+    if(!dirty.current&&!v2Session?.dirty&&![...documentsRef.current.values()].some(item=>item.dirty))return;
+    checkpointTimer.current=window.setTimeout(()=>{
+      checkpointTimer.current=undefined;
+      if(busyRef.current)return;
+      void checkpointAction.current().catch(()=>{});
+    },350);
+  },[project,documents,home,localReady,fileBusy,v2Session]);
+  useEffect(()=>()=>window.clearTimeout(checkpointTimer.current),[]);
 
-  useEffect(() => {
-    if (!embedded || initial !== null) return;
-    let active = true;
-    void readLocalProject().then(({project: saved, corrupted}) => {
-      if (!active) return;
-      if (corrupted) {
-        setError('Локальная копия повреждена и не перезаписана. Откройте файл или создайте новый проект.');
-        return;
+  useEffect(()=>{
+    let active=true;
+    const generation=getSession().generation;
+    void (async()=>{
+      try{
+        const bytes=await readCheckpoint();
+        if(bytes){
+          const unpacked=await unpackUnifiedDinproj(bytes,{parseProject});
+          if(!active||generation!==getSession().generation)return;
+          setRecovery(unpacked.project);
+          if(embedded){
+            applyUnifiedContainer(unpacked,null);
+            dirty.current=true;
+          }
+          return;
+        }
+        const {project:saved,corrupted}=await readLocalProject();
+        if(!active||generation!==getSession().generation)return;
+        if(corrupted)throw new Error('Некорректная локальная копия проекта.');
+        if(saved){
+          setRecovery(saved);
+          if(embedded)installProject(saved);
+        }
+      }catch{
+        if(active&&generation===getSession().generation)
+          setError('Локальная копия недоступна и не перезаписана. Откройте файл или создайте новый проект.');
+      }finally{
+        if(active&&generation===getSession().generation)setLocalReady(true);
       }
-      if (saved) installProject(saved, null, false);
-      // Чтение завершено: дальше автосохранение безопасно (копии не было —
-      // будет записано текущее состояние, была — уже установлена installProject).
-      setLocalReady(true);
-    });
-    return () => { active = false; };
-  }, [embedded, initial]);
+    })();
+    return ()=>{active=false;};
+  },[embedded]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(''), 3500);
@@ -677,13 +730,13 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     setProject(next);setWireDraft(loadWireDefaults(next));setPast([]);setFuture([]);resetTemporary();setView(initialView);setPage('editor');setHome(false);setNativeFile(file);setActiveLayer('base');dirty.current=changed;setError('');revisionRef.current=0;ledger.clear();setLocalReady(true);setV2Session(null);
     // Реестр документов принадлежит открытому контейнеру: новый проект/файл
     // начинается без прежних зданий и щитов.
-    documentsRef.current=new Map();setDocuments([]);activeDocumentRef.current=null;setActiveDocumentId(null);
+    documentsRef.current=new Map();setDocuments([]);activeDocumentRef.current=null;setActiveDocumentId(null);setProjectEquipmentDocument(null);
     formatRef.current=file?format:null;
     // Проектный overlay оборудования принадлежит только что открытому файлу:
     // JSON/новый проект не наследует снимки предыдущего контейнера.
     if(format!=='dinproj')resetUnifiedProject();
   }
-  function mayReplace(){return home||!dirty.current||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
+  function mayReplace(){return home||(!dirty.current&&!v2Ref.current?.dirty&&![...documentsRef.current.values()].some(item=>item.dirty))||window.confirm('Заменить текущий проект? Несохранённые изменения могут быть потеряны.');}
   function currentTitle(){return (document.getElementById('project-title') as HTMLInputElement|null)?.value.trim()||project.title;}
   function downloadJson(){
     if(home)return;
@@ -703,13 +756,24 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
     void fileOperation(async()=>{
+      const savedProject=projectRef.current,savedRevision=revisionRef.current;
+      const savedDocument=activeDocumentRef.current;
+      const savedDocuments=collectUnifiedDocuments(snapshot,snap.electrical);
       const {bytes,manifest,equipment}=await packUnifiedDinproj(snapshot,{
         electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName,
-        documents:collectUnifiedDocuments(snapshot,snap.electrical),
+        documents:savedDocuments,
       },{parseProject});
       const name=filename(snapshot.title)+'.dinproj';
       downloadBinary(name,bytes,'application/zip');
+      if(savedDocument!==activeDocumentRef.current
+        ||!isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current)){
+        setNotice('Файл DINPROJ скачан, но во время сохранения были правки — сохраните ещё раз.');return;
+      }
       adoptUnifiedProject(equipment,manifest.projectId,manifest.projectRevision);
+      for(const saved of savedDocuments){
+        const stored=documentsRef.current.get(saved.documentId);
+        if(stored)documentsRef.current.set(saved.documentId,{...stored,content:saved.content,dirty:false});
+      }
       if(snapshot!==project)setProject(snapshot);
       dirty.current=false;formatRef.current='dinproj';
       setNotice('Проект DINPROJ сохранён: '+name);
@@ -739,18 +803,20 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     void fileOperation(async()=>{
       const savedProject=projectRef.current, savedRevision=revisionRef.current;
       let result:string|null;
+      let packed:Awaited<ReturnType<typeof packUnifiedDinproj>>|undefined;
       if(format==='json'){
         result=await nativeFiles!.save(JSON.stringify(snapshot,null,2),filename(snapshot.title),false);
       }else{
         const snap=ifcSnapshot();
-        const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName,documents:collectUnifiedDocuments(snapshot,snap.electrical)},{parseProject});
-        result=await nativeFiles!.saveDinproj(bytesToBase64(bytes),filename(snapshot.title),false);
+        packed=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName,documents:collectUnifiedDocuments(snapshot,snap.electrical)},{parseProject});
+        result=await nativeFiles!.saveDinproj(bytesToBase64(packed.bytes),filename(snapshot.title),false);
       }
       if(!result)return;
       if(!isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current)){
         setNotice((format==='dinproj'?'Файл DINPROJ записан':'Файл записан')+', но во время сохранения были правки — сохраните ещё раз.');return;
       }
       if(snapshot!==project)setProject(snapshot);
+      if(packed)adoptUnifiedProject(packed.equipment,packed.manifest.projectId,packed.manifest.projectRevision);
       setNativeFile(result);dirty.current=false;formatRef.current=format;
       setNotice((format==='dinproj'?'Проект DINPROJ сохранён: ':'Проект сохранён: ')+result);refreshRecents();
     });
@@ -837,7 +903,9 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     const extensions=base.extensions&&typeof base.extensions==='object'
       ?{...(base.extensions as Record<string,unknown>)}:{};
     if(electrical!==undefined&&electrical!==null)extensions.electrical=electrical;
-    return {...base,project:projectValue,extensions};
+    const previous=base.project&&typeof base.project==='object'?base.project:{};
+    const {panel,cabinet,layout,mounts,wireDefaults}=projectValue;
+    return {...base,project:{...previous,...projectValue,panel,cabinet,layout,mounts,wireDefaults},extensions};
   }
   /**
    * Изменённые документы для одной транзакции сохранения: активный щит берёт
@@ -906,17 +974,27 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     setPast(stored.past);setFuture(stored.future);setView(stored.view);dirty.current=stored.dirty;
     revisionRef.current=0;ledger.clear();setSelectedIds([]);setError('');
     resetTemporary();setActiveLayer('base');
-    activeDocumentRef.current=documentId;setActiveDocumentId(documentId);
-    void nativeFiles?.coreSelectDocument(documentId)
-      .then(state=>setV2Session(state))
+    activeDocumentRef.current=documentId;setActiveDocumentId(documentId);setProjectEquipmentDocument(documentId);
+    if(!nativeFiles||!v2Ref.current)return;
+    const generation=getSession().generation;
+    void nativeFiles.coreSelectDocument(documentId)
+      .then(state=>{
+        if(generation===getSession().generation&&activeDocumentRef.current===documentId)setV2Session(state);
+      })
       .catch(reason=>{
+        if(generation!==getSession().generation||activeDocumentRef.current!==documentId)return;
         // Core не переключился: UI возвращается к прежнему согласованному
         // документу, иначе редактор и Rust показывают разные щиты.
         if(previousId&&previousId!==documentId){
-          selectDocument(previousId);
-          setSelectedIds(previousSelection);
+          const previous=documentsRef.current.get(previousId);
+          if(previous){
+            setProject(previous.project);setWireDraft(loadWireDefaults(previous.project));
+            setPast(previous.past);setFuture(previous.future);setView(previous.view);
+            dirty.current=previous.dirty;setSelectedIds(previousSelection);
+            activeDocumentRef.current=previousId;setActiveDocumentId(previousId);setProjectEquipmentDocument(previousId);
+          }
         }else{
-          activeDocumentRef.current=null;setActiveDocumentId(null);
+          activeDocumentRef.current=null;setActiveDocumentId(null);setProjectEquipmentDocument(null);
         }
         setError(coreErrorMessage(reason));
       });
@@ -988,6 +1066,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       ?{...raw,project:{...(raw.project as Record<string,unknown>),title:clean}}
       :{...raw,title:clean};
     documentsRef.current.set(documentId,{...stored,content,dirty:true,name:clean});
+    revisionRef.current+=1;
     setDocuments(list=>list.map(item=>item.documentId===documentId?{...item,name:clean}:item));
   }
   /** Удалить документ. Здание удаляется без щитов, связи не остаются висячими. */
@@ -1011,7 +1090,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
         const nextBoard=(state.documents??[]).find(item=>item.kind==='board');
         if(nextBoard){activeDocumentRef.current=null;selectDocument(nextBoard.documentId);}
         else{
-          activeDocumentRef.current=null;setActiveDocumentId(null);
+          activeDocumentRef.current=null;setActiveDocumentId(null);setProjectEquipmentDocument(null);
           setProject(newBoardProject('Новый щит'));setPast([]);setFuture([]);setView(initialView);
           dirty.current=false;revisionRef.current=0;ledger.clear();resetTemporary();
           setProjectKey(key=>key+1);
@@ -1045,8 +1124,9 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     const equipment=projectEquipmentForSave(snapshot);
     void fileOperation(async()=>{
       const savedProject=projectRef.current, savedRevision=revisionRef.current;
+      const savedDocument=activeDocumentRef.current;
       // Тот же ID и то же содержимое => повторная доставка идемпотентна.
-      const commandId=saveCommandId(getSession().generation,savedRevision,JSON.stringify(payload));
+      const commandId=saveCommandId(getSession().generation,savedRevision,JSON.stringify([state.projectRevision,saveAs,payload]));
       let report;
       try{
         report=await nativeFiles!.coreSave(payload,equipment,commandId,saveAs,snapshot.title);
@@ -1058,16 +1138,17 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       // Сохранённый реестр становится overlay: дальнейшая правка продолжает
       // закреплённые ревизии, а не перечитывает каталог.
       adoptUnifiedProject(equipment,report.state.projectId,report.projectRevision);
-      if(snapshot!==project)setProject(snapshot);
-      const current=isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current);
+      const current=savedDocument===activeDocumentRef.current
+        &&isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current);
+      if(current&&snapshot!==project)setProject(snapshot);
       const stillDirty=report.dirty||!current;
       dirty.current=stillDirty;
       setNativeFile(report.path);
       formatRef.current='v2';
       setV2Session(report.state);
-      setDocuments(report.state.documents??[]);
+      setDocuments(current?report.state.documents??[]:mergeDocuments(report.state.documents??[]));
       // Записанные документы чистые; активный щит получает новое содержимое.
-      for(const meta of report.state.documents??[]){
+      for(const meta of current?report.state.documents??[]:[]){
         const stored=documentsRef.current.get(meta.documentId);
         if(!stored)continue;
         const active=activeDocumentRef.current===meta.documentId;
@@ -1087,7 +1168,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     const snapshot=title===project.title?project:{...project,title};
     const snap=ifcSnapshot();
     void fileOperation(async()=>{
-      const {bytes}=await packUnifiedDinproj(snapshot,{electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName},{parseProject});
+      const savedProject=projectRef.current,savedRevision=revisionRef.current;
+      const savedDocument=activeDocumentRef.current;
+      const {bytes}=await packUnifiedDinproj(snapshot,{
+        electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName,
+        documents:collectUnifiedDocuments(snapshot,snap.electrical),
+      },{parseProject});
       let opened;
       try{
         opened=await nativeFiles!.coreCreateV2(bytesToBase64(bytes),filename(snapshot.title));
@@ -1096,6 +1182,12 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
       }
       if(!opened)return;
       if(!isOpenedV2(opened))throw new Error('Контейнер не является DINPROJ.');
+      if(savedDocument!==activeDocumentRef.current
+        ||!isSaveCurrent(savedProject,savedRevision,projectRef.current,revisionRef.current)){
+        // coreCreateV2 attached the copy; detach it before further editor writes.
+        await nativeFiles!.clear();
+        setNotice('Копия DINPROJ записана, но во время сохранения были правки — сохраните ещё раз.');return;
+      }
       if(snapshot!==project)setProject(snapshot);
       const next=applyV2(opened);
       dirty.current=false;
@@ -1107,16 +1199,20 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     // Документы приходят из Rust целиком; редактор берёт из активного щита
     // только проект, а остальные документы хранит для переключения и
     // переименования. Электрика/IFC остаются в существующем хранилище сессии.
-    const map=new Map<string,DocumentSnapshot>();
-    for(const document of opened.documents??[]){
-      const project=document.kind==='board'
-        ?parseProject(JSON.stringify((document.content as {project?:unknown}|null)?.project??newBoardProject(document.name)))
-        :blankProject(document.name,'free');
-      map.set(document.documentId,{kind:document.kind,project,past:[],future:[],dirty:false,view:initialView,content:document.content,name:document.name});
-    }
     const active=opened.state.activeDocumentId??opened.documentId;
-    const activeSnapshot=map.get(active);
-    const next=activeSnapshot?activeSnapshot.project:parseProject(JSON.stringify(opened.document.project));
+    const {map,activeSnapshot,next}=withProjectEquipmentOverlay(opened.equipment??null,opened.projectId,()=>{
+      const map=new Map<string,DocumentSnapshot>();
+      for(const document of opened.documents??[]){
+        const project=document.kind==='board'
+          ?withProjectEquipmentDocument(document.documentId,()=>parseProject(JSON.stringify((document.content as {project?:unknown}|null)?.project??newBoardProject(document.name))))
+          :blankProject(document.name,'free');
+        map.set(document.documentId,{kind:document.kind,project,past:[],future:[],dirty:false,view:initialView,content:document.content,name:document.name});
+      }
+      const activeSnapshot=map.get(active);
+      const next=activeSnapshot?activeSnapshot.project:
+        withProjectEquipmentDocument(active,()=>parseProject(JSON.stringify(opened.document.project)));
+      return {map,activeSnapshot,next};
+    });
     // installProject сбрасывает многодокументное состояние, поэтому карта и
     // активный документ восстанавливаются после него.
     installProject(next,opened.state.path,false,{
@@ -1128,6 +1224,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     setDocuments(opened.state.documents??[]);
     activeDocumentRef.current=activeSnapshot?active:null;
     setActiveDocumentId(activeSnapshot?active:null);
+    setProjectEquipmentDocument(activeSnapshot?active:null);
     setV2Session(opened.state);
     // Проектный реестр — тот же overlay, что и в автономной сборке: редактор
     // разрешает модели по снимкам контейнера, а каталог остаётся справочным.
@@ -1148,9 +1245,7 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     for(const document of unpacked.documents){
       const meta=unpacked.modules.find(module=>module.documentId===document.documentId);
       const name=meta?.name||document.documentId;
-      const projectValue=document.kind==='board'
-        ?parseProject(JSON.stringify((document.content as {project?:unknown}|null)?.project??newBoardProject(name)))
-        :blankProject(name,'free');
+      const projectValue=unpacked.editorBoards.get(document.documentId)??blankProject(name,'free');
       map.set(document.documentId,{kind:document.kind,project:projectValue,past:[],future:[],dirty:false,view:initialView,content:document.content,name});
     }
     const board=unpacked.documents.find(document=>document.kind==='board');
@@ -1168,7 +1263,8 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     })));
     activeDocumentRef.current=board.documentId;
     setActiveDocumentId(board.documentId);
-    adoptUnifiedProject(unpacked.equipment,unpacked.manifest.projectId,unpacked.manifest.projectRevision);
+    setProjectEquipmentDocument(board.documentId);
+    adoptUnifiedProject(unpacked.equipment,unpacked.manifest.projectId,unpacked.manifest.projectRevision,unpacked);
     return activeSnapshot.project;
   }
   function newProject(kind:'blank'|'example'|'free'|'panel'|'cabinet'){
@@ -1176,8 +1272,72 @@ export function App({initial,embeddedRoutingCatalog,slots}:PanelEditorProps) {
     const next=kind==='example'?exampleProject():kind==='free'?blankProject('Свободный проект','free'):blankProject('Новый проект','free');
     void fileOperation(async()=>{await nativeFiles?.clear();installProject({...next,customFigures:home?[]:project.customFigures,wireDefaults:wireDraft},null,kind!=='example');});
   }
-  function recoverProject(){if(!recovery)return;void fileOperation(async()=>{await nativeFiles?.clear();installProject(recovery,null,true);setNotice('Локальная копия восстановлена. Сохраните её в отдельный файл.');});}
-  function goHome(){void fileOperation(async()=>{if(!await saveProjectLocal(project))throw Error('Не удалось сохранить локальную копию. Сохраните проект в файл.');await nativeFiles?.clear();beginProjectSwitch();setProjectKey(key=>key+1);setRecovery(project);setNativeFile(null);formatRef.current=null;setHome(true);setNewMenu(false);dirty.current=false;refreshRecents();});}
+  async function saveCheckpoint(){
+    if(checkpointInFlight.current){
+      await checkpointInFlight.current.catch(()=>{});
+      return checkpointAction.current();
+    }
+    if(home)return;
+    const generation=getSession().generation;
+    const title=currentTitle();
+    const snapshot=title===project.title?project:{...project,title};
+    const snap=ifcSnapshot();
+    const operation=(async()=>{
+      const bytes=nativeFiles&&v2Ref.current
+        ?new Uint8Array(await nativeFiles.coreCheckpoint(
+          collectSaveDocuments(snapshot,snap.electrical),projectEquipmentForSave(snapshot),
+        ))
+        :(await packUnifiedDinproj(snapshot,{
+          electrical:snap.electrical,ifcBytes:snap.ifcBytes,ifcName:snap.ifcName,
+          documents:collectUnifiedDocuments(snapshot,snap.electrical),
+        },{parseProject})).bytes;
+      if(generation!==getSession().generation)return;
+      await writeCheckpoint(bytes);
+      setRecovery(snapshot);
+    })();
+    checkpointInFlight.current=operation;
+    try{
+      await operation;
+      setAutosave(true);
+    }catch(reason){
+      setAutosave(false);
+      setError('Не удалось записать локальную копию. Сохраните проект в файл.');
+      throw reason;
+    }finally{
+      checkpointInFlight.current=null;
+    }
+  }
+
+  function recoverProject(){
+    if(!recovery)return;
+    void fileOperation(async()=>{
+      const bytes=await readCheckpoint();
+      const unpacked=bytes?await unpackUnifiedDinproj(bytes,{parseProject}):null;
+      await nativeFiles?.clear();
+      if(unpacked){
+        applyUnifiedContainer(unpacked,null);
+        dirty.current=true;
+      }else{
+        installProject(recovery,null,true);
+      }
+      setNotice('Локальная копия восстановлена. Сохраните её в отдельный файл.');
+    });
+  }
+
+  function goHome(){
+    void fileOperation(async()=>{
+      await checkpointAction.current();
+      await nativeFiles?.clear();
+      beginProjectSwitch();
+      setProjectKey(key=>key+1);
+      setNativeFile(null);
+      formatRef.current=null;
+      setHome(true);
+      setNewMenu(false);
+      dirty.current=false;
+      refreshRecents();
+    });
+  }
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       if(menu)return;
@@ -1778,7 +1938,7 @@ async function boot(){
       registerTerminalVisuals(await new Response(stream).text());
       terminalVisuals.remove();
     }
-    const initial=await loadProjectLocal();
+    const initial=(await readLocalProject()).project;
     createRoot(root).render(<App initial={initial} embeddedRoutingCatalog={embeddedRoutingCatalog}/>);
   }catch(error){root.textContent='Не удалось загрузить встроенную библиотеку: '+(error instanceof Error?error.message:String(error));}
 }

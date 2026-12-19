@@ -14,7 +14,7 @@ mod rebase;
 mod verify;
 pub mod zip;
 
-pub use fileops::{open, recover, recover_from_backup, save, FileFingerprint, Opened, Recovery, SaveOptions, SaveOutcome};
+pub use fileops::{open, recover, recover_from_backup, recover_to_copy, save, FileFingerprint, Opened, Recovery, SaveOptions, SaveOutcome};
 pub use migrate::{migrate_json, migrate_v1, MigrateOptions, MigrationReport};
 pub use rebase::{rebuild, rebuild_with_project, rebase, RebuildDocument};
 pub use verify::{inventory, probe, verify, Inventory, Probe};

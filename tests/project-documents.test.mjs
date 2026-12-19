@@ -68,6 +68,6 @@ test('I-04: commandId создаётся с энтропией, реестр Cor
 test('I-05: ошибка переключения возвращает UI к прежнему документу', () => {
   assert.match(main, /function selectDocument\(documentId:string\)/);
   assert.match(main, /const previousId=activeDocumentRef\.current;/);
-  assert.match(main, /selectDocument\(previousId\);/);
+  assert.match(main, /activeDocumentRef\.current=previousId;setActiveDocumentId\(previousId\)/);
   assert.match(main, /Core не переключился/);
 });

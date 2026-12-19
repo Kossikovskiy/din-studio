@@ -179,50 +179,63 @@ export function validateProjectAgainstDocuments(
   project: ProjectFile,
   boards: readonly ProjectBoardDocument[],
 ): void {
-  const byDocument = new Map(boards.map(board => [board.documentId, board]));
-  const bindings = new Set<string>();
+  const byDocument = new Map<string, Map<string, unknown>>();
+  for (const board of boards) {
+    const devices = new Map<string, unknown>();
+    if (board.content.devices !== undefined && !Array.isArray(board.content.devices)
+      || board.content.wires !== undefined && !Array.isArray(board.content.wires)) {
+      throw new ProjectFormatError('DOCUMENT_SCHEMA_INVALID', 'Некорректное содержимое щита ' + board.documentId + '.');
+    }
+    for (const device of board.content.devices ?? []) {
+      if (!isRecord(device) || typeof device.id !== 'string' || !device.id) {
+        throw new ProjectFormatError('DEVICE_ID_INVALID', 'Устройство без стабильного ID в ' + board.documentId + '.');
+      }
+      if (devices.has(device.id)) {
+        throw new ProjectFormatError('DUPLICATE_DEVICE_ID',
+          'Повтор ID устройства в ' + board.documentId + ': ' + device.id + '.');
+      }
+      devices.set(device.id, device.model);
+    }
+    byDocument.set(board.documentId, devices);
+    for (const wire of board.content.wires ?? []) {
+      if (!isRecord(wire)) {
+        throw new ProjectFormatError('DOCUMENT_SCHEMA_INVALID', 'Некорректный провод в ' + board.documentId + '.');
+      }
+      for (const end of [wire.from, wire.to]) {
+        if (!isRecord(end) || typeof end.device !== 'string' || !devices.has(end.device)) {
+          throw new ProjectFormatError('WIRE_ENDPOINT_DANGLING',
+            'Провод ссылается на отсутствующее устройство в ' + board.documentId + '.');
+        }
+      }
+    }
+  }
+  const bindings = new Map<string, Set<string>>();
   for (const binding of project.equipment.instances) {
-    const board = byDocument.get(binding.documentId);
-    if (!board) {
+    const devices = byDocument.get(binding.documentId);
+    if (!devices) {
       throw new ProjectFormatError('DANGLING_DOCUMENT_REF',
         'Привязка ссылается на отсутствующий документ щита: ' + binding.documentId + '.');
     }
-    const devices = board.content.devices ?? [];
-    const device = devices.find(item => item.id === binding.instanceId);
-    if (!device) {
+    if (!devices.has(binding.instanceId)) {
       throw new ProjectFormatError('DANGLING_INSTANCE_REF',
         'Привязка ссылается на отсутствующее устройство ' + binding.instanceId + '.');
     }
-    const model = typeof device.model === 'string'
-      ? device.model.replace(/^glaydino-/, 'visio-') : '';
+    const rawModel = devices.get(binding.instanceId);
+    const model = typeof rawModel === 'string' ? rawModel.replace(/^glaydino-/, 'visio-') : '';
     if (model !== binding.modelId) {
       throw new ProjectFormatError('INSTANCE_MODEL_MISMATCH',
         'Модель привязки не совпадает с устройством ' + binding.instanceId + '.');
     }
-    bindings.add(binding.documentId + '/' + binding.instanceId);
+    const bound = bindings.get(binding.documentId) ?? new Set<string>();
+    bound.add(binding.instanceId);
+    bindings.set(binding.documentId, bound);
   }
-  for (const board of boards) {
-    const devices = board.content.devices ?? [];
-    for (const device of devices) {
-      if (typeof device.id !== 'string' || !device.id) {
-        throw new ProjectFormatError('DEVICE_ID_INVALID', 'Устройство без стабильного ID в ' + board.documentId + '.');
-      }
-      if (devices.filter(item => item.id === device.id).length > 1) {
-        throw new ProjectFormatError('DUPLICATE_DEVICE_ID',
-          'Повтор ID устройства в ' + board.documentId + ': ' + device.id + '.');
-      }
-      if (!bindings.has(board.documentId + '/' + device.id)) {
+  for (const [documentId, devices] of byDocument) {
+    const bound = bindings.get(documentId);
+    for (const deviceId of devices.keys()) {
+      if (!bound?.has(deviceId)) {
         throw new ProjectFormatError('MISSING_INSTANCE_BINDING',
-          'Устройство ' + device.id + ' не имеет привязки к модели в реестре проекта.');
-      }
-    }
-    const deviceIds = new Set(devices.map(item => item.id));
-    for (const wire of board.content.wires ?? []) {
-      for (const end of [wire.from, wire.to]) {
-        if (!end || typeof end.device !== 'string' || !deviceIds.has(end.device)) {
-          throw new ProjectFormatError('WIRE_ENDPOINT_DANGLING',
-            'Провод ссылается на отсутствующее устройство в ' + board.documentId + '.');
-        }
+          'Устройство ' + deviceId + ' не имеет привязки к модели в реестре проекта.');
       }
     }
   }

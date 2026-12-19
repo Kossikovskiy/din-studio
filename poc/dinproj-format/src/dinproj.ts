@@ -380,7 +380,7 @@ function locateEocd(bytes: Uint8Array): number {
 
 // Parses the central directory and validates every record. Nothing is
 // decompressed here: this is the cheap preflight used by both unpack and inspect.
-function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
+function readIndex(input: Uint8Array, limits: DinprojLimits, strictHeaders = false): ArchiveIndex {
   const bytes = input;
   if (bytes.length === 0) throw new DinprojError('Пустой архив.');
   if (bytes.length > limits.maxArchiveBytes) throw new DinprojError('Архив превышает допустимый размер.');
@@ -398,14 +398,14 @@ function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
   if (declaredCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
     throw new DinprojError('ZIP64 не поддерживается этим прототипом.');
   }
-  if (cdOffset + cdSize > bytes.length) throw new DinprojError('Центральный каталог выходит за пределы файла.');
+  if (cdOffset + cdSize !== eocd) throw new DinprojError('Границы центрального каталога не согласованы.');
   if (declaredCount > limits.maxEntries) throw new DinprojError('Слишком много файлов в архиве.');
 
   const entries: CentralEntry[] = [];
   const seen = new Map<string, string>();
   let offset = cdOffset;
   for (let index = 0; index < declaredCount; index += 1) {
-    if (offset + 46 > bytes.length || readU32(bytes, offset) !== CENTRAL_SIGNATURE) {
+    if (offset + 46 > eocd || readU32(bytes, offset) !== CENTRAL_SIGNATURE) {
       throw new DinprojError('Центральный каталог повреждён.');
     }
     const flags = readU16(bytes, offset + 8);
@@ -426,10 +426,14 @@ function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
       throw new DinprojError('ZIP64 не поддерживается этим прототипом.');
     }
     if (method !== 0 && method !== 8) throw new DinprojError('Неподдерживаемый метод сжатия записи.');
+    const allowedFlags = method === 8 ? 0x080e : 0x0808;
+    if (strictHeaders && ((flags & ~allowedFlags) !== 0 || (flags & 0x0800) === 0)) {
+      throw new DinprojError('Неподдерживаемые флаги записи архива.');
+    }
     if (nameLength === 0 || nameLength > limits.maxNameBytes) throw new DinprojError('Некорректная длина имени записи.');
 
     const nameStart = offset + 46;
-    if (nameStart + nameLength + extraLength + commentLength > bytes.length) {
+    if (nameStart + nameLength + extraLength + commentLength > eocd) {
       throw new DinprojError('Запись центрального каталога выходит за пределы файла.');
     }
     const nameBytes = bytes.subarray(nameStart, nameStart + nameLength);
@@ -485,6 +489,22 @@ function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
 
     offset = nameStart + nameLength + extraLength + commentLength;
   }
+  const ordered = [...entries].sort((a, b) => a.localOffset - b.localOffset);
+  let previousEnd = 0;
+  for (const entry of ordered) {
+    const end = entry.dataStart + entry.compressedSize;
+    if (entry.localOffset < previousEnd || end > cdOffset) {
+      throw new DinprojError('Диапазоны записей архива пересекаются: ' + entry.name);
+    }
+    if (strictHeaders && (readU16(bytes, entry.localOffset + 6) !== entry.flags
+      || readU16(bytes, entry.localOffset + 8) !== entry.method
+      || ((entry.flags & 8) === 0 && (readU32(bytes, entry.localOffset + 14) !== entry.crc32
+        || readU32(bytes, entry.localOffset + 18) !== entry.compressedSize
+        || readU32(bytes, entry.localOffset + 22) !== entry.uncompressedSize)))) {
+      throw new DinprojError('Заголовки записи не согласованы: ' + entry.name);
+    }
+    previousEnd = end;
+  }
   return { entries };
 }
 
@@ -527,9 +547,10 @@ async function extractEntry(bytes: Uint8Array, entry: CentralEntry, limit: numbe
     // Declared size is only a cheap early reject; the hard guarantee comes from
     // the byte budget enforced inside inflateRaw.
     if (entry.uncompressedSize > limit) throw new LimitError('Распакованные данные превышают допустимый размер.');
-    out = await inflateRaw(compressed, limit);
+    out = await inflateRaw(compressed, Math.min(limit, entry.uncompressedSize));
   }
   if (out.length > limit) throw new LimitError('Распакованные данные превышают допустимый размер.');
+  if (out.length !== entry.uncompressedSize) throw new DinprojError('Размеры записи не согласованы: ' + entry.name);
   if (crc32(out) !== entry.crc32) throw new DinprojError('CRC32 не совпадает: ' + entry.name);
   return out;
 }
@@ -919,10 +940,12 @@ export class DinprojArchive {
     this.names = names;
   }
 
-  static open(input: Uint8Array | ArrayBuffer, limits: Partial<DinprojLimits> = {}): DinprojArchive {
+  static open(
+    input: Uint8Array | ArrayBuffer, limits: Partial<DinprojLimits> = {}, strictHeaders = false,
+  ): DinprojArchive {
     const resolved = resolveLimits(limits);
     const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-    const { entries } = readIndex(bytes, resolved);
+    const { entries } = readIndex(bytes, resolved, strictHeaders);
     return new DinprojArchive(bytes, entries, entries.map(entry => entry.name));
   }
 
@@ -946,7 +969,7 @@ export class DinprojArchive {
   async read(name: string, limit: number): Promise<Uint8Array | null> {
     const entry = this.entries.find(item => item.name === name && !item.directory);
     if (!entry) return null;
-    if (!Number.isFinite(limit) || limit <= 0) throw new DinprojError('Некорректный лимит записи.');
+    if (!Number.isFinite(limit) || limit < 0) throw new DinprojError('Некорректный лимит записи.');
     return extractEntry(this.bytes, entry, limit);
   }
 }

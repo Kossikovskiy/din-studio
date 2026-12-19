@@ -3,8 +3,7 @@
 //! Не является универсальной ZIP-библиотекой — реализует профиль спецификации.
 
 use crate::Diagnostic;
-use flate2::read::DeflateDecoder;
-use std::io::Read;
+use flate2::{Decompress, FlushDecompress, Status};
 
 pub const MAX_ARCHIVE_BYTES: usize = 200 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
@@ -107,17 +106,14 @@ pub fn read_zip(bytes: &[u8], strict: bool) -> Result<Vec<ZipEntry>, Diagnostic>
     if bytes.len() < 22 || bytes.len() > MAX_ARCHIVE_BYTES {
         return Err(Diagnostic::fatal("ARCHIVE_INVALID", "Некорректный размер архива."));
     }
-    let mut eocd = None;
-    if bytes.len() >= 22 {
-        let start = bytes.len() - 22;
-        for index in (0..=start).rev() {
-            if u32at(bytes, index)? == 0x06054b50 {
-                eocd = Some(index);
-                break;
-            }
-        }
-    }
-    let eocd = eocd.ok_or_else(|| Diagnostic::fatal("ARCHIVE_INVALID", "Нет EOCD: архив повреждён или обрезан."))?;
+    let start = bytes.len() - 22;
+    let eocd = (start.saturating_sub(u16::MAX as usize)..=start)
+        .rev()
+        .find(|&index| {
+            u32at(bytes, index).ok() == Some(0x06054b50)
+                && u16at(bytes, index + 20).ok() == Some((start - index) as u16)
+        })
+        .ok_or_else(|| Diagnostic::fatal("ARCHIVE_INVALID", "Нет EOCD: архив повреждён или обрезан."))?;
     let disk = u16at(bytes, eocd + 4)?;
     let cd_disk = u16at(bytes, eocd + 6)?;
     let entries_on_disk = u16at(bytes, eocd + 8)?;
@@ -128,18 +124,20 @@ pub fn read_zip(bytes: &[u8], strict: bool) -> Result<Vec<ZipEntry>, Diagnostic>
     if disk != 0 || cd_disk != 0 || entries_on_disk as usize != count {
         return Err(Diagnostic::fatal("ARCHIVE_INVALID", "Многотомный архив не поддерживается."));
     }
-    if count == 0 || count > MAX_ENTRIES || cd_offset.saturating_add(cd_size) > eocd {
+    let cd_end = cd_offset.saturating_add(cd_size);
+    if count == 0 || count > MAX_ENTRIES || cd_end > eocd {
         return Err(Diagnostic::fatal("ARCHIVE_INVALID", "Некорректный центральный каталог."));
     }
 
     let mut entries = Vec::with_capacity(count);
+    let mut records = std::collections::BTreeMap::<usize, usize>::new();
     let mut seen = std::collections::HashSet::new();
     let mut seen_folded = std::collections::HashSet::new();
     let mut total: u64 = 0;
     let mut cursor = cd_offset;
 
     for _ in 0..count {
-        if u32at(bytes, cursor)? != 0x02014b50 {
+        if cursor + 46 > cd_end || u32at(bytes, cursor)? != 0x02014b50 {
             return Err(Diagnostic::fatal("ARCHIVE_INVALID", "Повреждён центральный каталог."));
         }
         let flags = u16at(bytes, cursor + 8)?;
@@ -153,13 +151,14 @@ pub fn read_zip(bytes: &[u8], strict: bool) -> Result<Vec<ZipEntry>, Diagnostic>
         let local_offset = u32at(bytes, cursor + 42)? as usize;
 
         let name_start = cursor + 46;
-        if name_start.saturating_add(name_len + extra_len + comment_len) > bytes.len() {
+        if name_start.saturating_add(name_len + extra_len + comment_len) > cd_end {
             return Err(Diagnostic::fatal("ARCHIVE_INVALID", "Обрезана запись каталога."));
         }
         let name = decode_name(&bytes[name_start..name_start + name_len])?;
         if strict {
             validate_entry_name(&name)?;
-            if flags & 0x0001 != 0 || flags & 0x0800 == 0 {
+            let allowed_flags = if method == 8 { 0x080e } else { 0x0808 };
+            if flags & !allowed_flags != 0 || flags & 0x0800 == 0 {
                 return Err(Diagnostic::fatal(
                     "ARCHIVE_INVALID",
                     format!("Неподдерживаемые флаги записи: {name}."),
@@ -177,7 +176,7 @@ pub fn read_zip(bytes: &[u8], strict: bool) -> Result<Vec<ZipEntry>, Diagnostic>
             return Err(Diagnostic::fatal("PATH_CONFLICT", format!("Конфликтующие пути: {name}.")));
         }
 
-        if local_offset.saturating_add(30) > bytes.len()
+        if local_offset.saturating_add(30) > cd_offset
             || u32at(bytes, local_offset)? != 0x04034b50
         {
             return Err(Diagnostic::fatal(
@@ -187,22 +186,31 @@ pub fn read_zip(bytes: &[u8], strict: bool) -> Result<Vec<ZipEntry>, Diagnostic>
         }
         let local_name_len = u16at(bytes, local_offset + 26)? as usize;
         let local_extra_len = u16at(bytes, local_offset + 28)? as usize;
-        let local_name = decode_name(
-            &bytes[local_offset + 30..local_offset + 30 + local_name_len],
-        )?;
+        let local_name_start = local_offset + 30;
+        let data_start = local_name_start + local_name_len + local_extra_len;
+        let data_end = data_start.saturating_add(compressed_size);
+        if data_end > cd_offset
+            || records.range(..=local_offset).next_back().is_some_and(|(_, end)| *end > local_offset)
+            || records.range(local_offset..).next().is_some_and(|(start, _)| *start < data_end)
+        {
+            return Err(Diagnostic::fatal("ARCHIVE_INVALID", format!("Обрезана или перекрыта запись: {name}.")));
+        }
+        let local_name = decode_name(&bytes[local_name_start..local_name_start + local_name_len])?;
         if local_name != name {
             return Err(Diagnostic::fatal(
                 "PATH_CONFLICT",
                 format!("Имена локального заголовка и каталога расходятся: {name}."),
             ));
         }
-        let data_start = local_offset + 30 + local_name_len + local_extra_len;
-        if data_start.saturating_add(compressed_size) > bytes.len() {
-            return Err(Diagnostic::fatal(
-                "ARCHIVE_INVALID",
-                format!("Обрезаны данные записи: {name}."),
-            ));
+        if strict && (flags != u16at(bytes, local_offset + 6)?
+            || method != u16at(bytes, local_offset + 8)?
+            || (flags & 8 == 0 && (crc != u32at(bytes, local_offset + 14)?
+                || compressed_size != u32at(bytes, local_offset + 18)? as usize
+                || uncompressed_size != u32at(bytes, local_offset + 22)?)))
+        {
+            return Err(Diagnostic::fatal("ARCHIVE_INVALID", format!("Заголовки записи расходятся: {name}.")));
         }
+        records.insert(local_offset, data_end);
         total = total.saturating_add(uncompressed_size as u64);
         if total > MAX_TOTAL_BYTES as u64 {
             return Err(Diagnostic::fatal("ARCHIVE_INVALID", "Превышен лимит распакованных данных."));
@@ -211,10 +219,13 @@ pub fn read_zip(bytes: &[u8], strict: bool) -> Result<Vec<ZipEntry>, Diagnostic>
             name,
             method,
             crc,
-            compressed: bytes[data_start..data_start + compressed_size].to_vec(),
+            compressed: bytes[data_start..data_end].to_vec(),
             uncompressed_size,
         });
         cursor = name_start + name_len + extra_len + comment_len;
+    }
+    if cursor != cd_end {
+        return Err(Diagnostic::fatal("ARCHIVE_INVALID", "Размер центрального каталога не совпадает."));
     }
     Ok(entries)
 }
@@ -232,15 +243,31 @@ pub fn decompress(entry: &ZipEntry, limit: usize, code: &'static str) -> Result<
         }
         entry.compressed.clone()
     } else {
-        // Лимит применяется к фактически прочитанным байтам: `take` прекращает
-        // распаковку после `limit + 1`, не доверяя заявленному размеру записи.
-        let mut decoder = DeflateDecoder::new(entry.compressed.as_slice()).take(limit as u64 + 1);
-        let mut out = Vec::with_capacity(entry.uncompressed_size as usize);
-        decoder
-            .read_to_end(&mut out)
-            .map_err(|_| Diagnostic::fatal("ARCHIVE_INVALID", format!("Не удалось распаковать {}.", entry.name)))?;
-        if out.len() > limit {
-            return Err(Diagnostic::fatal("SIZE_MISMATCH", format!("Распакованные данные превышают лимит: {}.", entry.name)));
+        // Объём ограничен и доверенным бюджетом, и размером из каталога:
+        // поток, превысивший любой из них, уже не может пройти проверку CRC/размера.
+        let mut decoder = Decompress::new(false);
+        let mut out = Vec::new();
+        let mut buffer = [0u8; 8192];
+        loop {
+            let before_in = decoder.total_in() as usize;
+            let before_out = decoder.total_out() as usize;
+            let remaining = entry.uncompressed_size as usize - out.len();
+            let capacity = buffer.len().min(remaining + 1);
+            let status = decoder
+                .decompress(&entry.compressed[before_in..], &mut buffer[..capacity], FlushDecompress::None)
+                .map_err(|_| Diagnostic::fatal("ARCHIVE_INVALID", format!("Не удалось распаковать {}.", entry.name)))?;
+            let read = decoder.total_out() as usize - before_out;
+            if read > remaining {
+                return Err(Diagnostic::fatal("SIZE_MISMATCH", format!("Распакованные данные превышают заявленный размер: {}.", entry.name)));
+            }
+            out.extend_from_slice(&buffer[..read]);
+            let consumed = decoder.total_in() as usize;
+            if status == Status::StreamEnd && consumed == entry.compressed.len() {
+                break;
+            }
+            if status == Status::StreamEnd || (read == 0 && consumed == before_in) {
+                return Err(Diagnostic::fatal("ARCHIVE_INVALID", format!("Поток deflate повреждён: {}.", entry.name)));
+            }
         }
         out
     };
@@ -370,6 +397,22 @@ mod tests {
         let entry = entry_for("ok.svg", &expanded, compressed, expanded.len() as u32);
         let data = decompress(&entry, 4096, "TEST").expect("запись в пределах лимита");
         assert_eq!(data, expanded);
+    }
+
+    #[test]
+    fn incomplete_deflate_is_rejected() {
+        let plain = b"test".repeat(32);
+        let mut compressed = deflate(&plain);
+        compressed.pop().unwrap();
+        let entry = entry_for("truncated.bin", &plain, compressed, plain.len() as u32);
+        assert_eq!(decompress(&entry, 4096, "TEST").unwrap_err().code, "ARCHIVE_INVALID");
+    }
+
+    #[test]
+    fn truncated_local_header_name_is_rejected_without_panicking() {
+        let mut bytes = write_zip(&[("project.json", b"{}".to_vec())]).unwrap();
+        bytes[26..28].copy_from_slice(&512u16.to_le_bytes());
+        assert_eq!(read_zip(&bytes, true).unwrap_err().code, "ARCHIVE_INVALID");
     }
 
     #[test]

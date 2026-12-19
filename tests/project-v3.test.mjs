@@ -637,3 +637,64 @@ test('пустая ревизия привязки допустима тольк
     error => error.code === 'DANGLING_MODEL_REF',
   );
 });
+
+test('границы архива действуют при чтении и записи небольшого проекта', async () => {
+  const documents = [board('board-1', [])];
+  const { packed, file } = await roundTrip(documents);
+  const packedInput = { project: file, documents };
+  for (const limits of [
+    { maxManifestBytes: 100 }, { maxProjectBytes: 100 },
+    { maxEntries: 3 }, { maxTotalBytes: packed.manifest.project.size },
+  ]) {
+    await assert.rejects(() => container.packProjectV3({ ...packedInput, limits }),
+      error => error.code === 'ARCHIVE_INVALID');
+    await assert.rejects(() => container.unpackProjectV3(packed.bytes, { limits }),
+      error => error.code === 'ARCHIVE_INVALID');
+  }
+  const total = [packed.manifest.project, packed.manifest.relations, ...packed.manifest.documents]
+    .reduce((sum, record) => sum + record.size, 0)
+    + new TextEncoder().encode(JSON.stringify(packed.manifest, null, 2)).length;
+  await assert.rejects(() => container.unpackProjectV3(packed.bytes, { limits: { maxTotalBytes: total - 1 } }),
+    error => error.code === 'ARCHIVE_INVALID');
+  await container.unpackProjectV3(packed.bytes, { limits: { maxTotalBytes: total } });
+});
+
+test('ссылка вложения на уже объявленный путь отклоняется', async () => {
+  const { packed } = await roundTrip([board('board-1', [])]);
+  const conflict = await repackManifest(packed, manifest => {
+    manifest.attachments.push({ ...manifest.project, kind: 'other' });
+  });
+  await assert.rejects(() => container.unpackProjectV3(conflict), error => error.code === 'PATH_CONFLICT');
+});
+
+test('сохранение отклоняет неверную версию или projectId документа', async () => {
+  const document = board('board-1', []);
+  const project = projectFile([document], boardsOf([document]));
+  for (const update of [{ schemaVersion: 2 }, { projectId: 'another-project' }]) {
+    const documents = [{ ...document, content: { ...document.content, ...update } }];
+    await assert.rejects(() => container.packProjectV3({ project, documents }),
+      error => error.code === 'DOCUMENT_SCHEMA_INVALID');
+  }
+});
+
+test('пересборка сохраняет необязательные возможности и объявленные вложения', async () => {
+  const documents = [board('board-1', [])];
+  const project = projectFile(documents, boardsOf(documents));
+  const payload = new TextEncoder().encode('данные проекта');
+  const first = await container.packProjectV3({
+    project, documents, optionalFeatures: ['vendor/example-v1'],
+    preservedAttachments: [{ path: 'assets/example.txt', kind: 'other',
+      documentId: 'board-1', originalName: 'example.txt', size: payload.length,
+      sha256: sha.sha256Hex(payload), bytes: payload }],
+  });
+  const opened = await container.unpackProjectV3(first.bytes);
+  const second = await container.packProjectV3({
+    project: opened.project, documents: opened.documents,
+    optionalFeatures: opened.manifest.features.optional, preservedAttachments: opened.attachments,
+    projectRevision: opened.manifest.projectRevision + 1,
+  });
+  const reopened = await container.unpackProjectV3(second.bytes);
+  assert.deepEqual(reopened.attachments, opened.attachments);
+  assert.deepEqual(reopened.manifest.features.optional, ['vendor/example-v1']);
+  assert.equal(reopened.manifest.projectRevision, 2);
+});

@@ -8,6 +8,8 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import JSZip from 'jszip';
 import { chromium } from 'playwright-core';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,6 +33,7 @@ if (!executablePath) {
 const browser = await chromium.launch({ executablePath, headless: true });
 const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
 const page = await context.newPage();
+page.setDefaultTimeout(10_000);
 const pageErrors = [];
 let downloads = 0;
 page.on('pageerror', (e) => pageErrors.push(String(e)));
@@ -47,24 +50,37 @@ const signature = async () => [
   await page.locator('[data-mount]').count(),
 ].join('/');
 
-const readLocal = () => page.evaluate(async () => {
-  try {
+async function readLocal() {
+  const readBytes = () => page.evaluate(async () => {
+    const databases = await indexedDB.databases();
+    if (!databases.some(db => db.name === 'din-studio-projects')) return null;
     const db = await new Promise((res, rej) => {
       const r = indexedDB.open('din-studio-projects', 1);
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
     });
     const value = await new Promise((res, rej) => {
-      const r = db.transaction('projects', 'readonly').objectStore('projects').get('current');
+      const r = db.transaction('projects', 'readonly').objectStore('projects').get('dinproj');
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
     });
     db.close();
-    if (value) return value;
-  } catch { /* file:// без IndexedDB — локальный fallback ниже. */ }
-  try { return JSON.parse(localStorage.getItem('panel-workbench-v4') || 'null'); }
-  catch { return null; }
-});
+    return value instanceof Uint8Array ? Array.from(value) : null;
+  });
+  const end = Date.now() + 10_000;
+  while (Date.now() < end) {
+    const bytes = await readBytes();
+    if (bytes) {
+      const zip = await JSZip.loadAsync(Uint8Array.from(bytes));
+      const manifest = JSON.parse(await zip.file('manifest.json').async('string'));
+      const board = manifest.documents.find(document => document.kind === 'board');
+      const { project } = JSON.parse(await zip.file(board.path).async('string'));
+      return { project, version: manifest.version };
+    }
+    await delay(150);
+  }
+  throw new Error('Автосохранение DINPROJ v3 отсутствует в IndexedDB');
+}
 const writeLocal = (project) => page.evaluate(async (value) => {
   try {
     const db = await new Promise((res, rej) => {
@@ -77,6 +93,7 @@ const writeLocal = (project) => page.evaluate(async (value) => {
     });
     await new Promise((res, rej) => {
       const tx = db.transaction('projects', 'readwrite');
+      tx.objectStore('projects').delete('dinproj');
       tx.objectStore('projects').put(value, 'current');
       tx.oncomplete = () => res(true);
       tx.onerror = () => rej(tx.error);
@@ -101,17 +118,15 @@ try {
   await page.getByRole('tab', { name: 'Каталог' }).click();
   await page.locator('.shell-left .catalog-item').first().waitFor({ state: 'attached', timeout: 10000 });
   await page.locator('.shell-left .catalog-item').first().click();
-  await page.waitForTimeout(250);
-  await page.waitForTimeout(350);
-  const saved = await readLocal();
-  check('автосохранение записало локальную копию', Array.isArray(saved?.devices) && saved.devices.length > 0,
+  const { project: saved, version } = await readLocal();
+  check('автосохранение записало локальную копию DINPROJ v3', version === 3 && saved.devices.length > 0,
     `devices=${saved?.devices?.length}`);
   const sig = await signature();
 
   await page.reload({ waitUntil: 'load' });
   await page.locator('[data-world]').waitFor({ state: 'attached', timeout: 15000 });
   await page.waitForTimeout(250);
-  const afterRestart = await readLocal();
+  const { project: afterRestart } = await readLocal();
   check('запуск оболочки не затирает локальную копию пустым проектом',
     afterRestart?.devices?.length === saved.devices.length,
     `${saved.devices.length} → ${afterRestart?.devices?.length}`);
@@ -128,11 +143,10 @@ try {
   await page.waitForTimeout(250);
   check('проект с ID «QF 1» загружен без ошибок', pageErrors.length === 0, pageErrors.join(' | '));
 
-  await page.getByRole('tab', { name: 'Структура' }).click();
-  const summaries = page.locator('.shell-left .tree-node > summary');
-  await summaries.filter({ hasText: 'Монтажная панель' }).click();
-  await summaries.filter({ hasText: 'Оборудование' }).click();
-  const leaf = page.locator('.shell-left .tree-item.leaf').first();
+  await page.getByRole('tab', { name: 'Проект', exact: true }).click();
+  await page.getByRole('button', { name: 'Развернуть: Монтажная панель', exact: true }).click();
+  await page.getByRole('button', { name: /^Развернуть: Оборудование \(/ }).click();
+  const leaf = page.locator('.shell-left .tree-node[data-kind="device"] > .tree-row > .tree-item').first();
   await leaf.waitFor({ state: 'visible', timeout: 10000 });
   check('дерево показывает объект с пробелом в ID', (await leaf.innerText()).includes('QF 1'));
   await leaf.click();
@@ -151,7 +165,7 @@ try {
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Палитра команд' });
   await palette.waitFor({ timeout: 5000 });
-  const search = page.getByRole('searchbox', { name: 'Поиск команд и объектов' });
+  const search = palette.getByLabel('Поиск команд и объектов');
   await search.fill('QF 1');
   await page.waitForTimeout(150);
   const hit = page.locator('.cmd-row[data-command-id^="object.focus:"]').first();
@@ -164,9 +178,11 @@ try {
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
   const beforeModal = await signature();
   const downloadsBefore = downloads;
-  // Ссылка на справку живёт в каталоге редактора (левый док, вкладка «Каталог»).
+  // Справка доступна через блок управления библиотекой во вкладке «Каталог».
   await page.getByRole('tab', { name: 'Каталог' }).click();
-  await page.locator('.help-link').click();
+  const libraryActions = page.locator('.equipment-library-actions');
+  await libraryActions.locator(':scope > summary').click();
+  await libraryActions.getByRole('button', { name: 'Справка и клавиши' }).click();
   const help = page.getByRole('dialog', { name: 'Справка' });
   check('справка открыта', await help.isVisible());
   for (const key of ['Delete', 'Control+z', 'Control+y', 'Control+o', 'Control+s']) {

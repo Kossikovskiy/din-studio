@@ -649,3 +649,22 @@ fn missing_building_relation_is_rejected() {
     let bytes = two_module_container_with(json!([]));
     assert_eq!(code_of(&bytes), "RELATIONS_INVALID");
 }
+
+#[test]
+fn empty_catalog_code_survives_rebuild() {
+    let revision = "model-revision";
+    let devices = json!([{ "id": "dev-1", "model": "visio-1-808", "x": 40, "y": 15 }]);
+    let mut project: Value = serde_json::from_slice(
+        &project_json(devices.clone(), revision, binding(revision))
+    ).unwrap();
+    project["equipment"]["models"][0]["code"] = json!("");
+    let project_bytes = serde_json::to_vec(&project).unwrap();
+    let original = container_bytes(project_bytes, board_document(devices), relations());
+    let container = verify(&original).unwrap();
+    let rebuilt = din_storage::rebase(&container, 1, &Default::default()).unwrap();
+    let reopened = verify(&rebuilt).unwrap();
+    let saved: Value = serde_json::from_slice(&reopened.entries["project.json"]).unwrap();
+    assert_eq!(saved["equipment"]["models"][0]["code"], "");
+    assert_eq!(saved["equipment"]["models"][0]["revision"], revision);
+    assert_eq!(reopened.manifest.project_revision, 2);
+}

@@ -151,7 +151,7 @@ fn validate_equipment(
         let Some(model) = as_record(model) else {
             return Err(Diagnostic::fatal("PROJECT_SCHEMA_INVALID", "Некорректный снимок модели проекта."));
         };
-        let (Some(model_id), Some(revision), Some(name), Some(code), Some(category)) = (
+        let (Some(model_id), Some(revision), Some(name), Some(_code), Some(category)) = (
             string_field(model, "modelId"),
             string_field(model, "revision"),
             string_field(model, "name"),
@@ -162,7 +162,7 @@ fn validate_equipment(
         };
         let width = model.get("width").and_then(Value::as_f64);
         let height = model.get("height").and_then(Value::as_f64);
-        if model_id.is_empty() || revision.is_empty() || name.is_empty() || code.is_empty() || category.is_empty()
+        if model_id.is_empty() || revision.is_empty() || name.is_empty() || category.is_empty()
             || width.is_none_or(|v| !v.is_finite())
             || height.is_none_or(|v| !v.is_finite())
             || model.get("contacts").and_then(Value::as_array).is_none()

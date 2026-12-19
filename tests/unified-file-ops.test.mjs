@@ -58,7 +58,7 @@ test('сохранение сохраняет формат, а "Сохранит
 
   const main = read('src/main.tsx');
   assert.match(main, /result=await nativeFiles!\.save\(JSON\.stringify\(snapshot,null,2\),filename\(snapshot\.title\),false\)/);
-  assert.match(main, /result=await nativeFiles!\.saveDinproj\(bytesToBase64\(bytes\),filename\(snapshot\.title\),false\)/);
+  assert.match(main, /result=await nativeFiles!\.saveDinproj\(bytesToBase64\(packed\.bytes\),filename\(snapshot\.title\),false\)/);
   assert.match(main, /report=await nativeFiles!\.coreSave\(payload,equipment,commandId,saveAs,snapshot\.title\)/);
   assert.match(main, /if\(route==='json-in-place'\)\{saveLegacy\('json'\);return;\}/);
   assert.match(main, /if\(route==='dinproj-in-place'\)\{saveLegacy\('dinproj'\);return;\}/);

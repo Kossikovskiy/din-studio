@@ -75,8 +75,7 @@
 
 ## 8. Расхождение TS/Rust при пустом `code` модели DINPROJ v3
 
-Выявлено 19.12.2026 при закрывающей проверке [ALPHA8-UX-CLOSE](reports/ALPHA8-UX-CLOSE.md).
-
-| Вопрос | Статус | Источник |
-| --- | --- | --- |
-| Модель снимка с пустой строкой `code`/`name`/`category` | TS-валидатор `src/project/equipment.ts` (`validateProjectEquipment`) проверяет только типы строк и принимает такие снимки; Rust `crates/din-storage/src/verify.rs` (`validate_equipment`) требует непустые `name`, `code`, `category` и возвращает `PROJECT_SCHEMA_INVALID`. На `SCANDI-S9.dinproj` (11 моделей с `code=""`) HTML открывает/сохраняет/повторно открывает проект, а Windows Portable отклоняет файл. Вариант без пустых `code` (`SCANDI-S9-wires-draft.dinproj`) открывается и сохраняется в Portable; `SCANDI-S9-graphics.dinproj` также не содержит пустых `code`, но отдельно в Portable не запускался. | `ALPHA8-UX-CLOSE`, проверки `portable-scandi-check.mjs`; спецификация `docs/specs/DINPROJ-v3.md` §3.1 не требует непустых `code/name/category` явно. Требуется отдельное решение владельца о правиле и синхронизации TS/Rust; в визуальный объём не входило. |
+Исправлено в ALPHA8-K. DINPROJ v3 требует строковое поле `code`. Пустая
+строка обозначает отсутствие артикула и сохраняется при пересборке в TS и
+Rust. Исходный SCANDI-S9 используется для локальной приёмки вне репозитория.
+История обнаружения зафиксирована в [ALPHA8-UX-CLOSE](reports/ALPHA8-UX-CLOSE.md).

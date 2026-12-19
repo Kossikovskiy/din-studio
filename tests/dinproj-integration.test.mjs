@@ -94,6 +94,10 @@ test('projectRevision растёт при повторном сохранени�
 
   const opened = await app.unpackUnifiedDinproj(first.bytes, { parseProject });
   assert.equal(opened.manifest.projectRevision, 1);
+  // Сборка аварийной копии или отменённое сохранение не продвигают живую ревизию.
+  const uncommitted = await app.packUnifiedDinproj(opened.project, {}, { parseProject });
+  assert.equal(uncommitted.manifest.projectRevision, 1);
+  app.adoptUnifiedProject(opened.equipment, opened.manifest.projectId, opened.manifest.projectRevision, opened);
   const second = await app.packUnifiedDinproj(opened.project, {}, { parseProject });
   assert.equal(second.manifest.projectRevision, 2, 'повторное сохранение повышает ревизию');
   assert.equal(second.manifest.projectId, first.manifest.projectId, 'ID проекта не меняется');
@@ -101,6 +105,7 @@ test('projectRevision растёт при повторном сохранени�
   // Открытие следующей копии продолжает ревизию, а не начинает с 1.
   const reopened = await app.unpackUnifiedDinproj(second.bytes, { parseProject });
   assert.equal(reopened.manifest.projectRevision, 2);
+  app.adoptUnifiedProject(reopened.equipment, reopened.manifest.projectId, reopened.manifest.projectRevision, reopened);
   const third = await app.packUnifiedDinproj(reopened.project, {}, { parseProject });
   assert.equal(third.manifest.projectRevision, 3);
 

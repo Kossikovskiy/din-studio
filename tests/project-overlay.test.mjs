@@ -68,3 +68,21 @@ test('снимок проекта отдаёт графику без обращ�
   assert.equal(model.width, record.mounting.width);
   assert.equal(model.contacts.length, record.contacts.length);
 });
+
+test('одинаковые ID в разных щитах разрешаются на закреплённые ревизии', () => {
+  const { registry } = registryFor('project-multi-board', originalWidth + 10);
+  const another = structuredClone(registry.models[0]);
+  another.revision = 'bbbbbbbbbbbbbbbb';
+  another.width += 20;
+  registry.models.push(another);
+  registry.instances.push({ ...registry.instances[0], documentId: 'board-b', modelRevision: another.revision });
+
+  overlay.setProjectEquipmentOverlay(registry, 'project-multi-board');
+  overlay.setProjectEquipmentDocument('board-a');
+  assert.equal(overlay.projectSnapshot(record.id, 'dev-1').width, originalWidth + 10);
+  overlay.withProjectEquipmentDocument('board-b', () => {
+    assert.equal(overlay.projectSnapshot(record.id, 'dev-1').width, originalWidth + 30);
+  });
+  assert.equal(overlay.projectSnapshot(record.id, 'dev-1').width, originalWidth + 10);
+  overlay.clearProjectEquipmentOverlay();
+});

@@ -139,6 +139,7 @@ pub struct StructureResult {
 }
 
 /// Куда писать: в тот же файл (безопасная условная замена) или в выбранный.
+#[derive(Serialize)]
 pub enum SaveTarget {
     InPlace,
     SaveAs(PathBuf),
@@ -165,7 +166,7 @@ pub struct SaveReport {
 struct Confirmation {
     command_id: String,
     content: String,
-    written: Option<SaveReport>,
+    written: Option<(SaveReport, String)>,
 }
 
 /// Состояние Core до попытки записи: откат после сбоя записи возвращает ядро
@@ -480,29 +481,25 @@ impl CoreSession {
             content_by_id.insert(document.document_id.clone(), document.content.clone());
         }
 
-        let content_fingerprint = documents
-            .iter()
-            .map(|document| {
-                format!(
-                    "{}={}",
-                    document.document_id,
-                    serde_json::to_string(&document.content).unwrap_or_default()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("|");
+        let payload = serde_json::to_vec(&(&documents, &equipment, &target))
+            .map_err(|error| SessionError::new("invalid-content", error.to_string()))?;
+        let content_fingerprint = din_storage::sha256_hex(&payload);
         let retry = self
             .confirmation
             .as_ref()
-            .filter(|previous| previous.command_id == command_id && previous.content == content_fingerprint);
+            .filter(|previous| previous.command_id == command_id);
+        if retry.is_some_and(|previous| previous.content != content_fingerprint) {
+            return Err(SessionError::new("command-id-reused", "Команда уже использована для другого снимка или пути."));
+        }
         // Повторная доставка уже записанной команды не пишет второй файл.
-        if let Some(report) = retry.and_then(|previous| previous.written.as_ref()) {
+        if let Some((report, fingerprint)) = retry.and_then(|previous| previous.written.as_ref()) {
             let still_there = din_storage::open(Path::new(&report.path))
-                .map(|opened| opened.container.manifest.project_revision == report.project_revision)
+                .map(|opened| &opened.fingerprint.sha256 == fingerprint)
                 .unwrap_or(false);
             if still_there {
                 return Ok(report.clone());
             }
+            return Err(SessionError::new("EXTERNAL_CHANGE", "Файл повторённой команды уже изменён."));
         }
         let confirmation = Confirmation {
             command_id: command_id.to_string(),
@@ -552,59 +549,7 @@ impl CoreSession {
                 self.names.insert(id.clone(), document_name(content, id));
             }
 
-            let building_of = building_membership(&self.links());
-            // v3: relations.json — производный индекс принадлежности зданий,
-            // он обязан совпадать с modules, а не со всеми связями Core.
-            let relations = building_relations(&building_of)?;
-            let mut records = Vec::with_capacity(description_after.documents.len());
-            for meta in &description_after.documents {
-                let id = meta.document_id.to_string();
-                let bytes = if let Some(content) = content_by_id.get(&id) {
-                    serde_json::to_vec(content)
-                        .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
-                } else if let Some(record) = self
-                    .opened
-                    .container
-                    .manifest
-                    .documents
-                    .iter()
-                    .find(|record| record.id == id)
-                {
-                    self.opened
-                        .container
-                        .entries
-                        .get(&record.path)
-                        .cloned()
-                        .ok_or_else(|| {
-                            SessionError::new("MANIFEST_INVALID", format!("Нет данных документа {id}."))
-                        })?
-                } else {
-                    let content = self.snapshot_of(&meta.document_id)?;
-                    serde_json::to_vec(&content)
-                        .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
-                };
-                records.push(din_storage::RebuildDocument {
-                    id,
-                    kind: storage_kind(meta.kind),
-                    schema_version: 1,
-                    bytes,
-                });
-            }
-            let project = reconcile_project_json(
-                &self.opened.container,
-                &records,
-                &self.names,
-                &building_of,
-                equipment.as_ref(),
-            )?;
-            let bytes = din_storage::rebuild_with_project(
-                &self.opened.container,
-                container_revision,
-                &records,
-                &relations,
-                project.as_deref(),
-            )
-            .map_err(SessionError::from_diagnostic)?;
+            let bytes = self.rebuild_snapshot(&description_after, &content_by_id, &self.names, equipment.as_ref())?;
             self.persist(target, container_revision, &bytes, guard_after, confirmation)
         })();
 
@@ -625,6 +570,90 @@ impl CoreSession {
                 Err(error)
             }
         }
+    }
+
+    /// Собрать аварийную копию без подтверждения команд и изменения открытого файла.
+    pub fn checkpoint(
+        &self,
+        documents: Vec<SaveDocument>,
+        equipment: Option<Value>,
+    ) -> Result<Vec<u8>, SessionError> {
+        let description = self.describe()?;
+        let mut names = self.names.clone();
+        let mut updates = BTreeMap::new();
+        for document in documents {
+            let id = document.document_id;
+            if !description.documents.iter().any(|meta| meta.document_id.to_string() == id) {
+                return Err(SessionError::new("not-available", format!("Документ {id} не найден.")));
+            }
+            names.insert(id.clone(), document_name(&document.content, &id));
+            if updates.insert(id, document.content).is_some() {
+                return Err(SessionError::new("invalid-arguments", "Повтор документа в локальной копии."));
+            }
+        }
+        self.rebuild_snapshot(&description, &updates, &names, equipment.as_ref())
+    }
+
+    fn rebuild_snapshot(
+        &self,
+        description: &din_core::ProjectDescription,
+        content_by_id: &BTreeMap<String, Value>,
+        names: &BTreeMap<String, String>,
+        equipment: Option<&Value>,
+    ) -> Result<Vec<u8>, SessionError> {
+        let building_of = building_membership(&self.links());
+        // v3: relations.json — производный индекс принадлежности зданий,
+        // он обязан совпадать с modules, а не со всеми связями Core.
+        let relations = building_relations(&building_of)?;
+        let mut records = Vec::with_capacity(description.documents.len());
+        for meta in &description.documents {
+            let id = meta.document_id.to_string();
+            let bytes = if let Some(content) = content_by_id.get(&id) {
+                serde_json::to_vec(content)
+                    .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
+            } else if let Some(record) = self
+                .opened
+                .container
+                .manifest
+                .documents
+                .iter()
+                .find(|record| record.id == id)
+            {
+                self.opened
+                    .container
+                    .entries
+                    .get(&record.path)
+                    .cloned()
+                    .ok_or_else(|| {
+                        SessionError::new("MANIFEST_INVALID", format!("Нет данных документа {id}."))
+                    })?
+            } else {
+                let content = self.snapshot_of(&meta.document_id)?;
+                serde_json::to_vec(&content)
+                    .map_err(|error| SessionError::new("invalid-content", error.to_string()))?
+            };
+            records.push(din_storage::RebuildDocument {
+                id,
+                kind: storage_kind(meta.kind),
+                schema_version: 1,
+                bytes,
+            });
+        }
+        let project = reconcile_project_json(
+            &self.opened.container,
+            &records,
+            names,
+            &building_of,
+            equipment,
+        )?;
+        din_storage::rebuild_with_project(
+            &self.opened.container,
+            self.opened.container.manifest.project_revision,
+            &records,
+            &relations,
+            project.as_deref(),
+        )
+        .map_err(SessionError::from_diagnostic)
     }
 
     /// Записать подтверждённую ревизию в файл по выбранной цели сохранения.
@@ -814,7 +843,7 @@ impl CoreSession {
             state: state.clone(),
         };
         self.confirmation = Some(Confirmation {
-            written: Some(report.clone()),
+            written: Some((report.clone(), self.opened.fingerprint.sha256.clone())),
             ..confirmation
         });
         Ok(report)
@@ -1265,6 +1294,13 @@ fn reconcile_project_json(
         }
     }
 
+    let previous_modules: BTreeMap<_, _> = root.get("modules").and_then(Value::as_array)
+        .into_iter().flatten()
+        .filter_map(|module| Some((module.get("documentId")?.as_str()?, module.as_object()?)))
+        .collect();
+    let previous_documents: BTreeMap<_, _> = container.manifest.documents.iter()
+        .map(|document| (document.id.as_str(), document.path.as_str()))
+        .collect();
     let mut modules = Vec::with_capacity(documents.len());
     let mut instances = Vec::new();
     for record in documents {
@@ -1274,13 +1310,24 @@ fn reconcile_project_json(
             din_storage::DocumentKind::Building => "building",
             din_storage::DocumentKind::Points => "points",
         };
-        let building = building_of.get(id);
-        modules.push(json!({
-            "documentId": id,
-            "kind": kind,
-            "name": names.get(id).cloned().unwrap_or_else(|| id.to_string()),
-            "buildingId": building.map(|building| Value::String(building.clone())).unwrap_or(Value::Null),
-        }));
+        let mut module = previous_modules.get(id).map(|previous| (*previous).clone()).unwrap_or_default();
+        let name = names.get(id).map_or(id, String::as_str);
+        // Старый label реестра может отличаться от title в документе.
+        // Переименование обновляет label, обычное сохранение его сохраняет.
+        let previous_name = module.get("name").and_then(Value::as_str);
+        let keep_name = previous_name.is_some_and(|previous_name| {
+            previous_name == name || previous_documents.get(id)
+                .and_then(|path| container.entries.get(*path))
+                .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+                .is_some_and(|old| document_name(&old, id) == name)
+        });
+        if !keep_name {
+            module.insert("name".into(), json!(name));
+        }
+        module.insert("documentId".into(), json!(id));
+        module.insert("kind".into(), json!(kind));
+        module.insert("buildingId".into(), json!(building_of.get(id)));
+        modules.push(Value::Object(module));
         if record.kind != din_storage::DocumentKind::Board {
             continue;
         }
@@ -1497,6 +1544,46 @@ mod tests {
         assert_eq!(opened.document["project"]["title"], "Черновик");
         assert_eq!(opened.document["extensions"], json!({}));
         assert!(!session.state().dirty);
+    }
+
+    #[test]
+    fn checkpoint_preserves_structure_and_leaves_live_revisions_and_source_untouched() {
+        let (_dir, path) = fixture();
+        let source = std::fs::read(&path).unwrap();
+        let (mut session, opened) = open(&path);
+        let created = session
+            .create_document(CoreKind::Building, "Здание A", None, None, "checkpoint-building")
+            .unwrap();
+        let before = session.state();
+        let mut content = opened.document;
+        content["project"]["title"] = json!("Аварийная копия");
+        let checkpoint = session
+            .checkpoint(vec![SaveDocument { document_id: opened.document_id, content }], None)
+            .unwrap();
+        let verified = din_storage::verify(&checkpoint).unwrap();
+        assert_eq!(verified.manifest.project_revision, before.project_revision + 1);
+        assert!(verified.manifest.documents.iter().any(|record|
+            Some(&record.id) == created.document_id.as_ref()));
+        assert_eq!(session.state().project_revision, before.project_revision);
+        assert_eq!(session.state().dirty, before.dirty);
+        assert_eq!(std::fs::read(&path).unwrap(), source);
+    }
+
+    #[test]
+    fn clean_save_copy_then_save_keeps_core_and_disk_in_step() {
+        let (dir, path) = fixture();
+        let (mut session, _) = open(&path);
+        let first = session.save(vec![], None, "clean-save", SaveTarget::InPlace).unwrap();
+        let destination = dir.path().join("copy.dinproj");
+        let error = session.save(vec![], None, "clean-save", SaveTarget::SaveAs(destination.clone())).unwrap_err();
+        assert_eq!(error.code, "command-id-reused");
+        assert!(!destination.exists());
+        let copy = session.save(vec![], None, "clean-copy", SaveTarget::SaveAs(destination)).unwrap();
+        let latest = session.save(vec![], None, "clean-copy-save", SaveTarget::InPlace).unwrap();
+        assert_eq!(copy.project_revision, first.project_revision + 1);
+        assert_eq!(latest.project_revision, copy.project_revision + 1);
+        assert_eq!(din_storage::open(Path::new(&latest.path)).unwrap().container.manifest.project_revision,
+            session.state().project_revision);
     }
 
     // ALPHA8-J2-C-FIX · FIX-002: реестр оборудования проекта должен доходить до
