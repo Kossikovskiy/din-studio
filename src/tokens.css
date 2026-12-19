@@ -1,0 +1,128 @@
+/* DIN Studio · Powder Precision · Matcha Dew · ALPHA8-UX-I-POLISH */
+
+:root {
+  /* --- Нейтральная основа ---------------------------------------------- */
+  --pp-bg:                    #FAFBF5;
+  --pp-surface:               #F0F2E9;
+  --pp-surface-raised:        #FFFFFF; /* карточки, инспектор */
+  --pp-surface-sunken:        #EEF0E8; /* утопленные области */
+  --pp-border:                #D9DED2;
+  --pp-border-control:        #858E7D;
+  --pp-border-strong:         #6D7D62;
+
+  /* --- Текст ------------------------------------------------------------ */
+  --pp-text:                  #252C23;
+  --pp-text-secondary:        #4E5949;
+  --pp-text-tertiary:         #586351;
+  --pp-text-disabled:         #818B7C; /* неактивные (исключение WCAG) */
+  --pp-text-on-accent:        #FFFFFF;
+
+  /* --- Matcha Dew (акцент) ------------------------------------------ */
+  --pp-accent-50:             #F5F7ED;
+  --pp-accent-100:            #EAF0E2; /* hover-фон */
+  --pp-accent-200:            #E4EBDD;
+  --pp-accent-300:            #DCE4C6; /* active-фон */
+  --pp-accent-400:            #A7B892;
+  --pp-accent-500:            #6D7D62;
+  --pp-accent-600:            #5A6B50;
+  --pp-accent-700:            #5F7154;
+  --pp-accent-800:            #4D6044;
+  --pp-accent-900:            #3F5139;
+
+  /* --- Семантика (только статусы; зелёный здесь и в логотипе) ----------- */
+  --pp-success:               #4A6545;
+  --pp-success-bg:            #E7EFE3;
+  --pp-warning:               #9A5B00;
+  --pp-warning-bg:            #FFF6E5;
+  --pp-error:                 #B42318;
+  --pp-error-bg:              #FDECEA;
+  --pp-info:                  #3B6EA5;
+  --pp-info-bg:               #EAF1F8;
+
+  /* --- Логотип (исключение: фирменный зелёный) -------------------------- */
+  --pp-brand-mark:            #5F7154;
+  --pp-brand-ink:             #5F7154;
+
+  /* --- Типографика ------------------------------------------------------ */
+  --pp-font-sans:             "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --pp-font-mono:             Consolas, "Cascadia Mono", "Courier New", monospace;
+  --pp-fs-2xs:                10px;
+  --pp-fs-xs:                 11px;
+  --pp-fs-sm:                 12px;
+  --pp-fs-md:                 13px;
+  --pp-fs-lg:                 14px;
+  --pp-fs-xl:                 20px;
+  --pp-fs-2xl:                25px;
+  --pp-lh-tight:              1.25;
+  --pp-lh-normal:             1.45;
+  --pp-fw-regular:            400;
+  --pp-fw-medium:             600;
+  --pp-fw-bold:               700;
+  --pp-tracking-caps:         .06em;
+
+  /* --- Отступы (4-основа) ---------------------------------------------- */
+  --pp-space-1:               4px;
+  --pp-space-2:               8px;
+  --pp-space-3:               12px;
+  --pp-space-4:               16px;
+  --pp-space-5:               24px;
+  --pp-space-6:               32px;
+
+  /* --- Радиусы ---------------------------------------------------------- */
+  --pp-radius-xs:             2px;
+  --pp-radius-sm:             4px;
+  --pp-radius-md:             6px;
+  --pp-radius-lg:             8px;
+
+  /* --- Размеры (компакт) ----------------------------------------------- */
+  --pp-control-h:             32px;
+  --pp-control-h-sm:          28px;
+  --pp-row-tree:              33px;
+  --pp-row-table:             32px;
+  --pp-topbar-h:              46px;
+  --pp-toolbar-h:             40px;
+  --pp-statusbar-h:           27px;
+  --pp-rail-w:                176px;
+  --pp-tree-w:                296px;
+  --pp-inspector-w:           336px;
+  --pp-canvas-min:            720px;
+  --pp-icon-sm:               14px;
+  --pp-icon-md:               16px;
+  --pp-icon-lg:               20px;
+  --pp-icon-stroke:           1.5px;
+  --pp-module-w:              40px;
+  --pp-focus-ring: 0 0 0 2px var(--pp-surface-raised), 0 0 0 4px var(--pp-accent-700);
+  --pp-ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* --- Тени и длительности (исправлено: были вне :root) ----------------- */
+  --pp-shadow-1: 0 1px 2px rgba(37, 44, 35, .06);
+  --pp-shadow-2: 0 4px 14px rgba(37, 44, 35, .10);
+  --pp-duration-fast: 80ms;
+  --pp-duration: 140ms;
+}
+
+/* ALPHA8-UX-H-FIX (H-01): плотность применяется к корню документа и к оболочке.
+   Оболочка ставит атрибут на .shell-app, а App дублирует его на :root,
+   чтобы правило действовало и для порталов редактора. */
+:root[data-density=comfortable],
+[data-density=comfortable] {
+  --pp-control-h: 36px;
+  --pp-control-h-sm: 32px;
+  --pp-row-tree: 40px;
+  --pp-row-table: 40px;
+  --pp-space-3: 16px;
+  --pp-space-4: 24px;
+}
+
+@media (max-width: 1599px) {
+  :root { --pp-rail-w: 160px; --pp-tree-w: 264px; --pp-inspector-w: 312px; }
+}
+@media (max-width: 1279px) {
+  :root { --pp-rail-w: 64px; --pp-tree-w: 240px; --pp-inspector-w: 300px; --pp-canvas-min: 420px; }
+}
+@media (max-width: 1023px) {
+  :root { --pp-rail-w: 56px; --pp-tree-w: 0px; --pp-inspector-w: 0px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --pp-duration-fast: 0ms; --pp-duration: 0ms; }
+}

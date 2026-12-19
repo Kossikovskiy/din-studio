@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Внешние публичные модели (скачиваются tools/fetch-models.mjs), не коммитим.
+fixtures/external/
+*.local
+.DS_Store

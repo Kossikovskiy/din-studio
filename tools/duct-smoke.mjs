@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { existsSync } from 'node:fs';
+
+const executablePath=process.env.CHROME_PATH || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe'].find(existsSync);
+const browser=await chromium.launch({executablePath,headless:true});
+try {
+  const page=await browser.newPage({viewport:{width:1500,height:950}});
+  await page.goto(new URL('../dist/index.html',import.meta.url).href);
+  await page.getByText('Открыть пример',{exact:true}).click();
+  const wire=page.locator('[data-wire="demo-wire"].wire-target');
+  page.setDefaultTimeout(3500);
+  const before=await wire.getAttribute('d');
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const field=name=>page.getByLabel(name,{exact:true});
+  const ducts=page.locator('[data-mount-kind="duct"]');
+  const surface=ducts.locator('[data-mount-surface]');
+  await click('Добавить кабельный канал');
+  await field('Ширина канала, мм').fill('120');
+  await field('Высота канала, мм').fill('20');
+  await click('Создать канал');
+  await surface.waitFor();
+  assert.equal(await surface.getAttribute('width'),'120');
+  await click('Повернуть на 90°');
+  assert.equal(await field('Ширина канала, мм').inputValue(),'20');
+  assert.equal(await field('Высота канала, мм').inputValue(),'120');
+  await field('Высота канала, мм').fill('105');
+  await field('Высота канала, мм').press('Enter');
+  await page.waitForTimeout(100);
+  assert.equal(await surface.getAttribute('width'),'105');
+  const box=await surface.boundingBox();
+  assert.ok(box.height>box.width);
+  const x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+20,y+10,{steps:5});
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  assert.ok((await surface.boundingBox()).x>box.x+15);
+  await click('Дублировать элемент');
+  assert.equal(await ducts.count(),2);
+  page.on('dialog',dialog=>dialog.accept());
+  await click('Удалить элемент');
+  assert.equal(await ducts.count(),1);
+  for(const [key,n] of [['z',2],['y',1]]){
+    await page.keyboard.press('Control+'+key);
+    await page.waitForTimeout(100);
+    assert.equal(await ducts.count(),n);
+  }
+  assert.equal(await wire.getAttribute('d'),before);
+  const geometry=await surface.evaluate(n=>n.parentElement.getAttribute('transform'));
+  await page.waitForTimeout(500);
+  await page.reload();
+  await click('Восстановить проект');
+  await surface.waitFor();
+  assert.equal(await surface.evaluate(n=>n.parentElement.getAttribute('transform')),geometry);
+  assert.equal(await surface.getAttribute('width'),'105');
+  assert.equal(await wire.getAttribute('d'),before);
+  console.log('DIN-0011C OK');
+} finally { await browser.close(); }

@@ -4,7 +4,7 @@ import terminalCatalogData from './terminal-catalog.json';
 export type Point = { x: number; y: number };
 export type Side = 'top' | 'bottom';
 export type Endpoint = { device: string; side: Side; pole: number; contactId?: string };
-export type Device = Point & { id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[]; terminalPorts?:TerminalPortLayout };
+export type Device = Point & { layoutGroup?:string; id: string; model: string; label: string; notes: string; layerId?: string; frame?:FrameConfig; bus?:BusConfig; cross?:CrossConfig; assembly?:string; terminalExtras?:TerminalExtra[]; terminalPorts?:TerminalPortLayout; mountId?:string };
 export type Layer = { id: string; name: string; parentId?: string; hidden: boolean; locked: boolean; exclude: boolean };
 export type Guide = { id: string; axis: 'x' | 'y'; position: number };
 export type BusKind='bar'|'comb';
@@ -17,6 +17,23 @@ export type FrameConfig={width:number;height:number;standWidth:number;standInset
 export const defaultFrame:FrameConfig={width:660,height:1660,standWidth:30,standInset:8,standTop:8,standBottom:8,railLeft:30,railRight:16,rails:[80,230,380,530,680,880,1030,1210,1600].map((y,i)=>({id:'rail-'+(i+1),y,height:35}))};
 export type PanelConfig = { modulesPerRail: number; totalModules: number; rows: number; moduleWidth: number; rowSpacing: number; frameGap: number };
 export const defaultPanel: PanelConfig = { modulesPerRail: 12, totalModules: 72, rows: 3, moduleWidth: 18, rowSpacing: 125, frameGap: 50 };
+/** Внешние габариты шкафа в миллиметрах. Внутренние размеры и характеристики
+ *  производителя не выводятся из этих полей. */
+export type CabinetMount = 'din' | 'panel' | 'combined';
+export type CabinetConfig = { name: string; width: number; height: number; depth: number; mount: CabinetMount };
+export const cabinetMountLabels: Record<CabinetMount, string> = { din: 'DIN-рейки', panel: 'Монтажная панель', combined: 'Комбинированный' };
+export const defaultCabinet: CabinetConfig = { name: 'Новый шкаф', width: 1000, height: 1600, depth: 400, mount: 'din' };
+/** Монтажный элемент — фоновая панель, отдельная рейка или кабельный канал.
+ *  Это не фигура каталога: элемент не занимает DIN-слот и не участвует в ведомости.
+ *  У канала width и height — габарит на плане; направление определяется длинной
+ *  стороной и не хранится в отдельном поле. Оборудование к каналу не привязывается
+ *  и вместе с ним не перемещается. */
+export type MountKind = 'panel' | 'rail' | 'duct';
+export type MountElement = { id: string; kind: MountKind; name: string; x: number; y: number; width: number; height: number };
+export const mountKindLabels: Record<MountKind, string> = { panel: 'Монтажная панель', rail: 'DIN-рейка', duct: 'Кабельный канал' };
+/** Условная толщина дорожки рейки на чертеже, как у существующих рам (35 мм).
+ *  Не является заявленным габаритом или характеристикой изделия. */
+export const RAIL_HEIGHT = 35;
 export const defaultLayer: Layer = { id: 'base', name: 'Основной', hidden: false, locked: false, exclude: false };
 export const FREE_LIMIT = 100000;
 export type PanelPart = { kind: 'case'|'frame'|'rail'|'cover'|'door'; x: number; y: number; width: number; height: number };
@@ -29,7 +46,7 @@ export function generatePanel(c: PanelConfig): { width:number; height:number; ra
 }
 export function layerFlag(project:Project,id:string|undefined,flag:'hidden'|'locked'|'exclude'):boolean { let layer=project.layers?.find(l=>l.id===(id??'base'));const seen=new Set<string>();while(layer&&!seen.has(layer.id)){if(layer[flag])return true;seen.add(layer.id);layer=project.layers?.find(l=>l.id===layer!.parentId);}return false; }
 export function visibleDevice(project:Project,device:Device){return !layerFlag(project,device.layerId,'hidden');}
-export function visibleWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'hidden')&&[wire.from.device,wire.to.device].every(id=>{const d=project.devices.find(item=>item.id===id);return !!d&&visibleDevice(project,d);});}
+export function visibleWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'hidden')&&[wire.from.device,wire.to.device].every(id=>{const d=project.devices.find(item=>item.id===id);return !!d&&(wire.layerId==='din-wires'||visibleDevice(project,d));});}
 export function includedWire(project:Project,wire:Wire){return !layerFlag(project,wire.layerId,'exclude');}
 export type WireKind='power'|'twisted'|'interface';
 export type MarkMode='none'|'number'|'text'|'endpoint';
@@ -63,12 +80,27 @@ export function ferruleSummary(wires:Wire[]){const counts=new Map<string,number>
 export function validateWireStyle(v:unknown):WireStyle{if(!isRecord(v))throw new Error('Некорректные настройки провода.');const s={...defaultWireStyle,...v} as WireStyle;const options:Record<string,string[]>={phaseMode:['manual','auto',...phases],kind:['power','twisted','interface'],labelMode:['none','number','text','endpoint'],ferruleMode:['auto','manual'],ferruleSystem:['KVT','IEK','custom'],ferruleColorMode:['manual','palette'],ferruleEnds:['both','start','end','none'],sectionMode:['manual','profile']};for(const [k,allowed] of Object.entries(options))if(!allowed.includes(String(s[k as keyof WireStyle])))throw new Error('Некорректный параметр провода.');for(const [k,min,max] of [['laneSpacing',1,30],['lineWidth',1,30],['rounding',0,100],['markWidth',1,30],['startOffset',0,100],['endOffset',0,100],['doubleWidth',1,30],['guideDistanceX',0,10000],['guideDistanceY',0,10000],['ferruleSection',0.01,1000]] as const)if(!inRange(s[k],min,max))throw new Error('Параметр провода вне диапазона.');for(const k of ['withIndex','doubleFerrule','guideX','guideY'] as const)if(typeof s[k]!=='boolean')throw new Error('Некорректный переключатель провода.');for(const k of ['markColor','ferruleColor'] as const)if(typeof s[k]!=='string'||!/^#[0-9a-f]{6}$/i.test(s[k]))throw new Error('Некорректный цвет.');if(typeof s.labelText!=='string'||typeof s.separator!=='string')throw new Error('Некорректная маркировка.');return {...s,labelText:s.labelText.slice(0,100),separator:s.separator.slice(0,8)};}
 export function validateWireDraft(raw:unknown):WireDraft{if(!isRecord(raw))throw new Error('Некорректный профиль провода.');const d={...defaultWireDraft,...raw} as WireDraft;if(!isRecord(d.phaseColors))throw new Error('Некорректная палитра фаз.');d.phaseColors={...defaultPhaseColors,...d.phaseColors};if(!phases.every(p=>wireColors.some(c=>c.value===d.phaseColors[p])))throw new Error('Некорректная палитра фаз.');if(!wireColors.some(c=>c.value===d.color)||!sections.includes(d.section)||!wireColors.some(c=>c.value===d.pairColor)||!['single','pair'].includes(d.pairMode)||typeof d.interfaceName!=='string'||!Array.isArray(d.conductors)||d.conductors.length<1||d.conductors.length>12||!d.conductors.every(c=>wireColors.some(x=>x.value===c))||!Array.isArray(d.profileRules)||d.profileRules.length>100||!d.profileRules.every(r=>isRecord(r)&&['B','C','D'].includes(String(r.curve))&&inRange(r.maxCurrent,0.01,10000)&&sections.includes(r.section as number)))throw new Error('Некорректный профиль провода.');if(!Array.isArray(d.ferrulePalette)||d.ferrulePalette.length>150||!d.ferrulePalette.every(r=>isRecord(r)&&['KVT','IEK','custom'].includes(String(r.system))&&sections.includes(r.section as number)&&typeof r.color==='string'&&/^#[0-9a-f]{6}$/i.test(r.color)))throw new Error('Некорректная таблица цветов наконечников.');return {...d,interfaceName:d.interfaceName.slice(0,80),style:validateWireStyle(d.style)};}
 
-export type Project = { format: 'panel-workbench'; version: 4; wireDefaults?:WireDraft; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig };
+export type Project = { format: 'panel-workbench'; version: 4; wireDefaults?:WireDraft; customFigures: CustomFigure[]; title: string; devices: Device[]; wires: Wire[]; layout?: 'expanded'|'free'|'panel'|'cabinet'; layers: Layer[]; guides: Guide[]; panel?:PanelConfig; cabinet?:CabinetConfig; mounts?:MountElement[] };
 
 export const enclosure = { width: 352, height: 236, rails: [76, 158], left: 30, pitch: 18 };
 const expandedEnclosure = { width: equipmentLibrary.page.width, height: equipmentLibrary.page.height, rails: [], left: 4, pitch: 18 };
-export function projectEnclosure(project: Project):Enclosure { if(project.layout==='free')return {width:1000,height:700,rails:[],left:0,pitch:18,free:true};if(project.layout==='panel'&&project.panel){const p=generatePanel(project.panel);return {width:p.width,height:p.height,rails:p.rails,left:40,pitch:project.panel.moduleWidth,panelParts:p.parts};} return project.layout === 'expanded' ? expandedEnclosure : enclosure; }
-type Enclosure = typeof enclosure & {free?:boolean;panelParts?:PanelPart[]};
+/** Рейки корпуса берутся из уже размещённых в проекте реек/рам: новые
+ *  внутренние размеры и позиции не выдумываются. */
+export function railMountPositions(project:Project):number[]{
+  return [...new Set((project.mounts??[]).filter(m=>m.kind==='rail').map(m=>Math.round((m.y+m.height/2)*1000)/1000))].sort((a,b)=>a-b);
+}
+export function cabinetRailPositions(project:Project):number[]{
+  const found:number[]=[];
+  for(const d of project.devices){
+    const model=deviceModel(d);
+    if(!model)continue;
+    if(d.frame&&model.name){for(const rail of d.frame.rails)found.push(Math.round((d.y+rail.y)*1000)/1000);continue;}
+    if(!model.contacts.length&&/^DIN[\s-]?рейка/i.test(model.name))found.push(Math.round((d.y+model.height/2)*1000)/1000);
+  }
+  return [...new Set([...found,...railMountPositions(project)])].sort((a,b)=>a-b);
+}
+export function projectEnclosure(project: Project):Enclosure { const added=railMountPositions(project);if(project.layout==='free')return {width:1000,height:700,rails:added,left:0,pitch:18,free:true};if(project.layout==='cabinet'&&project.cabinet){const c=project.cabinet;return {width:c.width,height:c.height,rails:c.mount==='panel'?added:cabinetRailPositions(project),left:30,pitch:18,cabinet:c,tolerant:true};}if(project.layout==='panel'&&project.panel){const p=generatePanel(project.panel);return {width:p.width,height:p.height,rails:p.rails,left:40,pitch:project.panel.moduleWidth,panelParts:p.parts};} const base=project.layout === 'expanded' ? expandedEnclosure : enclosure;return added.length?{...base,rails:[...base.rails,...added]}:base; }
+type Enclosure = typeof enclosure & {free?:boolean;panelParts?:PanelPart[];cabinet?:CabinetConfig;tolerant?:boolean};
 export const wireColors = [
   { value: '#6651df', label: 'Фиолетовый' }, { value: '#2568cc', label: 'Синий' },
   { value: '#c15324', label: 'Коричневый' }, { value: '#287644', label: 'Зелёный' },
@@ -81,11 +113,14 @@ export type Contact = Point & { side: Side; name: string; id?:string; role?:'inp
 export type SnapPoint = Point & {id:string; name:string; compatibility:string};
 export type SnapLine = {id:string; name:string; axis:'x'|'y'; position:number; from:number; to:number; compatibility:string};
 export type FigureVariant = {id:string; name:string; code:string; parameters:string; svg?:string; attributes?:Record<string,string>};
-export type CustomFigure = {id:string;name:string;brand:string;series:string;category:string;code:string;prefix:string;width:number;height:number;svg:string;source:string;license:string;contacts:Contact[];snapPoints:SnapPoint[];snapLines:SnapLine[];variants:FigureVariant[];attributes?:Record<string,string>;graphic?:boolean};
+export type CustomFigure = {id:string;name:string;brand:string;series:string;category:string;code:string;prefix:string;width:number;height:number;svg:string;source:string;license:string;contacts:Contact[];snapPoints:SnapPoint[];snapLines:SnapLine[];variants:FigureVariant[];attributes?:Record<string,string>;graphic?:boolean;din?:boolean};
 export const contactId=(model:Model,side:Side,pole:number)=>contactsOn(model,side)[pole]?.id??`${side}:${pole}`;
 export type Model = {
   id: string; name: string; category: string; code: string; width: number; height: number; prefix: string;
   contacts: Contact[]; graphic?: boolean; basic?: { poles: number; cap: string; bar: string };
+  // Явный признак монтажа на DIN-рейку: единственный источник и для прилипания,
+  // и для занятости слота (railMounted). Для графики без флага — false.
+  din?: boolean;
   customId?:string; familyId?:string; attributes?:Record<string,string>; brand?:string; series?:string; variantName?:string; parameters?:string; source?:string; snapPoints?:SnapPoint[]; snapLines?:SnapLine[];
   artwork?: Point & { image: string; width: number; height: number };
 };
@@ -177,10 +212,10 @@ export function validateFigure(v:unknown):CustomFigure {
  const snapPoints=v.snapPoints.map(c=>{if(!isRecord(c)||!safeId(c.id)||!inRange(c.x,0,width)||!inRange(c.y,0,height))throw new Error('Некорректная точка привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),x:c.x,y:c.y};});unique(snapPoints);
  const snapLines=v.snapLines.map(c=>{if(!isRecord(c)||!safeId(c.id)||(c.axis!=='x'&&c.axis!=='y')||!inRange(c.position,0,c.axis==='x'?width:height)||!inRange(c.from,0,c.axis==='x'?height:width)||!inRange(c.to,c.from,c.axis==='x'?height:width))throw new Error('Некорректная линия привязки.');return {id:String(c.id),name:safeText(c.name),compatibility:safeText(c.compatibility),axis:c.axis as 'x'|'y',position:c.position,from:c.from,to:c.to};});unique(snapLines);
  const variants=v.variants.map(c=>{if(!isRecord(c)||!safeId(c.id)||!safeText(c.name)||!safeText(c.code))throw new Error('Вариант требует названия и артикула.');return {id:String(c.id),name:safeText(c.name),code:safeText(c.code),parameters:safeText(c.parameters,300),...(c.svg?{svg:validateSvg(c.svg)}:{}),...(c.attributes!==undefined?{attributes:validateAttributes(c.attributes)}:{})};});unique(variants);if(new Set(variants.map(v=>v.code.toLowerCase())).size!==variants.length)throw new Error('Повтор артикула варианта.');
- return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants,...(v.graphic===true?{graphic:true}:{}),...(v.attributes!==undefined?{attributes:validateAttributes(v.attributes)}:{})};
+ return {id:String(v.id),name:safeText(v.name),brand:safeText(v.brand),series:safeText(v.series),category:safeText(v.category)||'Свои фигуры',code:safeText(v.code),prefix:safeText(v.prefix,10)||'X',width,height,svg,source:safeText(v.source,500),license:safeText(v.license,500),contacts,snapPoints,snapLines,variants,...(v.graphic===true?{graphic:true}:{}),...(typeof v.din==='boolean'?{din:v.din}:{}),...(v.attributes!==undefined?{attributes:validateAttributes(v.attributes)}:{})};
 }
 export function figureModelIds(f:CustomFigure){return [f.id,...f.variants.map(v=>`${f.id}--${v.id}`)];}
-function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.graphic?{graphic:true}:{}),...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
+function figureModels(f:CustomFigure,custom:boolean):Model[]{const make=(variant?:FigureVariant):Model=>({id:variant?`${f.id}--${variant.id}`:f.id,...(custom?{customId:f.id}:{}),familyId:f.id,...(f.graphic?{graphic:true}:{}),...(typeof f.din==='boolean'?{din:f.din}:{}),...(f.attributes||variant?.attributes?{attributes:{...f.attributes,...variant?.attributes}}:{}),name:variant?`${f.name} · ${variant.name}`:f.name,category:f.category,code:variant?.code??f.code,width:f.width,height:f.height,prefix:f.prefix,contacts:f.contacts,brand:f.brand,series:f.series,variantName:variant?.name,parameters:variant?.parameters,source:f.source,snapPoints:f.snapPoints,snapLines:f.snapLines,artwork:{x:0,y:0,width:f.width,height:f.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(variant?.svg??f.svg)}});return [make(),...f.variants.map(make)];}
 const sameFigure=(a:CustomFigure,b:CustomFigure)=>JSON.stringify(a)===JSON.stringify(b);
 export function stripEmbeddedDuplicates(figures:CustomFigure[]){return figures.filter(f=>{const built=embeddedFigures.get(f.id);return !built||!sameFigure(built,f);});}
 function terminalRoutingAnchors(m:Model):Model{const known:Record<string,number>={'plc-jxb-st-1.5':2,'plc-jxb-st-1.5-pen':2,'plc-jxb-st-1.5-3':3,'plc-jxb-st-1.5-4':4,'plc-jxb-st-2.5-3':3,'plc-jxb-st-2.5-4':4};const n=known[m.code.toLowerCase()];if(!n||m.contacts.length||catalogBrand(m)!=='EKF')return m;return {...m,parameters:'Условные точки подключения, не координаты отверстий; число выводов по каталогу EKF',contacts:Array.from({length:n},(_,i)=>({id:'routing-'+(i+1),name:String(i+1),side:i<Math.floor(n/2)?'top':'bottom',x:m.width/2,y:i<Math.floor(n/2)?i*7:m.height-(n-1-i)*7}))};}
@@ -239,7 +274,12 @@ function applyTerminalVisual(m:Model):Model{
  const v=terminalVisuals.get(m.id);if(!v)return m;
  return {...m,parameters:v.portHints?'Фронтальная CAD-проекция; для новых экземпляров доступна разметка центров вводов.':'Фронтальная проекция официальной CAD-геометрии. Точки подключения сохранены из модели редактора; сверка отверстий отдельно.',attributes:{...m.attributes,'Графика':'Локальная проекция STEP; цвет условный','Источник визуала':v.source,'CAD W/L':v.cadWidth.toFixed(3)+' × '+v.cadLength.toFixed(3)+' мм','Права визуала':v.license},artwork:{x:0,y:0,width:m.width,height:m.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(v.svg)}};
 }
-function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
+let catalogRevisionToken=0;
+/** ALPHA8-J2-A: дешёвая ревизия каталога. Растёт при каждом функциональном
+ *  изменении каталога (фигуры, CAD-визуалы) — все изменения идут через resetCatalog.
+ *  Потребители (единая библиотека) читают число вместо вычисления подписи. */
+export function catalogRevision():number{return catalogRevisionToken;}
+function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);catalogRevisionToken++;}
 export function setCustomFigures(figures:CustomFigure[]){resetCatalog(stripEmbeddedDuplicates(figures).flatMap(f=>figureModels(f,true)));}
 export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>3000)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>protectedIds.has(id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
 export function registerEmbeddedFigures(text:string){const figures=importFigureLibrary(text);const models=figures.flatMap(f=>figureModels(f,false));embeddedFigures.clear();for(const f of figures)embeddedFigures.set(f.id,f);embeddedModels=models;resetCatalog([]);}
@@ -265,7 +305,17 @@ export function prepareFigureImport(files:FigurePackageFile[],existing:CustomFig
 }
 export function exportFigureLibrary(figures:CustomFigure[]){return JSON.stringify({format:'panel-workbench-figures',version:1,figures},null,2);}
 const neutralModelId=(id:string)=>id.replace(/^glaydino-/, 'visio-');
-export function getModel(id: string) { return catalogById.get(neutralModelId(id)); }
+// Проектный overlay подключается без импорта: иначе загрузчик модели в Node
+// (data: URL) не смог бы разрешить относительный модуль. Пока overlay не
+// установлен, поведение каталога прежнее.
+let projectModelResolver: ((id: string, instanceId?: string) => Model | null) | null = null;
+export function setProjectModelResolver(resolver: ((id: string, instanceId?: string) => Model | null) | null) {
+  projectModelResolver = resolver;
+}
+export function getModel(id: string, instanceId?: string) {
+  // Снимок открытого проекта приоритетен; overlay не меняет общий каталог.
+  return (projectModelResolver ? projectModelResolver(id, instanceId) : null) ?? catalogById.get(neutralModelId(id));
+}
 export function catalogBrand(model:Model):string{
  const text=((model.brand??'')+' '+model.name+' '+(model.series??'')).toLowerCase();
  for(const [canonical,aliases] of [['Systeme Electric',['systeme electric','systeme9','city9']],['Schneider Electric',['schneider electric','schneider']],['Wiren Board',['wirenboard','wiren board']],['Mean Well',['mean well','meanwell']],['EKF',['ekf']],['IEK',['iek']],['ABB',['abb']],['DKC',['dkc']],['WAGO',['wago']],['Legrand',['legrand']],['Chint',['chint']],['Welrok',['welrok']],['Innel',['innel']],['Стример',['стример']]] as [string,string[]][])if(aliases.some(a=>text.includes(a)))return canonical;
@@ -291,13 +341,144 @@ export function catalogType(model:Model):string{
  if(t.includes('щит')||t.includes('шкаф')||t.includes('рама')||t.includes('din-рейк'))return 'Корпуса и монтаж';
  return model.category||'Прочее';
 }
-export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m&&d.terminalPorts?{...m,contacts:deviceTerminalContacts(d,m)}:m;}
+export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model,d.id);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m&&d.terminalPorts?{...m,contacts:deviceTerminalContacts(d,m)}:m;}
 export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
 export function uid() { return globalThis.crypto?.randomUUID?.()??`id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
+export function editorLayers():Layer[]{
+  return [['base','Автоматика'],['din-case','Щит'],['din-ducts','Кабельные каналы'],['din-wires','Провода']]
+    .map(([id,name])=>({...defaultLayer,id,name}));
+}
+export function mountLayer(kind:MountKind){return kind==='duct'?'din-ducts':'din-case';}
 export function blankProject(title = 'Новый щит', layout?: Project['layout']): Project {
-  return { format: 'panel-workbench', version: 4, title, customFigures:[], devices: [], wires: [], layers:[{...defaultLayer}],guides:[], ...(layout && { layout }) };
+  return { format: 'panel-workbench', version: 4, title, customFigures:[], devices: [], wires: [], layers:editorLayers(),guides:[], ...(layout && { layout }) };
+}
+export function validateCabinet(raw:unknown):CabinetConfig{
+  if(!isRecord(raw))throw new Error('Некорректные параметры шкафа.');
+  const name=typeof raw.name==='string'?raw.name.trim():'';
+  if(!name||name.length>100)throw new Error('Укажите наименование шкафа (до 100 символов).');
+  if(!inRange(raw.width,100,5000)||!inRange(raw.height,100,5000)||!inRange(raw.depth,10,2000))throw new Error('Размеры шкафа должны быть в пределах: ширина и высота 100–5000 мм, глубина 10–2000 мм.');
+  if(!['din','panel','combined'].includes(String(raw.mount)))throw new Error('Неизвестный тип монтажа.');
+  return {name,width:Math.round(raw.width*10)/10,height:Math.round(raw.height*10)/10,depth:Math.round(raw.depth*10)/10,mount:raw.mount as CabinetMount};
+}
+export function newCabinetProject(raw:unknown,base?:Project):Project{
+  const cabinet=validateCabinet(raw);
+  return {...blankProject(cabinet.name,'cabinet'),customFigures:base?.customFigures??[],...(base?.wireDefaults?{wireDefaults:base.wireDefaults}:{}),cabinet};
+}
+/** Оборудование, вышедшее за внешние габариты после уменьшения корпуса. */
+export function cabinetOverflow(project:Project,cabinet:CabinetConfig=project.cabinet??defaultCabinet):Device[]{
+  return project.devices.filter(d=>{const model=deviceModel(d);return !!model&&(d.x< -1e-6||d.y< -1e-6||d.x+model.width>cabinet.width+1e-6||d.y+model.height>cabinet.height+1e-6);});
+}
+/** Меняет только параметры корпуса: фигуры, провода и их ID остаются прежними. */
+export function changeCabinet(project:Project,raw:unknown):{project:Project;outside:Device[]}{
+  if(project.layout!=='cabinet'||!project.cabinet)throw new Error('В проекте нет шкафа с размерами.');
+  const cabinet=validateCabinet(raw),title=project.title===project.cabinet.name?cabinet.name:project.title;
+  const next={...project,cabinet,title};
+  return {project:next,outside:cabinetOverflow(next)};
+}
+
+// --- Монтажные панели и отдельные DIN-рейки -------------------------------
+// Панель и рейка — фоновые элементы проекта, а не каталожные фигуры: они не
+// занимают DIN-слоты, не попадают в ведомость и не меняют IDs оборудования.
+export function projectMounts(project:Project):MountElement[]{return project.mounts??[];}
+const roundMm=(value:number)=>Math.round(value*10)/10;
+function assertMountBounds(project:Project,mount:MountElement){
+  if(mount.x< -FREE_LIMIT||mount.y< -FREE_LIMIT||mount.x+mount.width>FREE_LIMIT||mount.y+mount.height>FREE_LIMIT)throw new Error('Монтажный элемент выходит за границы холста.');
+  const board=projectEnclosure(project);
+  if(!board.free&&(mount.x<0||mount.y<0||mount.x+mount.width>board.width||mount.y+mount.height>board.height))throw new Error('Монтажный элемент выходит за монтажное поле.');
+}
+export function validateMount(raw:unknown):MountElement{
+  if(!isRecord(raw)||!['panel','rail','duct'].includes(String(raw.kind)))throw new Error('Неизвестный тип монтажного элемента.');
+  const kind=String(raw.kind) as MountKind,name=typeof raw.name==='string'?raw.name.trim():'';
+  if(!name||name.length>100)throw new Error('Укажите наименование монтажного элемента (до 100 символов).');
+  if(!inRange(raw.x,-FREE_LIMIT,FREE_LIMIT)||!inRange(raw.y,-FREE_LIMIT,FREE_LIMIT)||!inRange(raw.width,10,5000))throw new Error('Проверьте координаты и размеры монтажного элемента.');
+  const height=kind==='rail'?RAIL_HEIGHT:raw.height;
+  if(!inRange(height,10,5000))throw new Error('Проверьте высоту монтажного элемента.');
+  return {id:safeId(raw.id)?String(raw.id):uid(),kind,name,x:roundMm(raw.x),y:roundMm(raw.y),width:roundMm(raw.width),height:roundMm(height)};
+}
+export function parseMount(raw:unknown):MountElement{
+  if(!isRecord(raw)||!safeId(raw.id))throw new Error('Некорректный идентификатор монтажного элемента.');
+  return validateMount(raw);
+}
+export function createMount(project:Project,raw:unknown):{project:Project;mount:MountElement}{
+  const mount=validateMount(raw);
+  if(projectMounts(project).some(m=>m.id===mount.id))throw new Error('Повтор идентификатора монтажного элемента.');
+  assertMountBounds(project,mount);
+  return {project:{...project,mounts:[...projectMounts(project),mount]},mount};
+}
+export function duplicateMount(project:Project,id:string):{project:Project;mount:MountElement}|undefined{
+  const old=projectMounts(project).find(m=>m.id===id);if(!old)return;
+  return createMount(project,{...old,id:uid(),name:(old.name+' (копия)').slice(0,100),x:old.x+20,y:old.y+20});
+}
+const insideMount=(mount:MountElement,x:number,y:number,width:number,height:number)=>x>=mount.x-1&&y>=mount.y-1&&x+width<=mount.x+mount.width+1&&y+height<=mount.y+mount.height+1;
+const onRail=(mount:MountElement,x:number,y:number,width:number,height:number)=>x+width/2>=mount.x-2&&x+width/2<=mount.x+mount.width+2&&Math.abs(y+height/2-(mount.y+mount.height/2))<=Math.max(25,mount.height/2);
+/** Оборудование монтажного элемента: явная привязка по ID, а для старых
+ *  проектов — прежняя геометрическая проверка (без миграции файлов). */
+export function mountAttachments(project:Project,mount:MountElement):Device[]{
+  if(mount.kind==='duct')return [];
+  return project.devices.filter(d=>{
+    const model=deviceModel(d);if(!model)return false;
+    if(d.mountId===mount.id)return true;
+    if(d.mountId)return false;
+    return mount.kind==='rail'?railMounted(model)&&onRail(mount,d.x,d.y,model.width,model.height)
+      :!railMounted(model)&&insideMount(mount,d.x,d.y,model.width,model.height);
+  });
+}
+export type DeviceMountKind='rail'|'panel'|'free';
+export function deviceMountKind(project:Project,device:Device):DeviceMountKind{
+  const model=deviceModel(device);if(!model)return 'free';
+  const explicit=device.mountId?projectMounts(project).find(m=>m.id===device.mountId):undefined;
+  if(explicit&&explicit.kind!=='duct')return explicit.kind;
+  for(const mount of projectMounts(project))if(mount.kind!=='duct'&&mountAttachments(project,mount).some(d=>d.id===device.id))return mount.kind;
+  return railMounted(model)&&projectEnclosure(project).rails.some(y=>Math.abs(device.y+model.height/2-y)<=3)?'rail':'free';
+}
+/** Явная привязка добавляемого или перемещаемого оборудования к element-у. */
+export function bindDeviceMount(project:Project,device:Device):Device{
+  const model=deviceModel(device);if(!model)return device;
+  const mounts=projectMounts(project);
+  const rail=railMounted(model)?mounts.find(m=>m.kind==='rail'&&onRail(m,device.x,device.y,model.width,model.height)):undefined;
+  const panel=!railMounted(model)?mounts.find(m=>m.kind==='panel'&&insideMount(m,device.x,device.y,model.width,model.height)):undefined;
+  const found=rail??panel;
+  if(found?.id===device.mountId||(!found&&!device.mountId))return device;
+  const next={...device};if(found)next.mountId=found.id;else delete next.mountId;return next;
+}
+/** Оборудование, вышедшее за границы элемента после уменьшения размеров.
+ *  Оно не перемещается, не удаляется и не отключается. */
+export function mountOverflow(project:Project,mount:MountElement):Device[]{
+  return mountAttachments(project,mount).filter(d=>{const model=deviceModel(d)!;return d.x<mount.x-1e-6||d.x+model.width>mount.x+mount.width+1e-6||(mount.kind==='panel'&&(d.y<mount.y-1e-6||d.y+model.height>mount.y+mount.height+1e-6));});
+}
+export function changeMount(project:Project,id:string,raw:unknown,moveAttached=true):{project:Project;overflow:Device[]}{
+  const old=projectMounts(project).find(m=>m.id===id);
+  if(!old)throw new Error('Монтажный элемент не найден.');
+  const patch=isRecord(raw)?{...raw,id,kind:old.kind}:raw;
+  const mount=validateMount(patch);
+  if(mount.id!==id)throw new Error('Идентификатор монтажного элемента неизменён.');
+  assertMountBounds(project,mount);
+  const dx=mount.x-old.x,dy=mount.y-old.y;
+  const attached=moveAttached&&(dx||dy)?mountAttachments(project,old):[];
+  const attachedIds=new Set(attached.map(d=>d.id));
+  if(attached.some(d=>layerFlag(project,d.layerId,'locked'))||project.wires.some(w=>(attachedIds.has(w.from.device)||attachedIds.has(w.to.device))&&layerFlag(project,w.layerId,'locked')))throw new Error('На монтажном элементе есть заблокированное оборудование или провода.');
+  const board=projectEnclosure(project);
+  const devices=project.devices.map(d=>attachedIds.has(d.id)?{...d,x:d.x+dx,y:d.y+dy,...(d.mountId===id?{}:{mountId:id})}:d);
+  for(const d of devices){
+    if(!attachedIds.has(d.id))continue;
+    const model=deviceModel(d)!;
+    if(!deviceFits(d,model,devices,d.id)||d.x< -FREE_LIMIT||d.y< -FREE_LIMIT||d.x+model.width>FREE_LIMIT||d.y+model.height>FREE_LIMIT||(!board.free&&(d.x<0||d.y<0||d.x+model.width>board.width||d.y+model.height>board.height)))throw new Error('Оборудование не помещается после перемещения монтажного элемента.');
+  }
+  const wires=project.wires.map(w=>{
+    if(!attachedIds.has(w.from.device)||!attachedIds.has(w.to.device))return w;
+    return {...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({x:p.x+dx,y:p.y+dy}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({x:p.x+dx,y:p.y+dy}))}:{})};
+  });
+  const next={...project,mounts:projectMounts(project).map(m=>m.id===id?mount:m),devices,wires};
+  return {project:next,overflow:mountOverflow(next,mount)};
+}
+export function moveMount(project:Project,id:string,position:Point,moveAttached=true){const old=projectMounts(project).find(m=>m.id===id);if(!old)throw new Error('Монтажный элемент не найден.');return changeMount(project,id,{...old,x:position.x,y:position.y},moveAttached);}
+export function removeMount(project:Project,id:string):{project:Project;attached:Device[]}{
+  const mount=projectMounts(project).find(m=>m.id===id);if(!mount)throw new Error('Монтажный элемент не найден.');
+  const attached=mountAttachments(project,mount);
+  const devices=project.devices.map(d=>{if(d.mountId!==id)return d;const next={...d};delete next.mountId;return next;});
+  return {project:{...project,mounts:projectMounts(project).filter(m=>m.id!==id),devices},attached};
 }
 export function exampleProject(): Project {
   return {
@@ -306,16 +487,91 @@ export function exampleProject(): Project {
       { id: 'demo-1', model: 'visio-1-8184', label: 'QF1', notes: 'Ввод', x: 102, y: 33.5 },
       { id: 'demo-2', model: 'visio-1-8414', label: 'QF2', notes: 'Освещение', x: 210, y: 115.5 },
     ],
-    wires: [{ id: 'demo-wire', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
+    wires: [{ id: 'demo-wire', layerId:'din-wires', index:1, from: { device: 'demo-1', side: 'bottom', pole: 1 }, to: { device: 'demo-2', side: 'top', pole: 0 }, color: wireColors[0].value, section: 1.5 }],
   };
 }
-export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure): Point | undefined {
+export function clampFreePoint(point: Point, model: Model, maxX: number, maxY: number, board?: Enclosure): Point {
+  const marginX = Math.min(3, maxX / 2);
+  const marginY = Math.min(4, maxY / 2);
+  const x = clamp(Math.round(point.x * 10) / 10, marginX, maxX - marginX);
+  const y = clamp(Math.round(point.y * 10) / 10, marginY, maxY - marginY);
+  const frames = (board?.panelParts ?? []).filter(part => part.kind === 'frame'
+    && part.width + 0.001 >= model.width && part.height + 0.001 >= model.height);
+  if (!frames.length) return { x, y };
+  // Свободная установка не должна уезжать в зазор между рамами монтажного поля.
+  const distance = (part: PanelPart) => part.x <= point.x && point.x <= part.x + part.width
+    && part.y <= point.y && point.y <= part.y + part.height
+    ? 0 : Math.hypot(point.x + model.width / 2 - (part.x + part.width / 2), point.y + model.height / 2 - (part.y + part.height / 2));
+  const frame = frames.reduce((best, part) => distance(part) < distance(best) ? part : best);
+  return {
+    x: clamp(x, frame.x, frame.x + frame.width - model.width),
+    y: clamp(y, frame.y, frame.y + frame.height - model.height),
+  };
+}
+/** Монтируется на DIN-рейку: явный din для графики, остальные фигуры — да.
+ *  Та же проверка используется в deviceFits(), поэтому прилипание и занятость
+ *  слота не могут расходиться (включая явный din:false). */
+export function railMounted(model: Model): boolean {
+  if (typeof model.din === 'boolean') return model.din;
+  return !model.graphic;
+}
+/** Устройства, занимающие место на рейке/полке. Скрытый слой не освобождает
+ *  место: иначе аппарат «проваливается» в занятый слот и при показе слоя
+ *  оказывается поверх соседа. */
+export function occupancyDevices(project: Project, exceptIds: string[] = []): Device[] {
+  if (!exceptIds.length) return project.devices;
+  const skip = new Set(exceptIds);
+  return project.devices.filter(d => !skip.has(d.id));
+}
+/** Смещение группы при перетаскивании: ведущее устройство прилипает по тем же
+ *  правилам, что и одиночное, а остальные сдвигаются на тот же вектор. */
+export function snapGroupDelta(position: Point, leader: Device, model: Model, board: Enclosure, others: Device[] = []): Point {
+  const snapped = positionDevice(position, model, true, board, others);
+  if (!snapped) return { x: position.x - leader.x, y: position.y - leader.y };
+  return { x: snapped.x - leader.x, y: snapped.y - leader.y };
+}
+/** Место на DIN-рейке щита: x по модульной сетке (шаг = ширина модуля), y по центру рейки.
+ *  Если точка занята — ищется ближайший свободный модуль на той же рейке.
+ *  `others` — аппараты щита без перемещаемого устройства. */
+export function panelRailSlot(point: Point, model: Model, board: Enclosure, others: Device[] = []): Point | undefined {
+  const pitch = board.pitch > 0 ? board.pitch : 1;
+  const center = (part: PanelPart) => part.y + part.height / 2;
+  const rails = (board.panelParts ?? []).filter(part => part.kind === 'rail'
+    && part.width + 0.001 >= model.width
+    && center(part) >= model.height / 2 - 0.001
+    && center(part) <= board.height - model.height / 2 + 0.001);
+  if (!rails.length) return;
+  let rail = rails[0];
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const part of rails) {
+    const distance = Math.hypot(point.x + model.width / 2 - (part.x + part.width / 2), point.y + model.height / 2 - center(part));
+    if (distance < nearest) { nearest = distance; rail = part; }
+  }
+  const slots = Math.floor((rail.width - model.width) / pitch + 1e-9);
+  const y = clamp(center(rail) - model.height / 2, 0, board.height - model.height);
+  const at = (index: number): Point => ({ x: rail.x + clamp(index, 0, slots) * pitch, y });
+  const target = clamp(Math.round((point.x - rail.x) / pitch), 0, slots);
+  if (!others.length || deviceFits(at(target), model, others)) return at(target);
+  for (let offset = 1; offset <= slots; offset += 1) {
+    for (const index of [target - offset, target + offset]) {
+      if (index < 0 || index > slots) continue;
+      if (deviceFits(at(index), model, others)) return at(index);
+    }
+  }
+  // Полная рейка: занятую позицию не возвращаем, вызывающий переходит
+  // к свободной установке так же, как при перетаскивании без привязки.
+  return undefined;
+}
+export function positionDevice(point: Point, model: Model, snap: boolean, board: Enclosure, others: Device[] = []): Point | undefined {
   if(board.free)return {x:clamp(Math.round(point.x*10)/10,-FREE_LIMIT,FREE_LIMIT-model.width),y:clamp(Math.round(point.y*10)/10,-FREE_LIMIT,FREE_LIMIT-model.height)};
   const maxX = board.width - model.width;
   const maxY = board.height - model.height;
   if (maxX < 0 || maxY < 0) return;
   const step = board.pitch / 2;
-  if(snap&&!model.graphic&&board.panelParts){const rails=board.panelParts.filter(p=>p.kind==='rail'&&p.width>=model.width);if(!rails.length)return;const rail=rails.sort((a,b)=>Math.hypot(point.x+model.width/2-(a.x+a.width/2),point.y+model.height/2-(a.y+9))-Math.hypot(point.x+model.width/2-(b.x+b.width/2),point.y+model.height/2-(b.y+9)))[0];return {x:clamp(rail.x+Math.round((point.x-rail.x)/step)*step,rail.x,rail.x+rail.width-model.width),y:rail.y+9-model.height/2};}
+  if (board.panelParts) {
+    const slot = snap && railMounted(model) ? panelRailSlot(point, model, board, others) : undefined;
+    return slot ?? clampFreePoint(point, model, maxX, maxY, board);
+  }
   const rail = snap && !model.graphic && maxX >= board.left * 2 ? board.rails
     .filter(y => y >= model.height / 2 && y <= board.height - model.height / 2)
     .sort((a, b) => Math.abs(a - point.y - model.height / 2) - Math.abs(b - point.y - model.height / 2))[0] : undefined;
@@ -323,12 +579,7 @@ export function positionDevice(point: Point, model: Model, snap: boolean, board:
     const x = board.left + Math.round((point.x - board.left) / step) * step;
     return { x: clamp(x, board.left, board.left + Math.floor((maxX - board.left * 2) / step) * step), y: rail - model.height / 2 };
   }
-  const marginX = Math.min(3, maxX / 2);
-  const marginY = Math.min(4, maxY / 2);
-  return {
-    x: clamp(Math.round(point.x * 10) / 10, marginX, maxX - marginX),
-    y: clamp(Math.round(point.y * 10) / 10, marginY, maxY - marginY),
-  };
+  return clampFreePoint(point, model, maxX, maxY);
 }
 export function guideSnap(point:Point, guides:Guide[],distance:number|{x:number;y:number}=5):Point { const p={...point};for(const axis of ['x','y'] as const){const g=guides.filter(g=>g.axis===axis).sort((a,b)=>Math.abs(a.position-p[axis])-Math.abs(b.position-p[axis]))[0];if(g&&(typeof distance==='number'?distance:distance[axis])>0&&Math.abs(g.position-p[axis])<=(typeof distance==='number'?distance:distance[axis]))p[axis]=g.position;}return p;}
 export function mechanicalSnap(point:Point,model:Model,devices:Device[],except?:string,distance=5):Point {let best=distance;let result=point;const compatible=(a:string,b:string)=>!!a&&a===b;const consider=(x:number,y:number)=>{const d=Math.hypot(x-point.x,y-point.y);if(d<=best){best=d;result={x,y};}};for(const other of devices){if(other.id===except)continue;const om=getModel(other.model);if(!om)continue;for(const a of model.snapPoints??[]){for(const b of om.snapPoints??[])if(compatible(a.compatibility,b.compatibility))consider(other.x+b.x-a.x,other.y+b.y-a.y);for(const b of om.snapLines??[]){if(!compatible(a.compatibility,b.compatibility))continue;const q=b.axis==='x'?point.y+a.y-other.y:point.x+a.x-other.x;if(q<b.from||q>b.to)continue;if(b.axis==='x')consider(other.x+b.position-a.x,point.y);else consider(point.x,other.y+b.position-a.y);}}}return result;}
@@ -345,17 +596,20 @@ export function edgeSnap(point:Point,model:Model,devices:Device[],board:Enclosur
  return valid.sort((a,b)=>Math.hypot(a.x-point.x,a.y-point.y)-Math.hypot(b.x-point.x,b.y-point.y))[0]??point;
 }
 export function deviceFits(position: Point, model: Model, devices: Device[], except?: string) {
-  if (model.graphic) return true;
+  // Занимает слот ровно то, что монтируется на рейку по railMounted().
+  // Остальная графика (рамы, шины, гребёнки) — накладка.
+  const occupies = (item: Model) => railMounted(item);
+  if (!occupies(model)) return true;
   return !devices.some(device => {
     if (device.id === except) return false;
     const placed = deviceModel(device)!;
-    return !placed.graphic && position.x < device.x + placed.width - 0.001 && device.x < position.x + model.width - 0.001 &&
+    return occupies(placed) && position.x < device.x + placed.width - 0.001 && device.x < position.x + model.width - 0.001 &&
       position.y < device.y + placed.height - 0.001 && device.y < position.y + model.height - 0.001;
   });
 }
 export function findSlot(model: Model, devices: Device[], board: Enclosure): Point | undefined {
   if(board.free){for(let y=0;y<10000;y+=90)for(let x=0;x<10000;x+=18)if(deviceFits({x,y},model,devices))return {x,y};return;}
-  if(board.panelParts&&!model.graphic){for(const rail of board.panelParts.filter(p=>p.kind==='rail'))for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch/2){const point={x,y:rail.y+9-model.height/2};if(deviceFits(point,model,devices))return point;}return;}
+  if(board.panelParts&&railMounted(model)){for(const rail of board.panelParts.filter(p=>p.kind==='rail')){const y=rail.y+rail.height/2-model.height/2;if(y<-1e-9||y+model.height>board.height+1e-9)continue;for(let x=rail.x;x+model.width<=rail.x+rail.width+0.001;x+=board.pitch){const point={x,y};if(deviceFits(point,model,devices))return point;}}/* Рейка не подошла — та же свободная установка, что и при перетаскивании. */}
   const maxX = board.width - model.width;
   const maxY = board.height - model.height;
   if (maxX < 0 || maxY < 0) return;
@@ -365,7 +619,8 @@ export function findSlot(model: Model, devices: Device[], board: Enclosure): Poi
   if (rails.length && maxX >= board.left * 2) {
     for (const y of rails) {
       for (let x = board.left; x <= maxX - board.left; x += step) {
-        if (deviceFits({ x, y }, model, devices)) return { x, y };
+        const point = clampFreePoint({ x, y }, model, maxX, maxY, board);
+        if (deviceFits(point, model, devices)) return point;
       }
     }
     return;
@@ -374,7 +629,8 @@ export function findSlot(model: Model, devices: Device[], board: Enclosure): Poi
   const top = Math.min(4, maxY / 2);
   for (let y = top; y <= maxY - top; y += step) {
     for (let x = left; x <= maxX - left; x += step) {
-      if (deviceFits({ x, y }, model, devices)) return { x, y };
+      const point = clampFreePoint({ x, y }, model, maxX, maxY, board);
+      if (deviceFits(point, model, devices)) return point;
     }
   }
 }
@@ -397,6 +653,55 @@ export function endpointName(devices: Device[], endpoint: Endpoint) {
   return `${device.label || deviceModel(device)!.name}:${endpointContact(device, endpoint).name}`;
 }
 export function equalEndpoint(a: Endpoint, b: Endpoint) { return a.device === b.device && a.side === b.side && a.pole === b.pole; }
+/** Ближайший контакт аппарата к точке — цель для переноса конца жилы перетаскиванием. */
+export const END_SNAP_RADIUS = 8;
+export function findEndpointAt(devices: Device[], point: Point, radius: number): Endpoint | undefined {
+  let best: { endpoint: Endpoint; distance: number } | undefined;
+  for (const device of devices) {
+    const model = deviceModel(device);
+    if (!model) continue;
+    for (const side of ['top', 'bottom'] as const) {
+      contactsOn(model, side).forEach((contact, pole) => {
+        const spot = { x: device.x + contact.x, y: device.y + contact.y };
+        const distance = Math.hypot(spot.x - point.x, spot.y - point.y);
+        if (distance > radius || (best && distance >= best.distance)) return;
+        best = { endpoint: { device: device.id, side, pole, contactId: contactId(model, side, pole) }, distance };
+      });
+    }
+  }
+  return best?.endpoint;
+}
+/** Перенос конца жилы на найденный контакт: сохраняет ID, маркировку и точки трассы,
+ *  сбрасывает импортированную трассу, чтобы маршрут пересчитался под новый контакт. */
+export function retargetWire(wire: Wire, end: 'start' | 'end', target: Endpoint, wires: Wire[], devices?: Device[]): { wire: Wire } | { error: string } {
+  const other = end === 'start' ? wire.to : wire.from;
+  const current = end === 'start' ? wire.from : wire.to;
+  if (equalEndpoint(current, target)) return { wire };
+  if (equalEndpoint(other, target)) return { error: 'Начало и конец жилы должны различаться.' };
+  const duplicate = wires.some(w => w.id !== wire.id && ((equalEndpoint(w.from, target) && equalEndpoint(w.to, other)) || (equalEndpoint(w.from, other) && equalEndpoint(w.to, target))));
+  if (duplicate) return { error: 'Между этими контактами уже есть провод.' };
+  // Устаревает только подпись перенесённого конца: маркировка второго контакта
+  // остаётся достоверной и не должна теряться.
+  const stale = wire.sourceEndLabels && {
+    start: end === 'start' ? '' : wire.sourceEndLabels.start,
+    end: end === 'end' ? '' : wire.sourceEndLabels.end,
+  };
+  const sourceEndLabels = stale && (stale.start || stale.end) ? stale : undefined;
+  const next:Wire={...wire,[end==='start'?'from':'to']:target,sourceRoute:undefined,sourceEndLabels};
+  // The bend at the end of a vertical lead follows its terminal, not the old contact.
+  if(devices&&wire.waypoints?.length){
+    const oldX=terminalGeometry(devices,wire,end,wires).x;
+    const newX=terminalGeometry(devices,next,end,wires.map(w=>w.id===wire.id?next:w)).x;
+    const bends=wire.waypoints.slice();
+    const step=end==='start'?1:-1;
+    for(let i=step===1?0:bends.length-1;i>=0&&i<bends.length;i+=step){
+      if(Math.abs(bends[i].x-oldX)>0.1)break;
+      bends[i]={...bends[i],x:newX};
+    }
+    next.waypoints=compactPoints(bends);
+  }
+  return {wire:next};
+}
 export function terminalGeometry(devices:Device[],wire:Wire,end:'start'|'end',wires:Wire[]=[]){
  const endpoint=end==='start'?wire.from:wire.to,p=contactPoint(devices,endpoint),dir=endpoint.side==='top'?-1:1,group=sharedFerrule(wires,wire,end),offset=terminalOffset(wires,wire,endpoint),has=ferrulePresent(wire,end);
  const width=group?.width??Math.max(2,Math.min(5,Math.sqrt(ferruleSize(wire))*1.45));const split=group?6:offset?1.1:0;const x=p.x+offset;const collarStart=group?0.8:offset?2.5:0.8;const collarX=group?p.x:x;const collarLength=has?5.2:0;
@@ -405,7 +710,41 @@ export function terminalGeometry(devices:Device[],wire:Wire,end:'start'|'end',wi
 }
 export function wireMarkGeometry(devices:Device[],wire:Wire,end:'start'|'end',wires:Wire[]=[]){const g=terminalGeometry(devices,wire,end,wires);return {point:{x:g.x,y:g.tip.y+g.dir*(g.markStart+g.markLength/2)},angle:90,length:g.markLength};}
 export function wireLane(wire:Wire,wires:Wire[],oneSided=false):number{const siblings=wires.filter(w=>!w.waypoints?.length&&(wire.bundle?w.bundle?.name===wire.bundle.name&&w.bundle?.axis===wire.bundle.axis:!w.bundle&&!w.avoidObstacles&&((w.from.device===wire.from.device&&w.to.device===wire.to.device&&w.from.side===wire.from.side&&w.to.side===wire.to.side)||(w.from.device===wire.to.device&&w.to.device===wire.from.device&&w.from.side===wire.to.side&&w.to.side===wire.from.side)))).sort((a,b)=>(a.index??0)-(b.index??0)||a.id.localeCompare(b.id));const i=siblings.findIndex(w=>w.id===wire.id);return i<0?0:(oneSided?i:i-(siblings.length-1)/2)*Math.max(wireStyle(wire).laneSpacing,...siblings.map(w=>wireStyle(w).laneSpacing));}
-export function shiftWireSegment(points:Point[],index:number,delta:number,startCount:number,endCount:number):Point[]{const a=points[index],b=points[index+1];if(!a||!b||index<startCount-1||index+1>points.length-endCount)return [];const axis=a.x===b.x?'x':'y';const inner=points.slice(startCount-1,points.length-endCount+1);const local=index-startCount+1;const moved=[...inner.slice(0,local),inner[local],{...a,[axis]:clamp(a[axis]+delta,-FREE_LIMIT,FREE_LIMIT)},{...b,[axis]:clamp(b[axis]+delta,-FREE_LIMIT,FREE_LIMIT)},inner[local+1],...inner.slice(local+2)];return compactPoints(moved).slice(1,-1);}
+export function snapWireAxis(value:number,targets:number[],tolerance:number){
+ let best=value,distance=Infinity;
+ for(const target of targets){
+   const gap=Math.abs(value-target);
+   if(gap<=tolerance&&gap<distance){best=target;distance=gap;}
+ }
+ return best;
+}
+export function shiftWireSegment(points:Point[],index:number,delta:number,startCount:number,endCount:number,tolerance=0):Point[]{
+ const a=points[index],b=points[index+1];
+ if(!a||!b||index<startCount-1||index+1>points.length-endCount)return [];
+ if(a.x!==b.x&&a.y!==b.y)return points.slice(startCount,points.length-endCount);
+ const axis=a.x===b.x?'x':'y';
+ // Snap only to adjacent bends or fixed exits, never to unrelated wires.
+ const before=points[Math.max(startCount-1,index-1)];
+ const after=points[Math.min(points.length-endCount,index+2)];
+ const value=snapWireAxis(clamp(a[axis]+delta,-FREE_LIMIT,FREE_LIMIT),[before[axis],after[axis]],tolerance);
+ // Keep the two terminal exits fixed. Replace both bends of the moving span.
+ const first=startCount-1,last=points.length-endCount;
+ const path=[...points.slice(first,Math.max(first+1,index)),
+   {...a,[axis]:value},{...b,[axis]:value},
+   ...points.slice(Math.min(index+2,last),last+1)];
+ const clean:Point[]=[];
+ for(const p of path){
+   while(clean.length>=2){
+     const u=clean[clean.length-2],v=clean[clean.length-1];
+     if(!(u.x===v.x&&v.x===p.x||u.y===v.y&&v.y===p.y))break;
+     clean.pop();
+   }
+   const prev=clean.at(-1);
+   if(!prev||prev.x!==p.x||prev.y!==p.y)clean.push(p);
+ }
+ // An empty waypoint list would re-enable automatic routing on a straight run.
+ return clean.length<=2 ? [clean[0]] : clean.slice(1,-1);
+}
 function orthogonal(a:Point,b:Point):Point[]{return [a,{x:b.x,y:a.y},b];}
 function compactPoints(p:Point[]){return p.filter((v,i,a)=>!i||v.x!==a[i-1].x||v.y!==a[i-1].y);}
 type RouteRect={x:number;y:number;width:number;height:number};
@@ -497,12 +836,18 @@ export function pathData(points: Point[],radius=4) {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const isCoordinate = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-function parseDevice(value: unknown, board: Enclosure, layers:Layer[]): Device {
+function parseDevice(value: unknown, board: Enclosure, layers:Layer[], mounts:MountElement[]=[]): Device {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.model !== 'string' || typeof value.label !== 'string' || typeof value.notes !== 'string' || !isCoordinate(value.x) || !isCoordinate(value.y)) throw new Error('В файле есть некорректный модуль.');
-  const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
-  if (!model || (board.free ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001)) throw new Error('Модуль неизвестен или находится за пределами щита.');
+  const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model,value.id);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
+  if(!model)throw new Error('Модуль неизвестен или находится за пределами щита.');
+  const outside=board.free||board.tolerant
+    ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT
+    : value.x < 0 || value.x + model.width > board.width + 0.001 || value.y < 0 || value.y + model.height > board.height + 0.001;
+  if (outside) throw new Error('Модуль неизвестен или находится за пределами щита.');
   if(value.layerId!==undefined&&!layers.some(l=>l.id===value.layerId))throw new Error('Неизвестный слой модуля.');
-  return { id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
+  if(typeof value.mountId==='string'&&mounts.some(m=>m.id===value.mountId&&m.kind==='duct'))throw new Error('Оборудование не может быть привязано к кабельному каналу.');
+  if(value.layoutGroup!==undefined&&!safeId(value.layoutGroup))throw Error('Некорректный идентификатор группы.');
+  return { ...(typeof value.layoutGroup==='string'?{layoutGroup:value.layoutGroup}:{}),id: value.id, model: neutralModelId(value.model), layerId: typeof value.layerId==='string'?value.layerId:'base', label: value.label.slice(0, 40), notes: value.notes.slice(0, 250), x: value.x, y: value.y,...(frame?{frame}:{}),...(bus?{bus}:{}),...(cross?{cross}:{}),...(value.assembly!==undefined?{assembly:safeId(value.assembly)?String(value.assembly):(()=>{throw Error("Некорректный ID сборки")})()}: {}),...(typeof value.mountId==='string'?{mountId:value.mountId.slice(0,100)}:{}),...(value.terminalPorts!==undefined?{terminalPorts:base&&(!frame&&!bus&&!cross)&&terminalSkuRecord(base)?.kind==='terminal'?validateTerminalPorts(value.terminalPorts,base):(()=>{throw Error('Разметка контактов неприменима к этой фигуре.')})()}:{}),...(value.terminalExtras!==undefined?{terminalExtras:safeId(value.assembly)?validateTerminalExtras(value.terminalExtras):(()=>{throw Error('Аксессуары без сборки')})()}: {}) };
 }
 function parseEndpoint(value: unknown, devices: Map<string, Device>): Endpoint {
   if (!isRecord(value) || typeof value.device !== 'string' || (value.side !== 'top' && value.side !== 'bottom') || typeof value.pole !== 'number' || !Number.isInteger(value.pole)) throw new Error('В файле есть некорректный контакт.');
@@ -518,13 +863,19 @@ export function parseProject(text: string): Project {
 function parseProjectData(source:unknown):Project {
   if (!isRecord(source) || source.format !== 'panel-workbench' || (source.version !== 1 && source.version !== 2 && source.version !== 3 && source.version !== 4) || typeof source.title !== 'string' || !Array.isArray(source.devices) || !Array.isArray(source.wires)) throw new Error('Этот файл не является проектом «Щитовой» поддерживаемой версии.');
   if (source.devices.length > 2000 || source.wires.length > 10000) throw new Error('В файле слишком много элементов для этой версии.');
-  if (source.layout !== undefined && source.layout !== 'glaydino' && source.layout !== 'expanded' && source.layout !== 'free' && source.layout !== 'panel') throw new Error('Неизвестный размер монтажного поля.');
+  if (source.layout !== undefined && source.layout !== 'glaydino' && source.layout !== 'expanded' && source.layout !== 'free' && source.layout !== 'panel' && source.layout !== 'cabinet') throw new Error('Неизвестный размер монтажного поля.');
   const project = blankProject(source.title.trim().toLowerCase()==='глядино'?'Монтажное поле':source.title.slice(0,100),source.layout==='glaydino'?'expanded':source.layout);
   if(source.version>=3){project.customFigures=stripEmbeddedDuplicates(validateLibrary(source.customFigures));setCustomFigures(project.customFigures);}else setCustomFigures([]);
-  if(source.version>=2){if(!Array.isArray(source.layers)||!Array.isArray(source.guides)||source.layers.length>500||source.guides.length>1000)throw new Error('Некорректные слои или направляющие.');const layers=source.layers.map(l=>{if(!isRecord(l)||typeof l.id!=='string'||typeof l.name!=='string'||typeof l.hidden!=='boolean'||typeof l.locked!=='boolean'||typeof l.exclude!=='boolean'||(l.parentId!==undefined&&typeof l.parentId!=='string'))throw new Error('Некорректный слой.');return {id:l.id,name:l.name.slice(0,100),hidden:l.hidden,locked:l.locked,exclude:l.exclude,...(typeof l.parentId==='string'?{parentId:l.parentId}:{})};});if(!layers.some(l=>l.id==='base')||new Set(layers.map(l=>l.id)).size!==layers.length)throw new Error('Некорректные идентификаторы слоёв.');for(const l of layers){let id=l.parentId;const seen=new Set([l.id]);while(id){if(seen.has(id))throw new Error('Цикл слоёв.');seen.add(id);const p=layers.find(item=>item.id===id);if(!p)throw new Error('Неизвестный родитель слоя.');id=p.parentId;}}project.layers=layers;project.guides=source.guides.map(g=>{if(!isRecord(g)||typeof g.id!=='string'||(g.axis!=='x'&&g.axis!=='y')||!isCoordinate(g.position)||Math.abs(g.position)>FREE_LIMIT)throw new Error('Некорректная направляющая.');return {id:g.id,axis:g.axis,position:g.position};});if(new Set(project.guides.map(g=>g.id)).size!==project.guides.length)throw new Error('Повтор направляющей.');if(source.layout==='panel'){if(!isRecord(source.panel))throw new Error('Нет параметров щита.');const c=source.panel as unknown as PanelConfig;generatePanel(c);project.panel=c;}}
+  if(source.version>=2){if(!Array.isArray(source.layers)||!Array.isArray(source.guides)||source.layers.length>500||source.guides.length>1000)throw new Error('Некорректные слои или направляющие.');const layers=source.layers.map(l=>{if(!isRecord(l)||typeof l.id!=='string'||typeof l.name!=='string'||typeof l.hidden!=='boolean'||typeof l.locked!=='boolean'||typeof l.exclude!=='boolean'||(l.parentId!==undefined&&typeof l.parentId!=='string'))throw new Error('Некорректный слой.');return {id:l.id,name:l.name.slice(0,100),hidden:l.hidden,locked:l.locked,exclude:l.exclude,...(typeof l.parentId==='string'?{parentId:l.parentId}:{})};});if(!layers.some(l=>l.id==='base')||new Set(layers.map(l=>l.id)).size!==layers.length)throw new Error('Некорректные идентификаторы слоёв.');for(const l of layers){let id=l.parentId;const seen=new Set([l.id]);while(id){if(seen.has(id))throw new Error('Цикл слоёв.');seen.add(id);const p=layers.find(item=>item.id===id);if(!p)throw new Error('Неизвестный родитель слоя.');id=p.parentId;}}project.layers=layers;project.guides=source.guides.map(g=>{if(!isRecord(g)||typeof g.id!=='string'||(g.axis!=='x'&&g.axis!=='y')||!isCoordinate(g.position)||Math.abs(g.position)>FREE_LIMIT)throw new Error('Некорректная направляющая.');return {id:g.id,axis:g.axis,position:g.position};});if(new Set(project.guides.map(g=>g.id)).size!==project.guides.length)throw new Error('Повтор направляющей.');if(source.layout==='panel'){if(!isRecord(source.panel))throw new Error('Нет параметров щита.');const c=source.panel as unknown as PanelConfig;generatePanel(c);project.panel=c;}if(source.layout==='cabinet'){if(!isRecord(source.cabinet))throw new Error('Нет параметров шкафа.');project.cabinet=validateCabinet(source.cabinet);}}
   if(source.version===4&&source.wireDefaults!==undefined)project.wireDefaults=validateWireDraft(source.wireDefaults);
+  if(source.mounts!==undefined){
+    if(!Array.isArray(source.mounts)||source.mounts.length>200)throw new Error('Некорректный список монтажных элементов.');
+    const mounts=source.mounts.map(parseMount);
+    if(new Set(mounts.map(m=>m.id)).size!==mounts.length)throw new Error('Повтор идентификатора монтажного элемента.');
+    project.mounts=mounts;
+  }
   const board = projectEnclosure(project);
-  const devices = source.devices.map(value => parseDevice(value, board, project.layers));
+  const devices = source.devices.map(value => parseDevice(value, board, project.layers, project.mounts ?? []));
   if(source.version>=2){for(const d of devices)if(!deviceFits(d,deviceModel(d)!,devices,d.id))throw new Error('Модули перекрываются.');}
   const byId = new Map(devices.map(device => [device.id, device]));
   if (byId.size !== devices.length) throw new Error('В файле повторяются идентификаторы модулей.');
@@ -537,6 +888,18 @@ function parseProjectData(source:unknown):Project {
   });
   if (new Set(wires.map(wire => wire.id)).size !== wires.length) throw new Error('В файле повторяются идентификаторы проводов.');
   const indices=wires.flatMap(w=>w.index===undefined?[]:[w.index]);if(source.version===4&&new Set(indices).size!==indices.length)throw new Error('Повторяются индексы проводов.');
+  // Upgrade the original single default layer without changing custom assignments.
+  const base=project.layers.find(l=>l.id==='base')!;
+  const legacy=source.version===1||!project.layers.some(l=>l.id==='din-wires');
+  if(legacy&&project.layers.length<=497){
+    if(base.name==='Основной')base.name='Автоматика';
+    for(const layer of editorLayers().slice(1)){
+      if(!project.layers.some(l=>l.id===layer.id))project.layers.push(layer);
+    }
+    if(!base.hidden&&!base.locked&&!base.exclude&&!base.parentId){
+      for(const w of wires)if(!w.layerId||w.layerId==='base')w.layerId='din-wires';
+    }
+  }
   return { ...project, devices, wires:normalizeWireIndices(wires) };
 }
 
@@ -547,7 +910,7 @@ export function translateSelection(project:Project,ids:string[],delta:Point):Pro
  const external=project.devices.filter(d=>!selected.has(d.id)),board=projectEnclosure(project);
  const devices=moving.map(d=>({...d,x:d.x+delta.x,y:d.y+delta.y}));
  if(devices.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,external)||(!board.free&&(d.x<0||d.y<0||d.x+m.width>board.width||d.y+m.height>board.height))||d.x < -FREE_LIMIT||d.y < -FREE_LIMIT||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT;}))return;
- const map=new Map(devices.map(d=>[d.id,d]));
+ const map=new Map(devices.map(d=>[d.id,delta.x||delta.y?bindDeviceMount(project,d):d]));
  return {...project,devices:project.devices.map(d=>map.get(d.id)??d),wires:project.wires.map(w=>selected.has(w.from.device)&&selected.has(w.to.device)&&!layerFlag(project,w.layerId,'locked')?{...w,...(w.waypoints?{waypoints:w.waypoints.map(p=>({x:p.x+delta.x,y:p.y+delta.y}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({x:p.x+delta.x,y:p.y+delta.y}))}:{})}:w)};
 }
 export function devicesInRectangle(project:Project,a:Point,b:Point):string[]{
@@ -555,11 +918,33 @@ export function devicesInRectangle(project:Project,a:Point,b:Point):string[]{
  return project.devices.filter(d=>{const m=deviceModel(d)!;return visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')&&d.x>=x&&d.y>=y&&d.x+m.width<=right&&d.y+m.height<=bottom;}).map(d=>d.id);
 }
 
-export function duplicateSelection(project:Project,ids:string[],gap=10):{project:Project;ids:string[]}|undefined{
- const selected=new Set(ids),original=project.devices.filter(d=>selected.has(d.id));
+export function expandGroups(project:Project,ids:string[]):string[]{
+ const picked=new Set(ids), groups=new Set<string>();
+ for(const d of project.devices)if(d.layoutGroup&&picked.has(d.id))groups.add(d.layoutGroup);
+ const blocked=new Set(project.devices.filter(d=>d.layoutGroup&&groups.has(d.layoutGroup)&&(!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked'))).map(d=>d.layoutGroup));
+ return project.devices.filter(d=>d.layoutGroup?groups.has(d.layoutGroup)&&!blocked.has(d.layoutGroup):picked.has(d.id)&&visibleDevice(project,d)&&!layerFlag(project,d.layerId,'locked')).map(d=>d.id);
+}
+
+export function groupSelection(project:Project,ids:string[],ungroup=false):Project{
+ const selected=new Set(expandGroups(project,ids));
+ if(selected.size<2||ids.some(id=>!selected.has(id)))throw Error('Выберите минимум две доступные фигуры.');
+ const assemblies=new Set(project.devices.filter(d=>selected.has(d.id)&&d.assembly).map(d=>d.assembly));
+ if(project.devices.some(d=>!selected.has(d.id)&&assemblies.has(d.assembly)))throw Error('Выберите клеммную сборку целиком.');
+ const group=uid();
+ return {...project,devices:project.devices.map(d=>{
+   if(!selected.has(d.id))return d;
+   const copy={...d};
+   if(ungroup)delete copy.layoutGroup;
+   else copy.layoutGroup=group;
+   return copy;
+ })};
+}
+
+export function duplicateSelection(project:Project,ids:string[],gap=10,source=project,offset?:Point):{project:Project;ids:string[]}|undefined{
+ const selected=new Set(ids),original=source.devices.filter(d=>selected.has(d.id));
  if(!original.length||original.some(d=>!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked')))return;
  const left=Math.min(...original.map(d=>d.x)),right=Math.max(...original.map(d=>d.x+deviceModel(d)!.width)),board=projectEnclosure(project);
- const dx=right-left+gap,mapping=new Map<string,string>(),labels=new Set(project.devices.map(d=>d.label.toUpperCase()));
+ const dx=offset?.x??(right-left+gap),dy=offset?.y??0,layoutCopies=new Map<string,string>(),mapping=new Map<string,string>(),labels=new Set(project.devices.map(d=>d.label.toUpperCase()));
  const assemblyCopies=new Map<string,string>(),assemblyLabels=new Map<string,string>(),assemblyNumbers=new Map<string,number>();
  for(const d of original.filter(d=>d.assembly).sort((a,b)=>a.x-b.x)){
   const group=d.assembly!;if(!assemblyCopies.has(group)){assemblyCopies.set(group,uid());let i=1;while([...labels].some(l=>l==='XT'+i||l.startsWith('XT'+i+':')))i++;assemblyLabels.set(group,'XT'+i);labels.add('XT'+i);}
@@ -568,13 +953,14 @@ export function duplicateSelection(project:Project,ids:string[],gap=10):{project
  const copies=original.map(d=>{const model=deviceModel(d)!,id=uid();mapping.set(d.id,id);let label=d.label;
  if(d.assembly){label=assemblyNumbers.has(d.id)?assemblyLabels.get(d.assembly)+':'+assemblyNumbers.get(d.id):'';}
  else if(label){let i=1;while(labels.has((model.prefix+i).toUpperCase()))i++;label=model.prefix+i;labels.add(label.toUpperCase());}
- const copy={...d,id,label,x:d.x+dx,...(d.assembly?{assembly:assemblyCopies.get(d.assembly)}:{})};if(d.assembly&&project.devices.some(v=>v.assembly===d.assembly&&!selected.has(v.id)))delete copy.terminalExtras;return copy;});
- if(copies.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT;}))return;
+ if(d.layoutGroup&&!layoutCopies.has(d.layoutGroup))layoutCopies.set(d.layoutGroup,uid());
+ const copy={...d,id,label,x:d.x+dx,y:d.y+dy,...(d.layoutGroup?{layoutGroup:layoutCopies.get(d.layoutGroup)}:{}),...(d.assembly?{assembly:assemblyCopies.get(d.assembly)}:{})};if(d.assembly&&project.devices.some(v=>v.assembly===d.assembly&&!selected.has(v.id)))delete copy.terminalExtras;return bindDeviceMount(project,copy);});
+ if(copies.some(d=>{const m=deviceModel(d)!;return !deviceFits(d,m,project.devices)||(!board.free&&(d.x+m.width>board.width||d.y+m.height>board.height))||d.x+m.width>FREE_LIMIT||d.y+m.height>FREE_LIMIT||d.x<(board.free?-FREE_LIMIT:0)||d.y<(board.free?-FREE_LIMIT:0);}))return;
  const wires=normalizeWireIndices(project.wires),added:Wire[]=[],groups=new Map<string,string>(),bundles=new Map<string,string>();
- for(const w of project.wires){if(!selected.has(w.from.device)||!selected.has(w.to.device)||layerFlag(project,w.layerId,'locked'))continue;
+ for(const w of source.wires){if(!selected.has(w.from.device)||!selected.has(w.to.device)||layerFlag(project,w.layerId,'locked'))continue;
  if(w.groupId&&!groups.has(w.groupId))groups.set(w.groupId,uid());
  if(w.bundle&&!bundles.has(w.bundle.name))bundles.set(w.bundle.name,w.bundle.name.slice(0,65)+' (копия '+uid().slice(0,8)+')');
- added.push({...w,id:uid(),index:nextWireIndex([...wires,...added]),from:{...w.from,device:mapping.get(w.from.device)!},to:{...w.to,device:mapping.get(w.to.device)!},...(w.groupId?{groupId:groups.get(w.groupId)}:{}),...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,x:p.x+dx}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({...p,x:p.x+dx}))}:{}),...(w.bundle?{bundle:{...w.bundle,name:bundles.get(w.bundle.name)!,position:w.bundle.position+(w.bundle.axis==='x'?dx:0)}}:{})});
+ added.push({...w,id:uid(),index:nextWireIndex([...wires,...added]),from:{...w.from,device:mapping.get(w.from.device)!},to:{...w.to,device:mapping.get(w.to.device)!},...(w.groupId?{groupId:groups.get(w.groupId)}:{}),...(w.waypoints?{waypoints:w.waypoints.map(p=>({...p,x:p.x+dx,y:p.y+dy}))}:{}),...(w.sourceRoute?{sourceRoute:w.sourceRoute.map(p=>({...p,x:p.x+dx,y:p.y+dy}))}:{}),...(w.bundle?{bundle:{...w.bundle,name:bundles.get(w.bundle.name)!,position:w.bundle.position+(w.bundle.axis==='x'?dx:dy)}}:{})});
  }
  return {project:{...project,devices:[...project.devices,...copies],wires:[...wires,...added]},ids:copies.map(d=>d.id)};
 }
@@ -754,4 +1140,132 @@ export function changeTerminalAssembly(project:Project,assembly:string,parts:Ter
  const nextMap=new Map(devices.map(d=>[d.id,d]));
  if(project.wires.some(w=>layerFlag(project,w.layerId,'locked')&&[w.from,w.to].some(e=>{const a=oldMap.get(e.device),b=nextMap.get(e.device);return a&&b&&(a.x!==b.x||a.y!==b.y||a.label!==b.label)})))throw Error('Связанный провод заблокирован.');
  return {project:{...project,devices:[...outside,...devices]},ids:devices.map(d=>d.id)};
+}
+export type ArrangeAction='left'|'centerX'|'right'|'top'|'centerY'|'bottom'|'gapX'|'gapY';
+export function arrangeSelection(project:Project,ids:string[],action:ArrangeAction):Project{
+ const selected=new Set(ids);
+ const horizontal=['left','centerX','right','gapX'].includes(action);
+ const axis=horizontal?'x':'y',size=horizontal?'width':'height';
+ const spread=action==='gapX'||action==='gapY';
+ const groups=new Map<string,Device[]>();
+ for(const d of project.devices){
+   if(!selected.has(d.id))continue;
+   if(!visibleDevice(project,d)||layerFlag(project,d.layerId,'locked'))throw Error('В выделении есть недоступные фигуры.');
+   if(d.frame)throw Error('Для выравнивания оборудования исключите монтажную раму из выделения.');
+   const key=d.layoutGroup?'group:'+d.layoutGroup:d.assembly?'assembly:'+d.assembly:'device:'+d.id;
+   const group=groups.get(key)??[];
+   group.push(d);
+   groups.set(key,group);
+ }
+ if(project.devices.some(d=>d.assembly&&groups.has('assembly:'+d.assembly)&&!selected.has(d.id)))throw Error('Выберите клеммную сборку целиком.');
+ const boxes=Array.from(groups.values(),members=>{
+   const start=Math.min(...members.map(d=>d[axis]));
+   const end=Math.max(...members.map(d=>d[axis]+deviceModel(d)![size]));
+   return {members,start,end,length:end-start};
+ }).sort((a,b)=>a.start-b.start||a.end-b.end);
+ if(boxes.length<(spread?3:2))throw Error(spread?'Выберите не менее трёх объектов.':'Выберите не менее двух объектов.');
+ const min=boxes[0].start,max=Math.max(...boxes.map(b=>b.end));
+ const gap=(boxes.at(-1)!.end-min-boxes.reduce((sum,b)=>sum+b.length,0))/(boxes.length-1);
+ if(spread&&gap< -1e-6)throw Error('Недостаточно места между крайними объектами. Раздвиньте их.');
+ const shifts=new Map<string,number>();
+ let cursor=min;
+ boxes.forEach((box,i)=>{
+   const position=spread?(i===boxes.length-1?box.start:cursor)
+     :action==='left'||action==='top'?min
+     :action==='right'||action==='bottom'?max-box.length:(min+max-box.length)/2;
+   const delta=position-box.start;
+   if(Math.abs(delta)>1e-7)for(const d of box.members)shifts.set(d.id,delta);
+   cursor+=box.length+gap;
+ });
+ if(!shifts.size)return project;
+ const board=projectEnclosure(project);
+ const devices=project.devices.map(d=>{
+   const delta=shifts.get(d.id);
+   if(delta===undefined)return d;
+   const moved={...d,[axis]:d[axis]+delta};
+   const model=deviceModel(d)!;
+   if(moved[axis]<(board.free?-FREE_LIMIT:0)-1e-6||moved[axis]+model[size]>(board.free?FREE_LIMIT:board[size])+1e-6)throw Error('Фигура выходит за границы поля.');
+   return bindDeviceMount(project,moved);
+ });
+ for(const d of devices){
+   if(shifts.has(d.id)&&!deviceFits(d,deviceModel(d)!,devices,d.id))throw Error('Операция отменена. Аппараты перекрываются.');
+ }
+ const wires=project.wires.map(w=>{
+   const a=shifts.get(w.from.device)??0,b=shifts.get(w.to.device)??0;
+   if(!a&&!b)return w;
+   if(layerFlag(project,w.layerId,'locked'))throw Error('Связанный провод находится на заблокированном слое.');
+   const move=(p:Point)=>({...p,[axis]:p[axis]+a});
+   if(Math.abs(a-b)<1e-7)return {...w,...(w.waypoints&&{waypoints:w.waypoints.map(move)}),...(w.sourceRoute&&{sourceRoute:w.sourceRoute.map(move)})};
+   const next={...w,sourceRoute:undefined};
+   if(horizontal&&w.waypoints?.length){
+     const points=w.waypoints.slice();
+     for(const end of ['start','end'] as const){
+       const delta=end==='start'?a:b;
+       if(!delta)continue;
+       const x=terminalGeometry(project.devices,w,end,project.wires).x;
+       const i=end==='start'?0:points.length-1;
+       if(Math.abs(points[i].x-x)<0.1)points[i]={...points[i],x:x+delta};
+     }
+     next.waypoints=points;
+   }
+   return next;
+ });
+ return {...project,devices,wires};
+}
+
+export type DeviceClipboard={source:Project;ids:string[];cut:boolean};
+export function captureDevices(project:Project,ids:string[],cut:boolean){
+ const picked=new Set(expandGroups(project,ids));
+ if(!picked.size||ids.some(id=>!picked.has(id)))throw Error('Выберите доступные аппараты.');
+ const members=project.devices.filter(d=>picked.has(d.id));
+ const assemblies=new Set(members.filter(d=>d.assembly).map(d=>d.assembly));
+ if(project.devices.some(d=>!picked.has(d.id)&&assemblies.has(d.assembly)))throw Error('Выберите клеммную сборку целиком.');
+ const touches=(w:Wire)=>picked.has(w.from.device)||picked.has(w.to.device);
+ const internal=(w:Wire)=>picked.has(w.from.device)&&picked.has(w.to.device);
+ const wires=project.wires.filter(cut?touches:internal);
+ if(wires.some(w=>layerFlag(project,w.layerId,'locked')))throw Error('Связанный провод заблокирован.');
+ const clip:DeviceClipboard={source:{...project,devices:members,wires},ids:[...picked],cut};
+ return {clip,project:cut?{...project,devices:project.devices.filter(d=>!picked.has(d.id)),wires:project.wires.filter(w=>!touches(w))}:project};
+}
+
+export function pasteDevices(project:Project,clip:DeviceClipboard,at?:Point){
+ const {source,ids}=clip;
+ const restore=clip.cut&&!project.devices.some(d=>ids.includes(d.id));
+ if(project.devices.length+ids.length>2000)throw Error('Превышен лимит оборудования проекта.');
+ const internal=source.wires.filter(w=>ids.includes(w.from.device)&&ids.includes(w.to.device));
+ if(project.wires.length+(restore?source.wires.length:internal.length)>10000)throw Error('Превышен лимит проводов проекта.');
+ const members=source.devices;
+ const available=(id?:string)=>project.layers.some(l=>l.id===(id??'base'))&&!layerFlag(project,id,'locked')&&!layerFlag(project,id,'hidden');
+ if(members.some(d=>!available(d.layerId)||!deviceModel(d))||(restore?source.wires:internal).some(w=>!available(w.layerId)))throw Error('Проверьте доступность слоёв и моделей.');
+ const minX=Math.min(...members.map(d=>d.x)),minY=Math.min(...members.map(d=>d.y));
+ const width=Math.max(...members.map(d=>d.x+deviceModel(d)!.width))-minX;
+ const height=Math.max(...members.map(d=>d.y+deviceModel(d)!.height))-minY;
+ const offsets:Point[]=[];
+ if(at)offsets.push({x:roundMm(at.x-minX),y:roundMm(at.y-minY)});
+ if(restore)offsets.push({x:0,y:0});
+ for(let i=1;i<=12;i++){
+   const x=i*(width+10),y=i*(height+10);
+   offsets.push({x,y:0},{x:0,y},{x:-x,y:0},{x:0,y:-y});
+ }
+ if(restore){
+   const devices=[...project.devices,...members];
+   const byId=new Map(devices.map(d=>[d.id,d]));
+   for(const w of source.wires){
+     for(const ep of [w.from,w.to]){
+       const d=byId.get(ep.device);
+       if(!d||!contactsOn(deviceModel(d)!,ep.side)[ep.pole]||(ep.contactId&&contactId(deviceModel(d)!,ep.side,ep.pole)!==ep.contactId))throw Error('Изменилось внешнее подключение. Отмените изменения перед вставкой.');
+     }
+   }
+   const wires=normalizeWireIndices([...project.wires,...source.wires]);
+   for(const offset of offsets){
+     const moved=translateSelection({...project,devices,wires},ids,offset);
+     if(moved)return {project:{...moved,devices:moved.devices.map(d=>ids.includes(d.id)?bindDeviceMount(project,d):d)},ids};
+   }
+ }else{
+   for(const offset of offsets){
+     const result=duplicateSelection(project,ids,10,{...source,wires:internal},offset);
+     if(result)return result;
+   }
+ }
+ throw Error('Недостаточно места. Наведите курсор на свободный участок и нажмите Ctrl+V.');
 }

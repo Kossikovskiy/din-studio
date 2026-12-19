@@ -1,0 +1,576 @@
+{
+  "audit": "AUD-0001",
+  "generator": "tools/audit-equipment-library.mjs",
+  "node": "v26.14.0",
+  "source": {
+    "equipmentLibrary": {
+      "path": "src/equipment-library.json",
+      "sha256": "91f14b5956a271d84e4b0c6c859f4ce3f4dfe0bd4a168a815f7cb1af0e37d89c",
+      "bytes": 5038426
+    },
+    "terminalCatalog": {
+      "path": "src/terminal-catalog.json",
+      "sha256": "9e18f689384a7386f900f8dfa7ad1bb3fc8969533e23f7f6f86a187208927022",
+      "bytes": 322621
+    }
+  },
+  "stats": {
+    "records": 926,
+    "generated": 368,
+    "imported": 44,
+    "legacy": 29,
+    "svgGroups": 73,
+    "svgReuseDifferentDims": 0,
+    "page": {
+      "width": 679.3,
+      "height": 1677.8
+    },
+    "svgSubsetModels": 73,
+    "svgSubsetConstructs": {
+      "attr:class": 73,
+      "attr:color-interpolation-filters": 73,
+      "attr:markerUnits": 3,
+      "attr:orient": 3,
+      "attr:refX": 3,
+      "attr:style": 3,
+      "attr:type": 73,
+      "attr:xlink:href": 15,
+      "attr:xml:space": 73,
+      "attr:xmlns:xlink": 15,
+      "tag:image": 3,
+      "tag:marker": 3,
+      "tag:style": 73,
+      "tag:switch": 12
+    },
+    "artworkScaleMismatch": 39,
+    "terminals": 342,
+    "terminalPortsSum": 970,
+    "contactsTotal": 1303,
+    "graphicTrue": 34,
+    "railMountedModels": 407,
+    "terminalBrands": {
+      "DKC": 648,
+      "EKF": 278
+    },
+    "generatedByBrand": {
+      "DKC": 231,
+      "EKF": 137
+    },
+    "generatedByKind": {
+      "plate": 21,
+      "stop": 5,
+      "terminal": 342
+    },
+    "portsDistribution": {
+      "1": 4,
+      "2": 198,
+      "3": 36,
+      "4": 87,
+      "5": 1,
+      "6": 11,
+      "8": 4,
+      "11": 1
+    }
+  },
+  "summary": {
+    "critical": 0,
+    "high": 0,
+    "medium": 3,
+    "low": 11,
+    "info": 6
+  },
+  "checks": [
+    {
+      "id": "schema",
+      "title": "Схема JSON, обязательные поля и типы",
+      "findings": 0,
+      "worst": "ok"
+    },
+    {
+      "id": "ids",
+      "title": "Уникальность ID и бренд+артикул",
+      "findings": 3,
+      "worst": "medium"
+    },
+    {
+      "id": "dimensions",
+      "title": "Габариты, страница и DIN-модули",
+      "findings": 2,
+      "worst": "medium"
+    },
+    {
+      "id": "contacts",
+      "title": "Контакты и их координаты",
+      "findings": 0,
+      "worst": "ok"
+    },
+    {
+      "id": "artwork",
+      "title": "Встроенный SVG: целостность и безопасность",
+      "findings": 11,
+      "worst": "medium"
+    },
+    {
+      "id": "terminals",
+      "title": "Каталог клемм: поля, размеры, порты, ссылки",
+      "findings": 2,
+      "worst": "low"
+    },
+    {
+      "id": "compatibility",
+      "title": "Совместимость и режим монтажа",
+      "findings": 1,
+      "worst": "info"
+    }
+  ],
+  "coverage": {
+    "brands": {
+      "DKC": 231,
+      "EKF": 145,
+      "IEK": 1,
+      "Innel": 3,
+      "Mean Well": 3,
+      "Systeme Electric": 11,
+      "Wiren Board": 9,
+      "Без производителя": 37,
+      "Стример": 1
+    },
+    "categories": {
+      "Автоматика": 9,
+      "Защита": 15,
+      "Клеммы и шины": 386,
+      "Монтаж": 7,
+      "Питание": 3,
+      "Проводка": 21
+    },
+    "types": {
+      "АВДТ": 1,
+      "Автоматика": 5,
+      "Автоматические выключатели": 7,
+      "Блоки питания": 3,
+      "Выключатели нагрузки": 1,
+      "Диммеры": 2,
+      "Клеммы": 387,
+      "Контроллеры": 1,
+      "Корпуса и монтаж": 3,
+      "Монтаж": 4,
+      "Проводка": 21,
+      "Реле": 1,
+      "Счётчики": 1,
+      "УЗДП": 1,
+      "УЗИП": 1,
+      "УЗО / ВДТ": 2
+    },
+    "recordBrands": {
+      "DKC": 648,
+      "EKF": 278
+    },
+    "recordKinds": {
+      "DKC/adapter": 4,
+      "DKC/bridge": 58,
+      "DKC/cover": 5,
+      "DKC/divider": 7,
+      "DKC/marker": 139,
+      "DKC/other": 159,
+      "DKC/plate": 46,
+      "DKC/plug": 18,
+      "DKC/stop": 6,
+      "DKC/terminal": 206,
+      "EKF/adapter": 1,
+      "EKF/bridge": 35,
+      "EKF/divider": 2,
+      "EKF/marker": 42,
+      "EKF/plate": 58,
+      "EKF/stop": 4,
+      "EKF/terminal": 136
+    },
+    "recordSeries": {
+      "DKC/Nuputuk": 648,
+      "EKF/JXB": 87,
+      "EKF/JXB-ST": 91,
+      "EKF/Push-in": 58,
+      "EKF/STB": 4,
+      "EKF/UT": 38
+    }
+  },
+  "findings": [
+    {
+      "severity": "medium",
+      "code": "BRAND-CODE-DUP",
+      "subject": "EKF::zb-st-2.5-0",
+      "message": "Один бренд и артикул у позиций с разными габаритами.",
+      "evidence": [
+        "legacy:visio-1-5648 5.22x5.02",
+        "legacy:visio-1-4218 5.24x10.04"
+      ]
+    },
+    {
+      "severity": "medium",
+      "code": "MODEL-ARTWORK-SIZE",
+      "subject": "equipment-library.json",
+      "message": "artwork не совпадает с габаритами модели у 39 моделей (расхождение до 5.1%); Board рендерит по artwork.width/height, возможен видимый выход за габарит.",
+      "evidence": [
+        {
+          "id": "visio-1-5434",
+          "dw": 0.265,
+          "dh": 0.265,
+          "rel": 5.1
+        },
+        {
+          "id": "visio-1-2989",
+          "dw": 0.265,
+          "dh": 0.264,
+          "rel": 5.1
+        },
+        {
+          "id": "visio-1-11110",
+          "dw": 0.265,
+          "dh": 0.265,
+          "rel": 3.3
+        },
+        {
+          "id": "visio-1-10978",
+          "dw": 0.264,
+          "dh": 0.265,
+          "rel": 3.3
+        },
+        {
+          "id": "visio-1-808",
+          "dw": 0.264,
+          "dh": 2.672,
+          "rel": 3
+        },
+        {
+          "id": "visio-1-5895",
+          "dw": 0.529,
+          "dh": 0.397,
+          "rel": 3
+        },
+        {
+          "id": "visio-1-11395",
+          "dw": 0.529,
+          "dh": 0.397,
+          "rel": 3
+        },
+        {
+          "id": "visio-1-11419",
+          "dw": 0.529,
+          "dh": 0.397,
+          "rel": 3
+        },
+        {
+          "id": "visio-1-7244",
+          "dw": 0.176,
+          "dh": 0.176,
+          "rel": 2.9
+        },
+        {
+          "id": "visio-1-3480",
+          "dw": 0.265,
+          "dh": 0.132,
+          "rel": 1.5
+        },
+        {
+          "id": "visio-1-8414",
+          "dw": 0.265,
+          "dh": 0.265,
+          "rel": 1.5
+        },
+        {
+          "id": "visio-1-8462",
+          "dw": 0.265,
+          "dh": 0.265,
+          "rel": 1.5
+        }
+      ]
+    },
+    {
+      "severity": "medium",
+      "code": "SVG-SUBSET",
+      "subject": "equipment-library.json",
+      "message": "Встроенные SVG (73 моделей) используют конструкции вне безопасного подмножества validateSvg: библиотека загружается в обход валидатора импорта. Активного содержимого не обнаружено.",
+      "evidence": {
+        "attr:class": 73,
+        "attr:color-interpolation-filters": 73,
+        "attr:markerUnits": 3,
+        "attr:orient": 3,
+        "attr:refX": 3,
+        "attr:style": 3,
+        "attr:type": 73,
+        "attr:xlink:href": 15,
+        "attr:xml:space": 73,
+        "attr:xmlns:xlink": 15,
+        "tag:image": 3,
+        "tag:marker": 3,
+        "tag:style": 73,
+        "tag:switch": 12
+      }
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "imported[12] visio-1-5434",
+      "message": "Пропорции viewBox 0.081 и модели 0.077 расходятся на 4.7%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        15.4902,
+        192.089,
+        5.2,
+        67.5
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "imported[13] visio-1-5895",
+      "message": "Пропорции viewBox 0.371 и модели 0.363 расходятся на 2.1%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        51.9567,
+        140.023,
+        17.8,
+        49
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "imported[18] visio-1-7244",
+      "message": "Пропорции viewBox 0.073 и модели 0.071 расходятся на 2.7%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        17.5079,
+        241.445,
+        6,
+        85
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "imported[40] visio-1-2989",
+      "message": "Пропорции viewBox 0.057 и модели 0.054 расходятся на 4.8%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        15.4902,
+        273.726,
+        5.2,
+        96.3
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "imported[41] visio-1-11395",
+      "message": "Пропорции viewBox 0.371 и модели 0.363 расходятся на 2.1%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        51.9567,
+        140.023,
+        17.8,
+        49
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "imported[42] visio-1-11419",
+      "message": "Пропорции viewBox 0.371 и модели 0.363 расходятся на 2.1%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        51.9567,
+        140.023,
+        17.8,
+        49
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "imported[5] visio-1-808",
+      "message": "Пропорции viewBox 0.395 и модели 0.403 расходятся на 2.2%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        102.797,
+        260.567,
+        36,
+        89.25
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "legacy[1] visio-1-11110",
+      "message": "Пропорции viewBox 6.808 и модели 7 расходятся на 2.7%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        159.49,
+        23.4272,
+        56,
+        8
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-ASPECT",
+      "subject": "legacy[3] visio-1-10978",
+      "message": "Пропорции viewBox 14.915 и модели 15.375 расходятся на 3%; Board рендерит с preserveAspectRatio=none.",
+      "evidence": [
+        349.411,
+        23.4272,
+        123,
+        8
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "SVG-EMBEDDED-RASTER",
+      "subject": "equipment-library.json",
+      "message": "В SVG встроены растровые data-URI (3 моделей): происхождение и права на изображение требуют проверки.",
+      "evidence": [
+        {
+          "id": "visio-1-9343",
+          "count": 1,
+          "kind": "data:image/png;base64,iV"
+        },
+        {
+          "id": "visio-1-9482",
+          "count": 1,
+          "kind": "data:image/png;base64,iV"
+        },
+        {
+          "id": "visio-1-9899",
+          "count": 1,
+          "kind": "data:image/png;base64,iV"
+        }
+      ]
+    },
+    {
+      "severity": "low",
+      "code": "TC-DIMSOURCE",
+      "subject": "terminal-catalog",
+      "message": "dimensionSource не указан у 479 записей с размерами, в том числе у 268 из 342 клемм: происхождение габаритов прослеживается не полностью.",
+      "evidence": [
+        "DKC DTP1-MPHG",
+        "DKC PTA-FFR-120",
+        "DKC PTA-FFR-185-300",
+        "DKC PTA-FFR-35",
+        "DKC PTA-FFR-70",
+        "DKC PTA-TUR",
+        "DKC PTA-TUR-QUATTRO",
+        "DKC PTA-TUR-RET",
+        "DKC DP-KRUK-3-5",
+        "DKC DP-KRUKB-3-5"
+      ]
+    },
+    {
+      "severity": "info",
+      "code": "BRAND-CODE-DUP",
+      "subject": "EKF::plc-jxb-st-2.5-4-2",
+      "message": "Импортированная и параметрическая модели дублируют один SKU.",
+      "evidence": [
+        "generated:ekf-terminal-plc-jxb-st-2_2e_5-4-2 5.2x67.5",
+        "imported:visio-1-5434 5.2x67.5"
+      ]
+    },
+    {
+      "severity": "info",
+      "code": "BRAND-CODE-DUP",
+      "subject": "EKF::plc-jxb-st-2.5-nlpe",
+      "message": "Импортированная и параметрическая модели дублируют один SKU.",
+      "evidence": [
+        "generated:ekf-terminal-plc-jxb-st-2_2e_5-nlpe 5.2x96.3",
+        "imported:visio-1-2989 5.2x96.3"
+      ]
+    },
+    {
+      "severity": "info",
+      "code": "MODEL-DIN-IMPLICIT",
+      "subject": "equipment-library.json",
+      "message": "34 моделей с graphic:true и без din не считаются рейковыми (railMounted=false).",
+      "evidence": [
+        "visio-1-7726",
+        "visio-1-7644",
+        "visio-1-7661",
+        "visio-1-11130",
+        "visio-1-10998",
+        "visio-1-4993",
+        "visio-1-4997",
+        "visio-1-8045",
+        "visio-1-11209",
+        "visio-1-6863",
+        "visio-1-5648",
+        "visio-1-6259",
+        "visio-1-6262",
+        "visio-1-6609",
+        "visio-1-6611",
+        "visio-1-6624",
+        "visio-1-6581",
+        "visio-1-6553",
+        "visio-1-7451",
+        "visio-1-7453",
+        "visio-1-7456",
+        "visio-1-7459",
+        "visio-1-7467",
+        "visio-1-7475",
+        "visio-1-6257",
+        "visio-1-10675",
+        "visio-1-10683",
+        "visio-1-11198",
+        "visio-1-11365",
+        "visio-1-11394"
+      ]
+    },
+    {
+      "severity": "info",
+      "code": "MODEL-MODULE-WIDTH",
+      "subject": "equipment-library.json",
+      "message": "Ширина модульных аппаратов не кратна 18 мм; требует проверки по паспорту.",
+      "evidence": [
+        "visio-1-3903 106 мм (5.89 модуля)",
+        "visio-1-9343 63 мм (3.5 модуля)",
+        "visio-1-9482 63 мм (3.5 модуля)",
+        "visio-1-9899 48 мм (2.67 модуля)"
+      ]
+    },
+    {
+      "severity": "info",
+      "code": "MODEL-NO-CODE",
+      "subject": "equipment-library.json",
+      "message": "36 моделей без артикула (рамы, рейки, шины и наследуемые позиции).",
+      "evidence": [
+        "visio-1-7726",
+        "visio-1-7661",
+        "visio-1-11130",
+        "visio-1-10998",
+        "visio-1-4993",
+        "visio-1-4997",
+        "visio-1-6637",
+        "visio-1-8045",
+        "visio-1-11209",
+        "visio-1-11107",
+        "visio-1-11110",
+        "visio-1-10975",
+        "visio-1-10978",
+        "visio-1-6863",
+        "visio-1-6259"
+      ]
+    },
+    {
+      "severity": "info",
+      "code": "TC-PORTS-ONE",
+      "subject": "terminal-catalog",
+      "message": "Клемма с одним портом; проверить, является ли порт сквозным.",
+      "evidence": [
+        [
+          "DKC TUR-BB-16-BU",
+          1
+        ],
+        [
+          "DKC TUR-BB-16-YG",
+          1
+        ],
+        [
+          "DKC TUR-BB-4-BU",
+          1
+        ],
+        [
+          "DKC TUR-BB-4-YG",
+          1
+        ]
+      ]
+    }
+  ]
+}

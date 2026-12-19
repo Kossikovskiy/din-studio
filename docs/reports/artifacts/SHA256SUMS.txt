@@ -1,0 +1,16 @@
+# ALPHA8-UX-H · SHA256 артефактов
+# Пути указаны относительно корня worktree alpha8/ux-redesign.
+
+3c2759da9b0171520e7d30c0a83f32329c5e668359002391845c20863b62016d  dist-shell/shell.html
+9ce0b2a9e566bab3990e37c680ca0ec17fde1ec3e4b1bea3e1107ab997496c51  dist/index.html
+8520517e5b53e101d40badcf682373c8eae8aa8d3d9ee4545da75234a8b24269  poc/desktop/src-tauri/target/release/bundle/portable/DIN Studio_0.8.0-alpha.8_portable_x64.zip
+a54f7aa2d3c50df0825132b3d43e05cd198975cf0583418e216581b25009b71d  docs/reports/evidence/ALPHA8-UX-H-01-2560x1440.png
+f54b878fc5585b4314a5288fccb62a8c8e8e7f21a3d39942bd3cb652795bf40a  docs/reports/evidence/ALPHA8-UX-H-02-1920x1080.png
+c6b86ce99971ef8c1c4447ce87adf4f6547c2be5f238b2c85d8d0d6adff90302  docs/reports/evidence/ALPHA8-UX-H-03-1366x768.png
+24f029f1aa6841124dee806f53180671d65b23f8cd69ae6a3980b96a38cb7161  docs/reports/evidence/ALPHA8-UX-H-04-1024x600.png
+aa17c69d940413a096fb785e8ffa851642b4fa8c69f15b4a160eb12e8e6ed91d  docs/reports/evidence/ALPHA8-UX-H-05-palette-1920x1080.png
+542fd6da5b9867bd90fbea71ad1ab22ae895d99828526ae162a1529f40160382  docs/reports/evidence/ALPHA8-UX-H-06-comfort-1920x1080.png
+705c4b47ba9022e3b7dbc6087e8de44cd1485532d70a44d1c149f6f40e79e10d  docs/reports/evidence/ALPHA8-UX-H-07-focus-1920x1080.png
+dbb772a23b2a38bedab20d7c5764e520f2ef0bab520eebcc98347cb48f613675  docs/reports/evidence/ALPHA8-UX-H-08-equipment-1920x1080.png
+72ad64d898a9e39597289402d9d8b16fb6ded0d1b6bb1ea3a38cda88fca40520  docs/reports/evidence/ALPHA8-UX-H-09-selection-1920x1080.png
+86ba3b2293e061736fdf828f342b32c21342e93053e5d6e3655e23a72e75e7e2  docs/reports/evidence/ALPHA8-UX-H-10-webview2-1920x1080.png

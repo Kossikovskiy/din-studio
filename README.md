@@ -1,146 +1,218 @@
 # DIN Studio
 
-**English** | [Русский](README.ru.md)
+Open electrical CAD for residential buildings. Offline-first. An accessible
+alternative to commercial tools.
 
-**Offline CAD for electrical design in private homes and small buildings.**
+DIN Studio is developed by one electrical-engineering specialist with the help
+of several AI agents. Research, tests and benchmarks are meant to be
+reproducible: commands, versions, measured results and limitations are recorded
+in `docs/`, not estimated afterwards.
 
-From switchboard layouts to electrical points, spatial cable routing, electrical schematics and complete project documentation — in a single application.
+> **Status.** Active development. One module is implemented today — the
+> switchboard ("Щитовая") editor, stable baseline **v0.4.17**. Since 2026-12-16
+> DIN Studio is a **desktop-first** engineering application: **Windows Portable
+> is the only mandatory user format**; the integrated Alpha 8 shell
+> (`dist-shell/shell.html`) is the primary interface. The standalone HTML editor
+> (`dist/index.html`) is retained only as a historical control implementation
+> during integration, not as a product. React, TypeScript and Vite stay;
+> browser runs and browser tests are development tools, not an architecture
+> constraint. Alpha 8 (packages B–L: adapter contract, shell, commands, DINPROJ
+> v3, Rust Project Core, multi-document structure, unified equipment library,
+> reliability and the acceptance matrix) is integrated into `main` (tag
+> `alpha-8-final`, Windows Portable `0.8.0-alpha.8`); the public release and
+> GitHub Release are not published pending licensing/provenance clearance.
+> Architecture import, electrical points, 3D cable routing,
+> circuit/schematic views, output documentation and procurement are **planned**
+> (see [ROADMAP.md](ROADMAP.md)), not implemented. Nothing in this repository
+> performs electrical safety verification. Desktop boundaries are recorded in
+> [ADR-Desktop-First.md](docs/adr/ADR-Desktop-First.md); the Project Core
+> contract is in
+> [docs/alpha8/project-core-contract.md](docs/alpha8/project-core-contract.md).
 
-The project is developed by a domain specialist with a team of AI agents. Priorities include accurate data, everyday usability, offline operation, reproducible verification and project data integrity.
+## What works today (verified in the code and tests)
 
-[Current roadmap](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/02%20%E2%80%94%20%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F%20%D0%BA%D0%B0%D1%80%D1%82%D0%B0/%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F-%D0%BA%D0%B0%D1%80%D1%82%D0%B0.md) · [Knowledge base](https://github.com/Kossikovskiy/din-studio-knowledge) · [Architecture](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/01%20%E2%80%94%20%D0%90%D1%80%D1%85%D0%B8%D1%82%D0%B5%D0%BA%D1%82%D1%83%D1%80%D0%B0/%D0%9E%D0%B1%D0%B7%D0%BE%D1%80.md) · [Documentation requirements](docs/output-documentation.md)
+- Local switchboard layout editor: equipment from a catalog, DIN rails and
+  mounting frames, wires with orthogonal routes, labels, phase colours, bundles,
+  undo/redo, layers, a print view. Implemented in `src/` (React 19 + TypeScript,
+  rendering entirely in SVG/React). `pixi.js` is declared in `package.json` but
+  is not imported by `src/` and does not occur in the built HTML; a PixiJS
+  renderer is a separate research branch, not part of the editor.
+- Integrated Alpha 8 shell (`src/shell/` → `dist-shell/shell.html`): project
+  tree of buildings and boards, module navigation, command registry with a
+  Ctrl+K palette and cross-search, inspector docks, saved workspace profile,
+  and the working editor attached through the typed adapter (`src/adapter/`).
+  The Windows Portable artifact is packaged from this shell (Tauri 2 + Rust
+  host in `poc/desktop/`, `0.8.0-alpha.8`).
+- Project files: **DINPROJ v3** container (ZIP) with manifest, project
+  equipment registry, embedded figure snapshots, relations, board/building
+  documents and an optional IFC attachment (at most one). Portable keeps the
+  working copy and WebView2 profile next to the EXE in `DINStudioPortable\`,
+  not in AppData; autosave and recovery use the same v3 format. The editor's
+  `parseProject` still reads legacy switchboard JSON v1–v4; DINPROJ v1/v2
+  containers are rejected with an explicit version error (owner decision
+  J2-B, not required by the current contract). The editor also keeps a local
+  copy in browser storage (IndexedDB, localStorage fallback).
+- Rust Project Core (`crates/din-core`, `crates/din-storage`) and the Tauri
+  host (`poc/desktop/src-tauri`): multi-document sessions, revisions, command
+  de-duplication, DINPROJ v3 read/write with size and integrity limits, atomic
+  writes, recovery copies and scoped native file dialogs.
+- Offline-first. The editor needs no server and no network account. Optional
+  local asset packs are selected by environment variables and are never part of
+  the repository: the full Visio figure library (`DIN_STUDIO_LIBRARY`), observed
+  raw property exports (`DIN_STUDIO_VISIO_RAW`), and the local terminal CAD
+  visual pack (`DIN_STUDIO_TERMINAL_VISUALS`).
+- Catalog: 926 unique terminal SKUs (648 DKC Nuputuk, 278 EKF, categories
+  JXB/JXB-ST and the 2026 booklet), 342 DIN terminals with confirmed width/
+  length and own schematic SVG, 425 accessories for BOM selection, 5 hold-downs
+  and 21 end plates with confirmed dimensions. Accessory compatibility and
+  electrical topology of jumpers are **not** computed.
+- Parametric busbars and combs (1–4P), parametric multi-row cross modules, and
+  editable mounting frames — geometry on canvas and in print; parameters are a
+  geometric template, not a manufacturer-verified characteristic.
+- Automatic orthogonal routing with obstacle and traffic costs; manual
+  waypoints and bundles keep priority. Not guaranteed globally optimal.
+- Terminal contact port annotation (v0.4.17): per-contact X/Y and exit side,
+  opt-in CAD hints for 26 CAD SKUs / 74 visually verified inlets; screw heads
+  and hidden/inlet ports are not annotated without evidence.
+- Figure package import (v2 manifest + safe SVG subset, atomic, no external
+  resources, no scripts). Visio stencil export tools open drawings read-only
+  with macros disabled; the embedded library stays out of Git.
+- 391 automatic model tests (`node:test`, TypeScript type stripping in Node 24
+  and 26), all passing, including the Alpha 8 acceptance matrix and DINPROJ v3
+  TS↔Rust parity; a deterministic dense-pack routing fixture
+  (`tools/routing-fixture.mjs`) lives in this tree. CI runs the tests on Node 24
+  and builds the Windows Portable ZIP. Load fixtures for large boards
+  (`tools/perf-gen.mjs` and friends) exist only in the `perf/large-boards`
+  research branch.
 
-## Project status · December 13, 2026
+User-facing how-to, formats and limits: [docs/editor-guide.md](docs/editor-guide.md).
+Detailed per-version history: [docs/editor-history.md](docs/editor-history.md).
 
-> **Active development, alpha.** The switchboard editor is the main working module. Alpha 6 has been accepted by the project owner for practical use; no official public release has been announced. Alpha 7 is a candidate for further stabilization, not an accepted version. Subsequent stages are plans, not implemented functionality.
+See [BUILD.md](BUILD.md) for the verified build/test commands and sizes,
+[ARCHITECTURE.md](ARCHITECTURE.md) for the implemented structure, and
+[CHANGELOG.md](CHANGELOG.md) for the version history.
 
-| Branch | Purpose |
-| --- | --- |
-| [main](https://github.com/Kossikovskiy/din-studio/tree/main) | Historical v0.4.17 editor baseline; not the current integration build |
-| [integration/alpha-6](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-6) | Accepted Alpha 6 working build; Windows 0.6.0-alpha.6 |
-| [integration/alpha-7](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-7) | Alpha 7 infrastructure candidate based on Alpha 6; final acceptance pending |
-| Research and backup branches | Isolated experiments and recovery; not automatically part of the accepted version |
+## What is planned, not implemented
 
-For practical use, refer to the accepted Alpha 6 rather than the npm package version or the contents of main. Before development, verify the task's current baseline and commit SHA in the knowledge base.
+- Architecture import (IFC primary; DXF and calibrated PDF/PNG for 2D;
+  GLB/glTF geometry only; DWG/SKP after conversion and license checks) —
+  research stage, no code in the main editor.
+- Storeys, spaces, walls and openings; electrical points with bindings,
+  multi-post frames, device schedules.
+- Manual spatial cable routes between panels, boxes and points; lengths and
+  allowance; cable journal.
+- Circuits/schematics, panel integration, wall elevations, axonometry, scaled
+  vector PDF and XLSX/CSV export per `docs/output-documentation.md`.
+- Engineering calculations and normative checks — explicitly out of scope for
+  the near-term MVP and never presented as certified.
 
-## Features of the accepted Alpha 6
+## Experimental prototypes and the desktop host (PoC origin)
 
-### Switchboard editor
+- `poc/desktop` — Tauri 2.13.0 + Rust MSVC host, the packaging path for the
+  primary Windows Portable artifact (`0.8.0-alpha.8`). It loads the integrated
+  Alpha 8 shell (`dist-shell/shell.html`) and keeps narrowly scoped native
+  project commands (open/save/save-as/recent files/atomic write), no generic
+  file plugin, no shell or network permissions. Portable data stays next to the
+  EXE (`DINStudioPortable\`), not in AppData. NSIS remains an optional local
+  installer build, not a release artifact. Project Core is implemented in Rust
+  (`crates/`) and connected to the host; 3D/IFC and electrical-point modules
+  remain planned.
+- Research branches, none merged into `main` and none part of the editor:
+  portable Windows storage (`gigachat/dev`), large-board SVG/performance
+  research (`perf/large-boards`), `.dinproj` container (`deepseek/dinproj-format`),
+  PixiJS vs SVG renderer (`deepseek/pixi-renderer`), IFC/3D viewer
+  (`deepseek/ifc-viewer`), OSS CI workflows (`gigachat/oss-infrastructure`).
+  DINPROJ v3 is implemented in Alpha 8 and integrated into `main`
+  (spec: [docs/specs/DINPROJ-v3.md](docs/specs/DINPROJ-v3.md)). Status and
+  limits: [docs/research/branches.md](docs/research/branches.md).
+- `docs/research/3d-engines.md` — 3D/IFC engine candidates, **not run**.
+  No 3D dependency is added to the main build before an ADR.
+- `docs/integrations/etm.md` — ЭТМ iPRO read-only research with a
+  owner-provided test account. No orders, no credentials in Git or the browser.
 
-- Parametric enclosures, frames, DIN rails, mounting plates and cable ducts.
-- Equipment catalog, custom shapes, product variants and contact position editing.
-- Terminal block assemblies, busbars, comb busbars, distribution blocks and accessory selection.
-- Internal switchboard wiring: manual waypoints, orthogonal routes, segment editing, labels and length calculation.
-- Grouping, selection, alignment, equal spacing, copy and paste, layers, locking and undo/redo.
-- Configurable side panels, property inspector, context menus and precise positioning in millimeters.
-- Bill of materials and print view.
+## Development model
 
-### Files and working environment
+One domain specialist (electrical engineering) directs the project. Several AI
+agents assist under fixed rules recorded in [AGENTS.md](AGENTS.md) and
+[AI-DEVELOPMENT.md](AI-DEVELOPMENT.md): Codex designs, checks the diff and
+accepts changes; a local model handles small isolated tasks with tests; GigaChat
+is used for independent verification of algorithms on **public examples only**
+(no private code, no user projects, no local models executed). Token counts and
+consultation results are recorded in `docs/` as part of the economics of agent
+development; measurements are kept, estimates are not presented as results.
 
-- Standalone HTML and Windows Portable based on Tauri 2 / WebView2.
-- Project opening and saving, support for legacy JSON v1–v4, local recovery and portable data mode.
-- Integrated initial IFC/3D module and DINPROJ container for storing switchboard data, electrical workspace data and IFC together. This is an early integration, not a finished Project Core or a finalized file format standard.
-- No mandatory server, cloud account or internet connection.
-
-### Catalog and limitations
-
-The Alpha 6 base library audit identified 412 models (410 visible in the panel after filtering two duplicates) and 926 unique terminal product records. The audit was accepted with corrections; discrepancies in graphical dimensions and gaps in source documentation still need attention.
-
-The external Visio library (1,372 shapes) and CAD visuals are stored outside Git. Do not distribute third-party graphics without verifying usage rights. Geometry, contact positions and bills of materials do not certify electrical compatibility.
-
-Known limitations include an open group-to-DIN-rail binding defect, pending acceptance of smart guides and the Alpha 7 interface, and the absence of complete building-scale spatial routing and electrical validation. Switchboard cable ducts are not an automatic building routing graph.
-
-[Alpha 6 report](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-6/docs/integration/alpha-6.md) · [Alpha 7 candidate scope and verification](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-7/docs/integration/alpha-7.md) · [AUD-0001: acceptance report](https://github.com/Kossikovskiy/din-studio/blob/integration/alpha-7/docs/audits/AUD-0001-ACCEPTANCE.md)
-
-## Target application structure
-
-Workspaces will use a shared project model rather than separate, disconnected files.
-
-| Module | Intended purpose |
-| --- | --- |
-| Project / Project Core | Buildings, storeys, spaces, multiple switchboards, identifiers, relationships and persistence |
-| Architecture | Import of existing IFC models, 2D and 3D views |
-| Electrical points | Sockets, switches, lighting, automation, multi-gang assemblies and dimensional constraints |
-| Routing | Manual and semi-automatic routing of individual cables along shared permitted paths |
-| Switchboards | Mounting layouts and internal connections |
-| Schematics | Single-line and multi-line diagrams, conductor connections in junction and device boxes |
-| Bill of materials | Equipment, installation products, cables and connection accessories |
-| Documents | Consistent plans, wall elevations, diagrams, schedules and drawing sheets |
-
-Standalone switchboard design, independent schematic editing without IFC, and comprehensive building design are planned. All modules will use one shared product catalog. DINPROJ is the selected direction for a portable project format; its precise specification and compatibility between shared catalog versions still require architecture decision records (ADRs). Catalog updates must not silently alter existing projects.
-
-## Roadmap
-
-The scope of Alpha 7–11 was provisionally agreed by the project owner on December 13, 2026. Dates and specific technical decisions have not been finalized.
-
-| Stage | Outcome | Status |
-| --- | --- | --- |
-| Alpha 6 | Working switchboard editor | Accepted |
-| Alpha 7 | Stabilization, UI, smart guides, binding fixes, independent audit and acceptance | Candidate; scope provisionally agreed |
-| Alpha 8 | Project Core, multiple buildings and switchboards, DINPROJ, shared catalog, Windows Portable + HTML, minimal electrical-point prototype | Provisionally agreed |
-| Alpha 9 | IFC-based electrical points, 2D/3D, multi-gang assemblies, circuits linked to switchboards, plans, elevations and BOM | Provisionally agreed |
-| Alpha 10 | Manual and semi-automatic 2D/3D routing, shared route graph, star/daisy-chain/junction-box layouts, allowances, cable lengths, schedules and plans | Provisionally agreed |
-| Alpha 11 | Electrical schematics, automatic generation and manual editing, conductors/contacts, connection diagrams, labeling and logical checks | Provisionally agreed |
-| Alpha 12 | Complete electrical project documentation | To be agreed |
-| Beta 1 | End-to-end practical validation on a residential project | Proposed stage |
-| Beta 2 | Engineering calculations and automation | Calculations deferred to this stage; scope under discussion |
-| Release 1.0 | Stable product | Future objective |
-
-Development strategy: complete Alpha 7 stabilization, then move to the shared core and electrical points. Continue using the switchboard editor on a real project and improve it as needed without blocking development of other modules.
-
-Alpha 9 will use IFC imports only, without manual architectural modeling. Fully automatic routing and engineering calculations are outside the immediate scope. Electrical diagrams and geometric routes have distinct models: crossing lines or a shared path do not imply an electrical connection.
-
-Detailed criteria, dependencies and decisions: [knowledge base roadmap](https://github.com/Kossikovskiy/din-studio-knowledge/blob/main/02%20%E2%80%94%20%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F%20%D0%BA%D0%B0%D1%80%D1%82%D0%B0/%D0%94%D0%BE%D1%80%D0%BE%D0%B6%D0%BD%D0%B0%D1%8F-%D0%BA%D0%B0%D1%80%D1%82%D0%B0.md). The local [ROADMAP.md](ROADMAP.md) in main is a historical plan, not the current source of project status.
-
-## Build and run
-
-Target environment: Node.js 24 and npm. To build the accepted Alpha 6 from source:
+## Quick start
 
 ```powershell
-git clone https://github.com/Kossikovskiy/din-studio.git
-cd din-studio
-git switch integration/alpha-6
 npm ci
-npm run build
+npm test
+npm run dev        # Vite dev server on 127.0.0.1
+npm run dev:shell  # integrated Alpha 8 shell on 127.0.0.1:5174
+npm run build:shell # primary frontend: dist-shell/shell.html
+npm run build      # shell + historical control editor (dist/index.html)
 ```
 
-Open `dist/index.html` in a browser. For development, run `npm run dev`.
+Node.js 24 or 26 is supported; Node.js 26.14.0 is the agreed environment and the
+absence of Node 24 is not a limitation. `npm run build:shell` produces the
+frontend artifact used by Windows Portable. `npm run build` additionally builds
+the historical standalone control editor; it is not published as a product.
+Without `DIN_STUDIO_LIBRARY` the control build embeds the base catalog only and
+warns; the full library is a private local file, not part of the repository.
+See [BUILD.md](BUILD.md) for the Portable packaging commands.
 
-In the verified Alpha 7 candidate, the standard `npm test` command with the `tests/` argument has a known incompatibility with the Node 24 environment used. INFRA-0006 ran the tests by explicitly listing 12 files. In PowerShell, from the root of the corresponding branch:
+## Security and privacy
 
-```powershell
-$tests = Get-ChildItem tests -Filter '*.test.mjs' -File | ForEach-Object { $_.FullName }
-node --test $tests
-```
+- No telemetry, no required network, no cloud account. The desktop PoC grants
+  no shell or network permissions.
+- Never put passwords, tokens, user projects or private customer data in Git,
+  issues, logs or Notion. ЭТМ credentials (`ETM_LOGIN`/`ETM_PASSWORD`) live only
+  in a protected environment.
+- Project files are data, not executables; the editor validates imported JSON
+  and SVG (scripts, handlers, external references and foreign content are
+  rejected).
+- Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
-The latest candidate report records 184/184 editor tests, 44/44 Rust tests and 30/30 IFC smoke-test steps. The HTML was byte-identical to the accepted Alpha 6 build, and the Portable package was launch-tested. NSIS was not rebuilt. These results apply to the verified snapshot, not every subsequent change.
+## Documentation map
 
-Windows Portable requires WebView2 Runtime. The native host is in `poc/desktop`; use the relevant integration branch's instructions and lockfiles. Subject to usage rights, external libraries can be configured through `DIN_STUDIO_LIBRARY`, `DIN_STUDIO_VISIO_RAW` and `DIN_STUDIO_TERMINAL_VISUALS`. Without the full package, the build uses the base catalog.
-
-## Technologies and principles
-
-- React, TypeScript and Vite; the current editor uses SVG.
-- Three.js and Web-IFC for the initial architecture workspace in the integration branch.
-- Tauri 2, Rust and WebView2 for the existing native shell; the final architecture choice will be refined through an ADR.
-- JSON v4 and the ZIP-based DINPROJ container; extend the shared core without rewriting the working switchboard editor from scratch.
-- PixiJS remains a separate research effort, not the renderer of the accepted build.
-- Offline-oriented architecture, shared catalog, verifiable migrations, backups, stable identifiers and no mandatory server.
-
-## Development and documentation
-
-Tasks are carried out in isolated branches/worktrees, with testing, independent review and manual acceptance. Research results do not become part of the working version without separate verification. Significant architectural changes require an ADR first.
-
-| Resource | Purpose |
+| File | Contents |
 | --- | --- |
-| [din-studio](https://github.com/Kossikovskiy/din-studio) | Source code, tests and integration branches |
-| [din-studio-knowledge](https://github.com/Kossikovskiy/din-studio-knowledge) | Main knowledge base, roadmap, tasks, decisions and development log |
-| [Alpha 7 architecture and build](https://github.com/Kossikovskiy/din-studio/tree/integration/alpha-7/docs) | Technical documentation and verified candidate reports |
-| [Editor history v0.1–v0.4.17](https://github.com/Kossikovskiy/din-studio/blob/fa96d74a660f3ba3f9c03f7ca7d6fe278eb9ac6b/README.md) | Complete former README, preserved in Git history |
+| `README.md` / `README.ru.md` | Project overview (EN / RU) |
+| `ROADMAP.md` | Development plan: implemented, planned, experimental |
+| `BUILD.md` | Build, test and Windows Portable packaging instructions (primary release path) |
+| `ARCHITECTURE.md` | Implemented structure and planned direction |
+| `docs/adr/ADR-Desktop-First.md` | Desktop-first decision, TS/Rust boundaries, Project Core options A/B/C |
+| `docs/alpha8/desktop-first-transition.md` | Build scenario inventory (kept/changed/excluded) and open visual remarks |
+| `docs/alpha8/acceptance-criteria.md` | Acceptance criteria Alpha 8–11 after desktop-first |
+| `docs/alpha8/packages-f-l-requirements.md` | Requirements for packages F–L (Alpha 8 stage; later packages are recorded in reports) |
+| `docs/alpha8/project-core-contract.md` | Implemented Rust/TypeScript Project Core contract (package H) |
+| `docs/specs/DINPROJ-v3.md` | DINPROJ v3 container, project equipment registry and limits |
+| `docs/reports/ALPHA8-FINAL-ACCEPTANCE.md` | Alpha 8 final acceptance report: package matrix, checks, artifacts and known limitations |
+| `CONTRIBUTING.md` | How to contribute |
+| `SECURITY.md` | Security policy and reporting |
+| `CODE_OF_CONDUCT.md` | Expected behaviour |
+| `CHANGELOG.md` | Version history |
+| `AI-DEVELOPMENT.md` | Multi-agent development process and economics |
+| `THIRD_PARTY_NOTICES.md` | Third-party dependency inventory |
+| `docs/README.md` | Index of `docs/` with status of every document, consolidation plan |
+| `docs/editor-guide.md` | How the implemented editor is used (start screen, catalog, canvas, formats, limits) |
+| `docs/editor-history.md` | Detailed history v0.1–v0.4.17 (archived former README, anonymized) |
+| `docs/` | Research, formats, audits, evidence (`architecture.md`, `project-core.md`, `catalog.md`, `figure-package.md`, `terminal-*.md`, `output-documentation.md`, `desktop-foundation.md`, `research/`, `integrations/`) |
 
 ## Security and licensing
 
-Do not commit tokens, passwords, private libraries or private projects to Git. Imported files are untrusted data and require validation. Usage rights for third-party shapes, CAD and IFC resources must be verified separately.
+Do not commit tokens, passwords, private libraries or private projects to Git.
+Imported files are untrusted data and require validation. Usage rights for
+third-party shapes, CAD and IFC resources must be verified separately.
 
-The project owner has selected [Apache License 2.0](LICENSE) (SPDX: Apache-2.0) for original source code and contributions that the project has the authority to license. See [NOTICE](NOTICE), [third-party notices and release gates](THIRD_PARTY_NOTICES.md) and [contribution rules](CONTRIBUTING.md). Third-party assets and data retain their own terms; uncleared materials are not covered by this grant. The repository remains private pending release clearance and is not yet a published open-source release.
+The project owner has selected [Apache License 2.0](LICENSE)
+(SPDX: Apache-2.0) for original source code and contributions that the project
+has the authority to license. See [NOTICE](NOTICE),
+[third-party notices and release gates](THIRD_PARTY_NOTICES.md) and
+[contribution rules](CONTRIBUTING.md). Third-party assets and data retain their
+own terms; uncleared materials are not covered by this grant. The repository
+remains private pending release clearance and is not yet a published
+open-source release.
 
-DIN Studio does not yet perform comprehensive engineering verification of electrical safety. Geometry, routes, bills of materials and future logical checks do not replace review by a qualified designer. Engineering calculations and standards-based validation are reserved for later stages.
+Geometry and specifications produced by this tool are **not** an electrical
+safety verification. Do not present unverified calculations as normative
+confirmation.

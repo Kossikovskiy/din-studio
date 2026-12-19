@@ -1,0 +1,180 @@
+{
+  "skills": {
+    "cargo-fuzz": {
+      "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+      "computedHash": "aadcb6ae5be75f384a2c119e2d2cbb352d08c54af3a526b88d097ddbe2e613f4",
+      "skillPath": "plugins/testing-handbook-skills/skills/cargo-fuzz/SKILL.md",
+      "source": "trailofbits/skills",
+      "sourceType": "github"
+    },
+    "collapsible-sidebar": {
+      "commit": "328d3d9cfb0c31adfb540b8ca44fd886a0bb087d",
+      "computedHash": "32195142b54eb5dbd15c6ddda92fb1a15f9d2f29473189cafa98bca72d9dbf94",
+      "skillPath": "skills/collapsible-sidebar/SKILL.md",
+      "source": "julianromli/ai-skills",
+      "sourceType": "github"
+    },
+    "color-audit": {
+      "commit": "328d3d9cfb0c31adfb540b8ca44fd886a0bb087d",
+      "computedHash": "084043b70c9e369c3fa64b331384522e61ed84efac361fcbaa910e6917ad3af5",
+      "skillPath": "skills/color-audit/SKILL.md",
+      "source": "julianromli/ai-skills",
+      "sourceType": "github"
+    },
+    "design-system-from-codebase": {
+      "commit": "328d3d9cfb0c31adfb540b8ca44fd886a0bb087d",
+      "computedHash": "f453840b6d3d0ee91e4745c970212ea3f8aef9a092de51f023d3dc889ddf5d4e",
+      "skillPath": "skills/design-system-from-codebase/SKILL.md",
+      "source": "julianromli/ai-skills",
+      "sourceType": "github"
+    },
+    "fix-layout-shift": {
+      "commit": "26190d575e94a9d5842012a141438fa64ae6ae7b",
+      "computedHash": "57a1f1741c907424a0ffe759b4385dfa1b92521c1516e79cfda9412a62846564",
+      "skillPath": "skills/fix-layout-shift/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "improve-animations": {
+      "commit": "26190d575e94a9d5842012a141438fa64ae6ae7b",
+      "computedHash": "5fb3007c566b8cb3cae7b1e4a03e359f7773a52a281d018f598d95cdbb0d5a35",
+      "skillPath": "skills/improve-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "learn-taste": {
+      "commit": "26190d575e94a9d5842012a141438fa64ae6ae7b",
+      "computedHash": "0aab0d9315aa10e211c3a43b66d8bf5924257777767e483773f2409576ccab83",
+      "skillPath": "skills/learn-taste/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "make-interfaces-feel-better": {
+      "commit": "328d3d9cfb0c31adfb540b8ca44fd886a0bb087d",
+      "computedHash": "9d5c671d1a1b948961c7cba6caa05769e3e47990e10162450beb1c3a6c0ba6dc",
+      "skillPath": "skills/make-interfaces-feel-better/SKILL.md",
+      "source": "julianromli/ai-skills",
+      "sourceType": "github"
+    },
+    "property-based-testing": {
+      "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+      "computedHash": "1fadba845ba4a8f8916bb58f5b61dda6142780851ffb6a5a5ff82574b7798bfa",
+      "skillPath": "plugins/property-based-testing/skills/property-based-testing/SKILL.md",
+      "source": "trailofbits/skills",
+      "sourceType": "github"
+    },
+    "rust-best-practices": {
+      "commit": "7bb6475737811c4e20d6cee177d582b091ad44e0",
+      "computedHash": "7e12e68aa50152eb7ba9ea1f88ca5380c846ea0175f8ab6788bb79b7faf12ca0",
+      "skillPath": "skills/rust-best-practices/SKILL.md",
+      "source": "apollographql/skills",
+      "sourceType": "github"
+    },
+    "rust-review": {
+      "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+      "computedHash": "76c1eca6f7544650022e51013ab967a6672845ea46d56de600caff171fa924cd",
+      "skillPath": "plugins/rust-review/skills/rust-review/SKILL.md",
+      "source": "trailofbits/skills",
+      "sourceType": "github"
+    },
+    "scrollbar-gutter": {
+      "commit": "328d3d9cfb0c31adfb540b8ca44fd886a0bb087d",
+      "computedHash": "90eb4590ea24be750589b65d321a008b15645137d944697ac2ad5127ea648aeb",
+      "skillPath": "skills/scrollbar-gutter/SKILL.md",
+      "source": "julianromli/ai-skills",
+      "sourceType": "github"
+    },
+    "sidebar-polish": {
+      "commit": "328d3d9cfb0c31adfb540b8ca44fd886a0bb087d",
+      "computedHash": "4a8e831cef1d34252eaafba2d83ef14d4e0efd893f22174dcc2ae554b20d5681",
+      "skillPath": "skills/sidebar-polish/SKILL.md",
+      "source": "julianromli/ai-skills",
+      "sourceType": "github"
+    },
+    "spec-to-code-compliance": {
+      "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+      "computedHash": "73485ad724626ad99344c5ab6221c6fe20067827661c8d8e46137ee5d27f0f25",
+      "skillPath": "plugins/spec-to-code-compliance/skills/spec-to-code-compliance/SKILL.md",
+      "source": "trailofbits/skills",
+      "sourceType": "github"
+    },
+    "systematic-debugging": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "14693affd1af7c3c480d49856f25f3315dd19c418d9ec554da4890f533825153",
+      "skillPath": "skills/systematic-debugging/SKILL.md",
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
+    "tauri-architecture": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "6e6b4163091d6cb177fda6d2bcd6a0a1e1de79914c6dce7bd3aceb8ee1264ca7",
+      "skillPath": "skills/tauri-architecture/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-ipc": {
+      "commit": "99697aa3006bec7d65bb2a8f8be0d294407186da",
+      "computedHash": "fc12fe83332438a02c0a3f14813456f60c51237213a809f82f89bdf93a03389d",
+      "skillPath": "skills/tauri-ipc/SKILL.md",
+      "source": "pinkpixel-dev/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-security": {
+      "commit": "99697aa3006bec7d65bb2a8f8be0d294407186da",
+      "computedHash": "f36e0c1b016bcc3a8b16e92aeba3bd29f2162a142b4a3c0ed3d9bd72396f0748",
+      "skillPath": "skills/tauri-security/SKILL.md",
+      "source": "pinkpixel-dev/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-testing": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "d272a903d0da75e019c54ae3fa7431deafe0417b855ffc8f4fc16d39af8d2b2e",
+      "skillPath": "skills/tauri-testing/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "test-driven-development": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "2782702b2cf69ace085ed30d067b6f8bfd2d777ad51770fc5bdae9cb5c1b5c04",
+      "skillPath": "skills/test-driven-development/SKILL.md",
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
+    "vercel-composition-patterns": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "b65525acaa709f7565aefd21d5def822cb4169cb1e78cd0e4fef630f084ff088",
+      "skillPath": "skills/composition-patterns/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "verification-before-completion": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "09b0e3a4689c1c38a3b8fc6ef57a1d4165aa33c0013d546dbde9dd348941a319",
+      "skillPath": "skills/verification-before-completion/SKILL.md",
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
+    "web-design-guidelines": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

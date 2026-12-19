@@ -1,0 +1,15 @@
+{
+  "model": "house.ifc",
+  "schema": "IFC4",
+  "elementCount": 27,
+  "triangles": 512,
+  "timings": {
+    "parseMs": 622,
+    "buildMeshesMs": 7
+  },
+  "idleFps": 60.4,
+  "rotateFps": 60.3,
+  "headlessGPU": true,
+  "viewport": "1440x900",
+  "when": "2026-12-08T17:58:43.217Z"
+}

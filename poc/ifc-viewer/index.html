@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DIN Studio — IFC 3D PoC</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="brand">DIN&nbsp;Studio · IFC&nbsp;3D&nbsp;<span class="tag">PoC</span></div>
+        <div id="model-info" class="model-info">инициализация…</div>
+        <div class="spacer"></div>
+        <button id="btn-open">Открыть IFC…</button>
+        <button id="btn-export">Экспорт JSON</button>
+        <button id="btn-import">Импорт JSON</button>
+        <input id="file-input" type="file" accept=".ifc,application/octet-stream" hidden />
+        <input id="json-input" type="file" accept=".json,application/json" hidden />
+      </header>
+
+      <div id="status">Загрузка…</div>
+
+      <main>
+        <aside id="left">
+          <section>
+            <h3>Этажи</h3>
+            <div id="storeys" class="storeys"></div>
+          </section>
+          <section>
+            <h3>Вид</h3>
+            <div class="btnrow">
+              <button id="btn-persp" class="active">Перспектива</button>
+              <button id="btn-ortho">Ортография</button>
+              <button id="btn-top">Сверху</button>
+              <button id="btn-iso">Изометрия</button>
+              <button id="btn-fit">Вписать</button>
+              <button id="btn-rooms">Помещения: скрыть</button>
+            </div>
+          </section>
+          <section>
+            <h3>Элементы модели</h3>
+            <div id="categories" class="categories"></div>
+          </section>
+        </aside>
+
+        <div id="stage">
+          <div id="canvas"></div>
+          <div id="hud" class="hud">—</div>
+          <div id="selection-card" class="card hidden"></div>
+        </div>
+
+        <aside id="right">
+          <section>
+            <h3>Инструменты</h3>
+            <div id="tools" class="tools"></div>
+            <label class="height-label">Высота от пола, мм
+              <input id="height-input" type="number" value="300" step="50" />
+            </label>
+            <div class="hint">Выберите инструмент и кликните по стене/перекрытию.</div>
+          </section>
+          <section>
+            <h3>Электроточки</h3>
+            <div id="points-list" class="list"></div>
+            <div class="btnrow">
+              <button id="btn-build">Построить трассы</button>
+              <button id="btn-del">Удалить</button>
+            </div>
+          </section>
+          <section>
+            <h3>Спецификация</h3>
+            <div id="spec"></div>
+            <button id="btn-dinproj" class="wide">Структура DINPROJ-фрагмента</button>
+          </section>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="./src/main.mjs"></script>
+  </body>
+</html>

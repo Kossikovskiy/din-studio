@@ -1,0 +1,29 @@
+{
+  "name": "din-ifc-viewer-poc",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Изолированный PoC: импорт IFC, 3D-просмотр архитектуры и электротехнический слой DIN Studio. Не интегрируется в основной редактор.",
+  "scripts": {
+    "gen": "node tools/gen-house-ifc.mjs && node tools/gen-audit-ifc.mjs",
+    "gen:house": "node tools/gen-house-ifc.mjs",
+    "gen:audit": "node tools/gen-audit-ifc.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test tests/",
+    "test:e2e": "node --test tests/e2e.test.mjs",
+    "screenshots": "node tools/screenshots.mjs",
+    "fetch-models": "node tools/fetch-models.mjs",
+    "webview2": "node tools/webview2-check.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "web-ifc": "^0.0.81"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
