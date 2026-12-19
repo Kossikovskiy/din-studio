@@ -17,6 +17,19 @@
 > [docs/alpha8/acceptance-criteria.md](docs/alpha8/acceptance-criteria.md),
 > требования F–L — в [docs/alpha8/packages-f-l-requirements.md](docs/alpha8/packages-f-l-requirements.md).
 
+> **Визуальный этап Alpha 8 — «Точно» (ALPHA8-UX-CLOSE, 19.12.2026):** оболочка
+> Alpha 8 с интегрированным редактором Щитовой переработана по
+> [DESIGN.md](DESIGN.md) (Powder Precision) в ALPHA8-UX-I/ALPHA8-UX-I-POLISH.
+> Закрывающая проверка — [docs/reports/ALPHA8-UX-CLOSE.md](docs/reports/ALPHA8-UX-CLOSE.md)
+> на базе `ce241766`: проверены Windows Portable (WebView2), 1366×768,
+> 1920×1080 и 4K@150% (эмуляция DPI; физический монитор не проверялся),
+> контрольный проект SCANDI (HTML; Portable — на совместимом варианте).
+> Ветка `alpha8-ux-close/visual-close` готова к интеграции в
+> `alpha8/adapter-contract-b` (fast-forward, без конфликтов); merge/push не
+> выполнялись. Windows Portable пересобран: `DIN Studio_0.8.0-alpha.8_portable_x64.zip`.
+> Открыто отдельное решение: TS↔Rust расхождение проверки DINPROJ v3 при пустом
+> `code` модели ([known-issues](docs/known-issues.md#8-расхождение-tsrust-при-пустом-code-модели-dinproj-v3)).
+
 > **Интеграция Alpha 5** (ветка `integration/alpha-5`, 2026-12-08): единая
 > десктопная сборка (Щитовая + IFC-рабочее пространство), единый формат `.dinproj`,
 > portable-режим и NSIS-установщик. Не влита в `main`. Полный отчёт и проверки —
@@ -82,7 +95,7 @@
 
 ## Условная последовательность релизов (план, не обещание)
 
-v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portable как основной пользовательский формат, принятый SHA `19fec43`; визуальные замечания — отдельная UX/UI-задача) → Project Core (вариант A/B/C по решению владельца) → Architecture → Electrical/развёртки → Routing → Documentation. Прежняя нумерация v0.5–v1.0 сохраняется как исторический план, не как обязательство. Номера не обязательны, существующие приоритеты каталога и ЭТМ сохраняются. Оценка первого PoC — около дня, полноценной оболочки — 1–2 недели, не подтверждена реализацией.
+v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portable как основной пользовательский формат, интеграционная база `15739c55`; визуальный этап «Точно» `ALPHA8-UX-CLOSE` на базе `ce24176` готов к интеграции в ветке `alpha8-ux-close/visual-close`) → Project Core (вариант A/B/C по решению владельца) → Architecture → Electrical/развёртки → Routing → Documentation. Прежняя нумерация v0.5–v1.0 сохраняется как исторический план, не как обязательство. Номера не обязательны, существующие приоритеты каталога и ЭТМ сохраняются. Оценка первого PoC — около дня, полноценной оболочки — 1–2 недели, не подтверждена реализацией.
 
 ## Исследовательские ветки (не в main)
 
