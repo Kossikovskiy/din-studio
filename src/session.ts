@@ -94,6 +94,19 @@ export function isCurrentGeneration(token: number): boolean {
   return session.generation === token;
 }
 
+/**
+ * Асинхронная запись проекта N не должна помечать чистым или перепривязывать
+ * файл к более новой ревизии N+1, если во время await проект заменили или
+ * изменили. Сравниваем и объект проекта, и номер ревизии: reinstall сбрасывает
+ * ревизию в ноль, поэтому одного номера недостаточно.
+ */
+export function isSaveCurrent(
+  savedProject: unknown, savedRevision: number,
+  project: unknown, revision: number,
+): boolean {
+  return savedProject === project && savedRevision === revision;
+}
+
 export function resetSession(): void {
   adoptProject({ panel: null });
 }

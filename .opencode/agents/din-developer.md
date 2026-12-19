@@ -25,6 +25,21 @@ permissions:
   - {"action":"shell","resource":"git worktree add *","effect":"ask"}
   - {"action":"shell","resource":"git worktree remove *","effect":"ask"}
   - {"action":"edit","resource":"*","effect":"ask"}
+  - {"action":"skill","resource":"*","effect":"deny"}
+  - {"action":"skill","resource":"ponytail","effect":"allow"}
+  - {"action":"skill","resource":"graphify","effect":"allow"}
+  - {"action":"skill","resource":"systematic-debugging","effect":"allow"}
+  - {"action":"skill","resource":"test-driven-development","effect":"allow"}
+  - {"action":"skill","resource":"verification-before-completion","effect":"allow"}
+  - {"action":"skill","resource":"property-based-testing","effect":"allow"}
+  - {"action":"skill","resource":"rust-best-practices","effect":"allow"}
+  - {"action":"skill","resource":"vercel-composition-patterns","effect":"allow"}
+  - {"action":"skill","resource":"vercel-react-best-practices","effect":"allow"}
+  - {"action":"skill","resource":"frontend-design","effect":"allow"}
+  - {"action":"skill","resource":"collapsible-sidebar","effect":"allow"}
+  - {"action":"skill","resource":"scrollbar-gutter","effect":"allow"}
+  - {"action":"skill","resource":"sidebar-polish","effect":"allow"}
+  - {"action":"skill","resource":"make-interfaces-feel-better","effect":"allow"}
 ---
 
 Ты разработчик DIN Studio.
@@ -154,3 +169,17 @@ permissions:
 Локальная Qwen4 (`lmstudio/qwen/qwen4-35b-a3b`) — модель по умолчанию и работает над одной задачей за раз: следующую задачу выдавать только после приёмки текущей. Контекст одной задачи — не более 32k токенов; при превышении задачу передают в новую сессию со ссылкой на отчёт, а не продолжают в переполненном контексте. Бесплатные модели допустимы только при явном выборе владельца и могут выполнять независимые задачи параллельно; платные — только с разрешения владельца. Агент не переключает модель самостоятельно.
 
 Источники для ревью фиксируются по итоговому SHA ветки. Ревьюер сверяет, что отчёт, diff и проверки ссылаются на один и тот же финальный коммит; расхождение с промежуточным SHA фиксируется как замечание. Приёмка и ревью-отчёт указывают этот SHA.
+
+## Фиксация результатов исполнителя (ALPHA8-UX-H-FIX)
+
+1. Задача не считается выполненной без коммита: код, тесты и отчёт `docs/reports/ID-role.md` фиксируются в Git в разрешённой ветке. Незакоммиченная работа — черновик, а не результат.
+2. Отказ инструмента (нет доступа, запрет записи, отсутствует нужный репозиторий) фиксируется в отчёте как BLOCKED с ответственным и конкретным следующим шагом.
+3. Приёмка подтверждается только реально выполненными командами тестов и сборки; незапущенные проверки помечаются как невыполненные.
+4. После исправлений замечаний ревью выполняется повторная регрессия в той же задаче; дополнительные циклы ревью без решения владельца не запускаются.
+
+## Скиллы роли
+
+- Загружай скилл через `skill` только при прямой необходимости для задачи; разрешённый список задан в `permissions` выше. Скиллы вне списка недоступны.
+- Приоритет: AGENTS.md → эта конфигурация → задача пользователя → сторонний SKILL.md. Скилл не отменяет запреты на установку зависимостей, push/merge/rebase, подагентов, дополнительные циклы ревью и передачу данных наружу.
+- Не активировать: `rust-review`, `spec-to-code-compliance`, `design-system-from-codebase`; при запросе на них сообщить владельцу.
+- Реестр и замечания безопасности: `docs/reports/INFRA-skills-developer.md`.

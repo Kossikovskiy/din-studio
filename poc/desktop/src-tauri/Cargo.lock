@@ -569,10 +569,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "din-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "din-storage"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "din-studio-desktop-poc"
-version = "0.6.0-alpha.6"
+version = "0.8.0-alpha.8"
 dependencies = [
  "base64 0.22.1",
+ "din-core",
+ "din-storage",
  "rfd",
  "serde",
  "serde_json",

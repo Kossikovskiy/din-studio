@@ -5,6 +5,48 @@ is listed first. Planned features are not written as shipped. Experimental
 prototypes (`poc/desktop`, 3D research, ЭТМ read-only research) are not
 releases and are listed separately.
 
+## Unreleased — Alpha 8 (`alpha8/adapter-contract-b` @ `391bafde`, 2026-12-19)
+
+- Integrated Alpha 8 shell (`dist-shell/shell.html`, `src/shell/`): project tree
+  of buildings and boards, module navigation, command registry with Ctrl+K
+  palette and cross-search, inspector docks, saved workspace profile, and the
+  working editor attached through the typed adapter (`src/adapter/`, contract
+  with `attach`/`activate`/`describe`/`select`/`execute`/`undo`/`redo`).
+- Windows Portable (`poc/desktop`, `0.8.0-alpha.8`) becomes the packaging path
+  for the shell: Tauri 2 + Rust host, data and WebView2 profile next to the EXE
+  in `DINStudioPortable\`, no AppData requirement; `ARCHIVE_VERIFY=OK`, entries
+  `din-studio-desktop-poc.exe`, `portable.flag`, `PORTABLE.txt`.
+- DINPROJ v3 container (`docs/specs/DINPROJ-v3.md`): manifest, project
+  equipment registry, embedded model snapshots, relations, board/building
+  documents and at most one IFC attachment; TS↔Rust parity. Legacy switchboard
+  JSON v1–v4 is still read; DINPROJ v1/v2 are rejected with an explicit version
+  error (owner decision J2-B).
+- Rust Project Core (`crates/din-core`, `crates/din-storage`): multi-document
+  sessions, revisions, `commandId` de-duplication, size/integrity limits,
+  atomic writes, recovery copies and autosave of the same DINPROJ v3.
+- Unified equipment library: one shared catalog with project instance registry,
+  stable IDs and catalog keys, missing SKU kept with its original identifier,
+  figures embedded so projects open offline.
+- Visual stage “Точно” (Powder Precision) in both builds; 1366×768, 1920×1080
+  and 4K@150% checked (4K DPI by emulation; physical monitor not verified).
+- Acceptance matrix L (`tests/alpha8-l-acceptance.test.mjs`): empty project has
+  no fictitious building, failed write keeps work, stale command/snapshot does
+  not clear `dirty`, profile transfers between machines (no machine paths),
+  pointer dragging of the dock border.
+- Verification: `npm test` 391/391 locally and in CI; CI runs `50499595108`
+  (Node 24 types, tests, both builds) and `50499595016` (Windows Portable
+  artifact) succeeded for `391bafde`; local Portable build
+  `alpha8-i-smoke --recovery` 20/20 PASS; Rust tests 64/64 workspace and
+  71/71 Portable (reported in `ALPHA8-L-developer.md` for the same code, not
+  re-run in the final local pass). Final report:
+  `docs/reports/ALPHA8-FINAL-ACCEPTANCE.md`.
+- Not included: electrical points (package K closed Project Core reliability;
+  points remain planned for Alpha 9), architecture import, spatial routing,
+  circuits/schematics, output documentation and procurement. NSIS was not
+  checked and is not a release artifact. Geometry and specifications are not an
+  electrical safety verification.
+- Branch not merged into `main`; PR #3 remains draft; owner decision pending.
+
 ## Unreleased — Alpha 5 integration (`integration/alpha-5`)
 
 - Unified desktop build: panel editor + IFC 3D workspace behind a workspace

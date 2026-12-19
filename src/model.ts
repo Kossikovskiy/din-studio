@@ -274,7 +274,12 @@ function applyTerminalVisual(m:Model):Model{
  const v=terminalVisuals.get(m.id);if(!v)return m;
  return {...m,parameters:v.portHints?'Фронтальная CAD-проекция; для новых экземпляров доступна разметка центров вводов.':'Фронтальная проекция официальной CAD-геометрии. Точки подключения сохранены из модели редактора; сверка отверстий отдельно.',attributes:{...m.attributes,'Графика':'Локальная проекция STEP; цвет условный','Источник визуала':v.source,'CAD W/L':v.cadWidth.toFixed(3)+' × '+v.cadLength.toFixed(3)+' мм','Права визуала':v.license},artwork:{x:0,y:0,width:m.width,height:m.height,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(v.svg)}};
 }
-function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);}
+let catalogRevisionToken=0;
+/** ALPHA8-J2-A: дешёвая ревизия каталога. Растёт при каждом функциональном
+ *  изменении каталога (фигуры, CAD-визуалы) — все изменения идут через resetCatalog.
+ *  Потребители (единая библиотека) читают число вместо вычисления подписи. */
+export function catalogRevision():number{return catalogRevisionToken;}
+function resetCatalog(custom:Model[]){const overrides=new Set(custom.map(m=>m.id));catalog.splice(0,catalog.length,...baseCatalog.map(applyTerminalVisual),...embeddedModels.filter(m=>!overrides.has(m.id)).map(terminalRoutingAnchors),...custom);catalogById.clear();for(const m of [...catalog,...compatibilityModels])catalogById.set(m.id,m);catalogRevisionToken++;}
 export function setCustomFigures(figures:CustomFigure[]){resetCatalog(stripEmbeddedDuplicates(figures).flatMap(f=>figureModels(f,true)));}
 export function validateLibrary(raw:unknown):CustomFigure[]{if(!Array.isArray(raw)||raw.length>3000)throw new Error('Недопустимый размер каталога.');const figures=raw.map(validateFigure);const ids=figures.flatMap(figureModelIds);if(new Set(ids).size!==ids.length||ids.some(id=>protectedIds.has(id)))throw new Error('Конфликт идентификаторов фигур.');return figures;}
 export function registerEmbeddedFigures(text:string){const figures=importFigureLibrary(text);const models=figures.flatMap(f=>figureModels(f,false));embeddedFigures.clear();for(const f of figures)embeddedFigures.set(f.id,f);embeddedModels=models;resetCatalog([]);}
@@ -300,7 +305,17 @@ export function prepareFigureImport(files:FigurePackageFile[],existing:CustomFig
 }
 export function exportFigureLibrary(figures:CustomFigure[]){return JSON.stringify({format:'panel-workbench-figures',version:1,figures},null,2);}
 const neutralModelId=(id:string)=>id.replace(/^glaydino-/, 'visio-');
-export function getModel(id: string) { return catalogById.get(neutralModelId(id)); }
+// Проектный overlay подключается без импорта: иначе загрузчик модели в Node
+// (data: URL) не смог бы разрешить относительный модуль. Пока overlay не
+// установлен, поведение каталога прежнее.
+let projectModelResolver: ((id: string, instanceId?: string) => Model | null) | null = null;
+export function setProjectModelResolver(resolver: ((id: string, instanceId?: string) => Model | null) | null) {
+  projectModelResolver = resolver;
+}
+export function getModel(id: string, instanceId?: string) {
+  // Снимок открытого проекта приоритетен; overlay не меняет общий каталог.
+  return (projectModelResolver ? projectModelResolver(id, instanceId) : null) ?? catalogById.get(neutralModelId(id));
+}
 export function catalogBrand(model:Model):string{
  const text=((model.brand??'')+' '+model.name+' '+(model.series??'')).toLowerCase();
  for(const [canonical,aliases] of [['Systeme Electric',['systeme electric','systeme9','city9']],['Schneider Electric',['schneider electric','schneider']],['Wiren Board',['wirenboard','wiren board']],['Mean Well',['mean well','meanwell']],['EKF',['ekf']],['IEK',['iek']],['ABB',['abb']],['DKC',['dkc']],['WAGO',['wago']],['Legrand',['legrand']],['Chint',['chint']],['Welrok',['welrok']],['Innel',['innel']],['Стример',['стример']]] as [string,string[]][])if(aliases.some(a=>text.includes(a)))return canonical;
@@ -326,7 +341,7 @@ export function catalogType(model:Model):string{
  if(t.includes('щит')||t.includes('шкаф')||t.includes('рама')||t.includes('din-рейк'))return 'Корпуса и монтаж';
  return model.category||'Прочее';
 }
-export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m&&d.terminalPorts?{...m,contacts:deviceTerminalContacts(d,m)}:m;}
+export function deviceModel(d:Device):Model|undefined{const m=getModel(d.model,d.id);return m&&d.frame?{...m,width:d.frame.width,height:d.frame.height,graphic:true}:m&&d.bus?{...m,name:busName(d.bus),code:'',width:d.bus.width,height:d.bus.height,contacts:busContacts(d.bus),graphic:d.bus.kind==='comb'||!!m.graphic}:m&&d.cross?{...m,name:crossName(d.cross),code:'',width:d.cross.width,height:d.cross.height,contacts:crossContacts(d.cross),graphic:true}:m&&d.terminalPorts?{...m,contacts:deviceTerminalContacts(d,m)}:m;}
 export function isCatalogModel(id:string){return catalog.some(m=>m.id===neutralModelId(id));}
 export function contactsOn(model: Model, side: Side) { return model.contacts.filter(contact => contact.side === side); }
 export function clamp(value: number, min: number, max: number) { return Math.min(max, Math.max(min, value)); }
@@ -823,7 +838,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 const isCoordinate = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 function parseDevice(value: unknown, board: Enclosure, layers:Layer[], mounts:MountElement[]=[]): Device {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.model !== 'string' || typeof value.label !== 'string' || typeof value.notes !== 'string' || !isCoordinate(value.x) || !isCoordinate(value.y)) throw new Error('В файле есть некорректный модуль.');
-  const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
+  const frame=value.frame===undefined?undefined:validateFrame(value.frame);const bus=value.bus===undefined?undefined:validateBus(value.bus);const cross=value.cross===undefined?undefined:validateCross(value.cross);if([frame,bus,cross].filter(Boolean).length>1)throw new Error('Фигура не может иметь несколько параметрических типов.');const base=getModel(value.model,value.id);if(cross&&(!base||!isCrossModel(base)))throw new Error('Параметры кросс-модуля применимы только к блоку шин.');if(bus&&(!base||!isBusModel(base)))throw new Error('Параметры шины применимы только к шинам и гребёнкам.');if(frame&&(!base?.graphic||base.contacts.length))throw new Error('Рама должна быть монтажной фигурой без электрических контактов.');const model=base&&frame?{...base,width:frame.width,height:frame.height}:base&&bus?{...base,width:bus.width,height:bus.height}:base&&cross?{...base,width:cross.width,height:cross.height}:base;
   if(!model)throw new Error('Модуль неизвестен или находится за пределами щита.');
   const outside=board.free||board.tolerant
     ? Math.abs(value.x)>FREE_LIMIT||Math.abs(value.y)>FREE_LIMIT||value.x+model.width>FREE_LIMIT||value.y+model.height>FREE_LIMIT

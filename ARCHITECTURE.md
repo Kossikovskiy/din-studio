@@ -2,15 +2,55 @@
 
 Two things live in this repository and they must not be confused:
 
-1. **Implemented** — the switchboard ("Щитовая") editor in `src/`, its data
-   model, catalog and build. This is what runs today.
+1. **Implemented** — the switchboard ("Щитовая") editor in `src/`, the
+   integrated Alpha 8 shell (`src/shell/`), the Rust Project Core and Tauri
+   host (`crates/`, `poc/desktop/`), the DINPROJ v3 container and the catalog.
+   This is what runs today.
 2. **Planned and experimental** — the direction toward a full residential
-   electrical CAD and the isolated desktop/3D/ЭТМ prototypes. Described in
-   `docs/`; **no code in the main editor** implements them yet.
+   electrical CAD and the isolated 3D/ЭТМ prototypes. Described in `docs/`;
+   **no code in the main editor** implements them yet.
 
 This file is a map of (1) with pointers to (2), not a claim that (2) exists.
 
-## Implemented: the switchboard editor (`src/`, 1,614 lines of TSX/TS total)
+> **Desktop-first (2026-12-16, `INFRA-0008`).** Windows Portable is the only
+> mandatory user format; the primary frontend is the integrated Alpha 8 shell
+> (`dist-shell/shell.html`). The standalone `dist/index.html` remains a
+> historical control build. TypeScript/React own UI, workspaces, editing,
+> visualization and UI state; Rust/Tauri own filesystem, dialogs, native ops,
+> portable storage and packaging, and are preferred for new compute modules.
+> Project Core is implemented in Rust (`crates/din-core`, `crates/din-storage`)
+> and connected to the Tauri host through the contract in
+> `docs/alpha8/project-core-contract.md`; package boundary decisions are in
+> `docs/adr/ADR-Desktop-First.md`. Alpha 8 is ready for final owner acceptance
+> on `alpha8/adapter-contract-b` @ `391bafde` and is not merged into `main`.
+
+## Implemented: Alpha 8 shell, editor and Project Core (`src/`, `crates/`, `poc/desktop/`)
+
+- `src/shell/` — integrated shell: project tree of buildings/boards, module
+  navigation, command registry, Ctrl+K palette and cross-search, docks,
+  inspector, saved workspace profile; builds to `dist-shell/shell.html`.
+- `src/adapter/` — typed adapter contract attaching the working editor without
+  a second model, second undo history or duplicate top bar.
+- `src/project/` — DINPROJ v3 TS serialization/parsing (manifest, equipment
+  registry, documents, relations, embedded graphics, optional IFC attachment),
+  with limits and explicit version/shape errors.
+- `crates/din-core`, `crates/din-storage` — Project Core in Rust:
+  multi-document session registry, revisions, `commandId` de-duplication,
+  DINPROJ v3 read/write, size/integrity limits, atomic writes, recovery.
+- `poc/desktop/` — Tauri 2 + Rust MSVC host, packaged as Windows Portable
+  `0.8.0-alpha.8`; scoped native project commands, no generic file plugin, no
+  shell/network permissions; data and WebView2 profile stay in
+  `DINStudioPortable\` next to the EXE.
+- `src/model.ts` — domain model and legacy JSON project format v4 (readers for
+  v1–v4), stable contact/device IDs, catalog, figures, routing, wire geometry,
+  layer model and safe SVG/figure-package import. The legacy standalone HTML
+  build `dist/index.html` remains a historical control implementation.
+- Tests: 391 automatic tests (`node:test`), including the Alpha 8 acceptance
+  matrix and DINPROJ v3 TS↔Rust parity; browser smoke scripts and the Windows
+  Portable smoke (`tests/smoke/alpha8-i-smoke.mjs`) are development/acceptance
+  tools. Final evidence: `docs/reports/ALPHA8-FINAL-ACCEPTANCE.md`.
+
+## Implemented switchboard editor (v0.4.17 baseline, still the editing core)
 
 | File | Responsibility |
 | --- | --- |
@@ -85,14 +125,14 @@ the PoC stage. **None of the following is implemented:**
   offline editor independent of the network; no orders before explicit owner
   permission.
 
-## Experimental prototypes (isolated, not integrated)
+## Experimental prototypes / research
 
-- `poc/desktop` — Tauri 2 host of the unchanged v0.4.17 HTML editor. Five
-  narrowly scoped native project commands (open / save / save-as / recent /
-  atomic write with temp file + `sync_all` + persist, 150 MB read cap, serialization,
-  editor locked during dialogs). No generic file plugin, no JS path access, no
-  shell, no network. 4 Rust tests. CSP bundled-assets-only. Not a release; ADR
-  open.
+- `poc/desktop` — Tauri 2 host and Packaging path of Windows Portable
+  (`0.8.0-alpha.8`); five scoped native project commands plus the Rust Project
+  Core commands (`core_open`/`core_save`/`core_close` and multi-document
+  session), no generic file plugin, no JS path access, no shell, no network.
+  Data and WebView2 profile stay in `DINStudioPortable\` next to the EXE.
+  NSIS remains an optional local scenario, not a release artifact.
 - `docs/research/3d-engines.md`, `docs/integrations/etm.md` — research records.
 - Research branches, none merged into `main` and none part of the editor:
   portable Windows storage (`gigachat/dev`), large-board SVG/performance study
@@ -100,7 +140,9 @@ the PoC stage. **None of the following is implemented:**
   PixiJS vs SVG renderer (`deepseek/pixi-renderer`), IFC/3D viewer
   (`deepseek/ifc-viewer`), OSS CI (`gigachat/oss-infrastructure`). Their code and
   documents live on the branches; `main` documents only their existence and
-  status — see `docs/research/branches.md`.
+  status — see `docs/research/branches.md`. DINPROJ v3 is implemented in the
+  Alpha 8 integration branch `alpha8/adapter-contract-b` (not merged into
+  `main` yet).
 
 ## What this file deliberately does not claim
 

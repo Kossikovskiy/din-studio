@@ -28,6 +28,7 @@ export const DINPROJ_VERSION = 1;
 
 export const DINPROJ_DIRECTORIES = [
   'architecture',
+  'buildings',
   'electrical',
   'panels',
   'catalog',
@@ -39,7 +40,12 @@ export type DinprojDirectory = (typeof DINPROJ_DIRECTORIES)[number];
 
 const MANIFEST_NAME = 'manifest.json';
 const PROJECT_NAME = 'project.json';
-const RESERVED_ROOT_FILES: ReadonlySet<string> = new Set([MANIFEST_NAME, PROJECT_NAME]);
+// ALPHA8-J2-B: v3 stores the project-level file at the same root path and the
+// document relations next to the manifest. The v1 helpers below never write
+// `relations.json`; accepting it as a reserved root file only broadens reading
+// of containers that were written by another schema version.
+const RELATIONS_NAME = 'relations.json';
+const RESERVED_ROOT_FILES: ReadonlySet<string> = new Set([MANIFEST_NAME, PROJECT_NAME, RELATIONS_NAME]);
 
 export interface DinprojManifest {
   format: typeof DINPROJ_FORMAT;
@@ -374,7 +380,7 @@ function locateEocd(bytes: Uint8Array): number {
 
 // Parses the central directory and validates every record. Nothing is
 // decompressed here: this is the cheap preflight used by both unpack and inspect.
-function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
+function readIndex(input: Uint8Array, limits: DinprojLimits, strictHeaders = false): ArchiveIndex {
   const bytes = input;
   if (bytes.length === 0) throw new DinprojError('Пустой архив.');
   if (bytes.length > limits.maxArchiveBytes) throw new DinprojError('Архив превышает допустимый размер.');
@@ -392,14 +398,14 @@ function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
   if (declaredCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
     throw new DinprojError('ZIP64 не поддерживается этим прототипом.');
   }
-  if (cdOffset + cdSize > bytes.length) throw new DinprojError('Центральный каталог выходит за пределы файла.');
+  if (cdOffset + cdSize !== eocd) throw new DinprojError('Границы центрального каталога не согласованы.');
   if (declaredCount > limits.maxEntries) throw new DinprojError('Слишком много файлов в архиве.');
 
   const entries: CentralEntry[] = [];
   const seen = new Map<string, string>();
   let offset = cdOffset;
   for (let index = 0; index < declaredCount; index += 1) {
-    if (offset + 46 > bytes.length || readU32(bytes, offset) !== CENTRAL_SIGNATURE) {
+    if (offset + 46 > eocd || readU32(bytes, offset) !== CENTRAL_SIGNATURE) {
       throw new DinprojError('Центральный каталог повреждён.');
     }
     const flags = readU16(bytes, offset + 8);
@@ -420,10 +426,14 @@ function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
       throw new DinprojError('ZIP64 не поддерживается этим прототипом.');
     }
     if (method !== 0 && method !== 8) throw new DinprojError('Неподдерживаемый метод сжатия записи.');
+    const allowedFlags = method === 8 ? 0x080e : 0x0808;
+    if (strictHeaders && ((flags & ~allowedFlags) !== 0 || (flags & 0x0800) === 0)) {
+      throw new DinprojError('Неподдерживаемые флаги записи архива.');
+    }
     if (nameLength === 0 || nameLength > limits.maxNameBytes) throw new DinprojError('Некорректная длина имени записи.');
 
     const nameStart = offset + 46;
-    if (nameStart + nameLength + extraLength + commentLength > bytes.length) {
+    if (nameStart + nameLength + extraLength + commentLength > eocd) {
       throw new DinprojError('Запись центрального каталога выходит за пределы файла.');
     }
     const nameBytes = bytes.subarray(nameStart, nameStart + nameLength);
@@ -479,6 +489,22 @@ function readIndex(input: Uint8Array, limits: DinprojLimits): ArchiveIndex {
 
     offset = nameStart + nameLength + extraLength + commentLength;
   }
+  const ordered = [...entries].sort((a, b) => a.localOffset - b.localOffset);
+  let previousEnd = 0;
+  for (const entry of ordered) {
+    const end = entry.dataStart + entry.compressedSize;
+    if (entry.localOffset < previousEnd || end > cdOffset) {
+      throw new DinprojError('Диапазоны записей архива пересекаются: ' + entry.name);
+    }
+    if (strictHeaders && (readU16(bytes, entry.localOffset + 6) !== entry.flags
+      || readU16(bytes, entry.localOffset + 8) !== entry.method
+      || ((entry.flags & 8) === 0 && (readU32(bytes, entry.localOffset + 14) !== entry.crc32
+        || readU32(bytes, entry.localOffset + 18) !== entry.compressedSize
+        || readU32(bytes, entry.localOffset + 22) !== entry.uncompressedSize)))) {
+      throw new DinprojError('Заголовки записи не согласованы: ' + entry.name);
+    }
+    previousEnd = end;
+  }
   return { entries };
 }
 
@@ -521,9 +547,10 @@ async function extractEntry(bytes: Uint8Array, entry: CentralEntry, limit: numbe
     // Declared size is only a cheap early reject; the hard guarantee comes from
     // the byte budget enforced inside inflateRaw.
     if (entry.uncompressedSize > limit) throw new LimitError('Распакованные данные превышают допустимый размер.');
-    out = await inflateRaw(compressed, limit);
+    out = await inflateRaw(compressed, Math.min(limit, entry.uncompressedSize));
   }
   if (out.length > limit) throw new LimitError('Распакованные данные превышают допустимый размер.');
+  if (out.length !== entry.uncompressedSize) throw new DinprojError('Размеры записи не согласованы: ' + entry.name);
   if (crc32(out) !== entry.crc32) throw new DinprojError('CRC32 не совпадает: ' + entry.name);
   return out;
 }
@@ -558,7 +585,9 @@ function buildArchive(entries: OutEntry[], createdAt: string): Uint8Array {
 
   for (const entry of entries) {
     const nameBytes = utf8(entry.name + (entry.directory ? '/' : ''));
-    const flags = /[^\x20-\x7e]/.test(entry.name) ? 0x0800 : 0;
+    // Флаг UTF-8 (0x0800) ставится всегда: имена записей пишутся в UTF-8,
+    // а строгие читатели (din-storage) требуют явного флага даже для ASCII.
+    const flags = 0x0800;
     const local = new Uint8Array(30 + nameBytes.length);
     writeU32(local, 0, LOCAL_SIGNATURE);
     writeU16(local, 4, 20);
@@ -837,4 +866,110 @@ export async function inspectDinproj(
     projectBytes: projectEntry.uncompressedSize,
     totalUncompressedBytes: entries.reduce((sum, entry) => sum + entry.uncompressedSize, 0),
   };
+}
+
+// ------------------------------------------------------- generic archive API
+//
+// ALPHA8-J2-B. Another project schema (v3) needs the same validated ZIP layer
+// but a different manifest. These helpers expose the primitives used by the v1
+// functions above without changing their behaviour: names are validated by
+// `validateEntryPath`, duplicate names are rejected case-insensitively, and a
+// read is bounded by an explicit per-entry limit plus the caller's own budget.
+
+export interface ArchiveFileInput {
+  readonly name: string;
+  readonly data: Uint8Array | string;
+}
+
+export interface ArchiveEntryInfo {
+  readonly name: string;
+  readonly directory: boolean;
+  readonly method: 0 | 8;
+  readonly crc32: number;
+  readonly uncompressedSize: number;
+}
+
+export interface PackArchiveOptions {
+  readonly createdAt?: string;
+  readonly limits?: Partial<DinprojLimits>;
+}
+
+export async function packArchiveFiles(
+  files: readonly ArchiveFileInput[],
+  options: PackArchiveOptions = {},
+): Promise<Uint8Array> {
+  const limits = resolveLimits(options.limits);
+  const entries: OutEntry[] = [];
+  const names = new Set<string>();
+  let total = 0;
+  for (const file of files) {
+    const { name, directory } = validateEntryPath(file.name, limits);
+    if (directory) throw new DinprojError('Файл архива не может быть каталогом: ' + name);
+    const key = name.toLowerCase();
+    if (names.has(key)) throw new DinprojError('Повторяющееся имя записи: ' + name);
+    names.add(key);
+    const data = typeof file.data === 'string' ? utf8(file.data) : file.data;
+    total += data.length;
+    if (total > limits.maxTotalBytes) throw new DinprojError('Распакованные данные превышают допустимый размер.');
+    const encoded = await encodePayload(data);
+    entries.push({
+      name,
+      directory: false,
+      method: encoded.method,
+      crc32: crc32(data),
+      uncompressedSize: data.length,
+      payload: encoded.payload,
+    });
+  }
+  const bytes = buildArchive(entries, options.createdAt ?? new Date().toISOString());
+  if (bytes.length > limits.maxArchiveBytes) throw new DinprojError('Архив превышает допустимый размер.');
+  return bytes;
+}
+
+/** Read-only view of an archive: no entry is inflated until `read` is called. */
+export class DinprojArchive {
+  // Explicit fields instead of constructor parameter properties: the project
+  // tests load sources with `stripTypeScriptTypes`, which rejects that syntax.
+  private readonly bytes: Uint8Array;
+  private readonly entries: CentralEntry[];
+  readonly names: readonly string[];
+
+  private constructor(bytes: Uint8Array, entries: CentralEntry[], names: readonly string[]) {
+    this.bytes = bytes;
+    this.entries = entries;
+    this.names = names;
+  }
+
+  static open(
+    input: Uint8Array | ArrayBuffer, limits: Partial<DinprojLimits> = {}, strictHeaders = false,
+  ): DinprojArchive {
+    const resolved = resolveLimits(limits);
+    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    const { entries } = readIndex(bytes, resolved, strictHeaders);
+    return new DinprojArchive(bytes, entries, entries.map(entry => entry.name));
+  }
+
+  has(name: string): boolean {
+    return this.entries.some(entry => entry.name === name && !entry.directory);
+  }
+
+  info(name: string): ArchiveEntryInfo | undefined {
+    const entry = this.entries.find(item => item.name === name && !item.directory);
+    if (!entry) return undefined;
+    return {
+      name: entry.name,
+      directory: entry.directory,
+      method: entry.method as 0 | 8,
+      crc32: entry.crc32,
+      uncompressedSize: entry.uncompressedSize,
+    };
+  }
+
+  /** Inflates one declared entry with a hard limit and CRC check. */
+  async read(name: string, limit: number): Promise<Uint8Array | null> {
+    const entry = this.entries.find(item => item.name === name && !item.directory);
+    if (!entry) return null;
+    if (!Number.isFinite(limit) || limit < 0) throw new DinprojError('Некорректный лимит записи.');
+    return extractEntry(this.bytes, entry, limit);
+  }
 }

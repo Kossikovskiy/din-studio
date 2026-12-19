@@ -2,7 +2,9 @@
 
 Документ описывает инфраструктуру, добавленную для будущего открытого
 репозитория. Он не меняет сборку приложения: все команды ниже — те же, что уже
-описаны в `BUILD.md`.
+описаны в `BUILD.md`. Обновлено 16.12.2026 (`INFRA-0008`): Portable — основной и
+единственный обязательный релизный артефакт; standalone HTML более не
+публикуется, NSIS не собирается в обязательном сценарии.
 
 ## Workflows
 
@@ -15,27 +17,26 @@
 | --- | --- | --- |
 | `type-check` | `npm ci`, затем `npx tsc --noEmit` | да, `tsc` завершился с кодом 0 |
 | `test` | `npm ci`, затем `npm test` | да, `tests 59, pass 59, fail 0` |
-| `html-build` | `npm ci`, `npm run build`, проверка автономности, артефакт `dist/index.html` | да, `dist/index.html` 5 720 954 байт |
+| `frontend-build` | `npm ci`, `npm run build` (shell + историческая контрольная сборка), **без публикации HTML** | да, обе сборки завершаются успешно |
 
-Проверка автономности (шаг «Verify the build is self-contained») утверждает, что
-в собранном HTML нет ссылок `src`/`href` на внешние `http(s)`-ресурсы и что
-размер файла не меньше 1 МБ. На текущем дереве внешних ссылок нет.
+Прежний job `html-build` с проверкой автономности и upload standalone HTML
+исключён: автономная HTML-версия не является пользовательским продуктом. Примечание:
+историческая формулировка «проверено: `dist/index.html` 5 720 954 байт» остаётся
+фактом о прошлом дереве.
 
-### `.github/workflows/desktop.yml` — «Desktop (Rust/Tauri PoC)»
+### `.github/workflows/desktop.yml` — «Windows Portable (primary release)»
 
-Триггеры: `pull_request`, `push` в `main`, ручной `workflow_dispatch`. Обе задачи
-идут на `windows-latest`, потому что PoC собирается только под
-`x86_64-pc-windows-msvc` и требует WebView2; Linux-раннер потребовал бы
-GTK/WebKitGTK-зависимостей, которых нет в целевой платформе.
+Триггеры: `pull_request`, `push` в `main`, ручной `workflow_dispatch`. Задача идёт
+на `windows-latest`: хост собирается под `x86_64-pc-windows-msvc` и требует
+WebView2.
 
 | Задача | Что делает |
 | --- | --- |
-| `rust-check` | `npm ci`, `npm run build`, `build.ps1 -PrepareOnly` (копирует и сверяет SHA-256 HTML), затем `cargo test --locked` |
-| `windows-exe` | то же плюс `build.ps1 -Html 'dist/index.html'` и выгрузка `din-studio-desktop-poc.exe` как артефакта |
+| `portable` | `npm ci`, `npm test`, `npm run build:shell`, `cargo test --locked`, `build.ps1 -Html ./dist-shell/shell.html`, `package-portable.ps1`, upload ZIP `din-studio-windows-portable` |
 
-Локально проверено на этом дереве: `cargo test --locked --manifest-path
-poc/desktop/src-tauri/Cargo.toml` — 4 теста, 4 прошли; `build.ps1 -PrepareOnly`
-завершился с кодом 0. Release-EXE в рамках этой задачи не пересобирался.
+Прежние job `rust-check` и `windows-exe` объединены в один: дублирующий
+релизный сценарий устранён. NSIS не собирается и не публикуется; возможность
+осталась локально через `npx @tauri-apps/cli@^2 build --bundles nsis`.
 
 ## Разрешения и безопасность
 

@@ -124,8 +124,14 @@ try {
   await page.mouse.click((await toScreen(topA.x, topA.y)).x, (await toScreen(topA.x, topA.y)).y);
   await page.waitForTimeout(150);
   await page.mouse.click((await toScreen(topB.x, topB.y)).x, (await toScreen(topB.x, topB.y)).y);
-  await page.waitForTimeout(300);
-  const created = await handles();
+  // Первый провод запускает Worker маршрутизации: снимок приходит асинхронно,
+  // поэтому ручки концов ждём до 5 с вместо фиксированных 300 мс. Условие
+  // проверки не ослаблено: по-прежнему требуются ровно две ручки.
+  let created = await handles();
+  for (let i = 0; i < 50 && created.length !== 2; i += 1) {
+    await page.waitForTimeout(100);
+    created = await handles();
+  }
   step('wire created and selected', { from: topA, to: topB, handles: created });
   if (created.length !== 2) report.problems.push('endpoint handles are missing for the selected wire');
   if (created.length !== 2) throw new Error('нет ручек концов жилы');

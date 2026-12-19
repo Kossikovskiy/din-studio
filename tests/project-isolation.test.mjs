@@ -16,12 +16,9 @@ import {
   isCurrentGeneration,
   setElectrical,
 } from '../src/session.ts';
-import {
-  packUnifiedDinproj,
-  unpackUnifiedDinproj,
-  DINPROJ_IFC_PATH,
-  DEFAULT_IFC_NAME,
-} from '../src/dinproj-integration.ts';
+import { loadAppV3 } from './load-app-v3.mjs';
+
+const { app, container } = await loadAppV3();
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(root, rel), 'utf8').replace(/\r\n?/g, '\n');
@@ -82,24 +79,25 @@ test('INT-0002-02: сохранение нового DINPROJ не перенос
   const snap = sessionSnapshot();
   assert.equal(snap.ifcBytes, null);
 
-  const { bytes } = await packUnifiedDinproj(fresh, snap, { parseProject });
-  const opened = await unpackUnifiedDinproj(bytes, { parseProject });
+  const { bytes } = await app.packUnifiedDinproj(fresh, snap, { parseProject });
+  const opened = await app.unpackUnifiedDinproj(bytes, { parseProject });
   assert.equal(opened.project.title, 'Новый щит без IFC');
   assert.equal(opened.ifcBytes, null);
   assert.equal(opened.electrical, null);
-  assert.equal(opened.ifcName, DEFAULT_IFC_NAME);
+  assert.equal(opened.ifcName, app.DEFAULT_IFC_NAME);
 
-  const { unpackDinproj } = await import('../poc/dinproj-format/src/dinproj.ts');
-  const { preserved } = await unpackDinproj(bytes, { parseProject });
-  assert.ok(!preserved.some((entry) => entry.name === DINPROJ_IFC_PATH));
+  // IFC-вложения в контейнере нет: чужая модель не переносится в новый проект.
+  const raw = await container.unpackProjectV3(bytes);
+  assert.equal(raw.ifcBytes, null);
+  assert.equal(raw.manifest.attachments.length, 0);
 });
 
 test('INT-0002-03: корректное открытие DINPROJ сохраняет IFC, electrical и имя файла', async () => {
   const source = panel('Проект с моделью');
   const model = ifcBytes();
   const points = electrical();
-  const { bytes } = await packUnifiedDinproj(source, { electrical: points, ifcBytes: model, ifcName: 'План.ifc' }, { parseProject });
-  const unpacked = await unpackUnifiedDinproj(bytes, { parseProject });
+  const { bytes } = await app.packUnifiedDinproj(source, { electrical: points, ifcBytes: model, ifcName: 'План.ifc' }, { parseProject });
+  const unpacked = await app.unpackUnifiedDinproj(bytes, { parseProject });
 
   // ad-hoc открытие контейнера: вся нагрузка из одного проекта adopts atomically.
   const token = adoptProject({
@@ -112,8 +110,8 @@ test('INT-0002-03: корректное открытие DINPROJ сохраня�
   assert.equal(getSession().ifcName, 'План.ifc');
   assert.deepEqual(Array.from(getSession().ifcBytes), Array.from(model));
 
-  const { bytes: saved } = await packUnifiedDinproj(getSession().panel, sessionSnapshot(), { parseProject });
-  const reopened = await unpackUnifiedDinproj(saved, { parseProject });
+  const { bytes: saved } = await app.packUnifiedDinproj(getSession().panel, sessionSnapshot(), { parseProject });
+  const reopened = await app.unpackUnifiedDinproj(saved, { parseProject });
   assert.equal(reopened.ifcName, 'План.ifc');
   assert.deepEqual(reopened.electrical, points);
   assert.deepEqual(Array.from(reopened.ifcBytes), Array.from(model));
@@ -139,16 +137,18 @@ test('INT-0002-06: отмена или ошибка открытия не мен
 
   const openFile = bodyOf('async function openFile(');
   assert.match(openFile, /if\(!file\|\|!mayReplace\(\)\)return;/);
-  assert.ok(openFile.indexOf('installProject(') > openFile.indexOf('parseProject('));
+  assert.ok(openFile.indexOf('installProject(') > openFile.indexOf('unpackUnifiedDinproj('));
+  assert.ok(openFile.lastIndexOf('installProject(') > openFile.indexOf('parseProject('));
 
-  const dinproj = bodyOf('async function openDinprojFile(');
-  assert.match(dinproj, /if\(!file\|\|!mayReplace\(\)\)return;/);
-  assert.ok(dinproj.indexOf('installProject(') > dinproj.indexOf('unpackUnifiedDinproj('));
-
-  const choose = bodyOf('function chooseOpenDinproj(');
+  // Единое открытие: v2 идёт через core_open, JSON и v1 подтверждаются accept
+  // только после успешного разбора и до установки проекта.
+  const choose = bodyOf('function chooseOpen(');
   assert.match(choose, /if\(!mayReplace\(\)\)return;/);
   assert.match(choose, /if\(!result\)return;/);
+  assert.match(choose, /if\(result\.format==='v2'\)/);
+  assert.match(choose, /const opened=await nativeFiles!\.coreOpen\(\)/);
   assert.ok(choose.indexOf('installProject(') > choose.indexOf('await nativeFiles!.accept()'));
+  assert.ok(!/chooseOpenDinproj|openDinprojFile/.test(main), 'дублирующие команды открытия удалены');
 
   // fileOperation ловит исключение парсера/контейнера до вызова installProject.
   assert.match(main, /try\{await action\(\);\}catch\(reason\)\{setError\(/);
@@ -159,10 +159,10 @@ test('INT-0002-05: все точки смены проекта проходят 
   const ifc = read('src/IfcWorkspace.tsx');
 
   assert.match(main, /adoptProject\(\{panel:next,electrical:ifc\?\.electrical\?\?null,ifcBytes:ifc\?\.ifcBytes\?\?null,ifcName:ifc\?\.ifcName\?\?null\}\)/);
-  assert.match(main, /function installProject\(next:Project,file:string\|null=null,changed=false,ifc\?:IfcSnapshot\)/);
+  assert.match(main, /function installProject\(next:Project,file:string\|null=null,changed=false,ifc\?:IfcSnapshot,format:ProjectFormat\|null=null\)/);
   // Создание, открытие и восстановление проекта проходят через installProject;
-  // выбор JSON и DINPROJ также заканчивается им, goHome явно отсоединяет IFC.
-  for (const name of ['chooseOpen(', 'openFile(', 'newProject(', 'recoverProject(', 'createPanel(', 'goHome(', 'chooseOpenDinproj(', 'openDinprojFile(']) {
+  // JSON и DINPROJ открываются единым chooseOpen/openFile, goHome отсоединяет IFC.
+  for (const name of ['chooseOpen(', 'openFile(', 'newProject(', 'recoverProject(', 'createPanel(', 'goHome(']) {
     assert.ok(main.includes(`function ${name}`) || main.includes(`async function ${name}`), `нет функции ${name}`);
   }
   assert.match(main, /<IfcWorkspace key=\{projectKey\} ref=\{ifcRef\} \/>/);

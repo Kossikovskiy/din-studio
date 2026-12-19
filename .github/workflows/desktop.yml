@@ -1,4 +1,9 @@
-name: Desktop (Rust/Tauri PoC)
+name: Windows Portable (primary release)
+
+# Desktop-first (INFRA-0008): Portable — единственный обязательный
+# пользовательский артефакт. NSIS не собирается и не публикуется в релизном
+# сценарии; возможность остаётся локально через
+# `npx @tauri-apps/cli@^2 build --bundles nsis` (см. BUILD.md).
 
 on:
   pull_request:
@@ -15,8 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust-check:
-    name: Rust/Tauri check and tests
+  portable:
+    name: Build and package Windows Portable
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,36 +30,30 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # The PoC embeds a built standalone HTML; build and stage it before cargo.
-      - run: npm run build
-      - name: Stage the embedded HTML
+      - run: npm test
+      # Основной frontend — оболочка Alpha 8; историческая контрольная сборка
+      # автономного редактора проверяется отдельным job в ci.yml.
+      - run: npm run build:shell
+      # `tauri::generate_context!` в `cargo test` разворачивает `tauri.conf.json`
+      # и требует существующий frontendDist (`poc/desktop/dist`). Стадируем
+      # оболочку заранее тем же скриптом, что и полная сборка: без `-PrepareOnly`
+      # шаг "Stage shell and build EXE" ниже пересоберёт EXE.
+      - name: Stage shell for cargo test
         shell: powershell
-        run: ./poc/desktop/build.ps1 -Html 'dist/index.html' -PrepareOnly
+        run: ./poc/desktop/build.ps1 -Html './dist-shell/shell.html' -PrepareOnly
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
       - name: Cargo test
         run: cargo test --locked --manifest-path poc/desktop/src-tauri/Cargo.toml
-
-  windows-exe:
-    name: Windows EXE build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-      - name: Build Windows EXE
+      - name: Stage shell and build EXE
         shell: powershell
-        run: ./poc/desktop/build.ps1 -Html 'dist/index.html'
+        run: ./poc/desktop/build.ps1 -Html './dist-shell/shell.html'
+      - name: Package Portable
+        shell: powershell
+        run: ./poc/desktop/package-portable.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: din-studio-desktop-poc-windows
-          path: poc/desktop/src-tauri/target/release/din-studio-desktop-poc.exe
+          name: din-studio-windows-portable
+          path: poc/desktop/src-tauri/target/release/bundle/portable/*.zip
           if-no-files-found: error

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-shell/
+target/
 *.local
 .env
 .env.*
@@ -11,3 +13,6 @@ Thumbs.db
 # нагрузочные тесты/фикстуры (генерируются детерминированно tools/perf-gen.mjs)
 tools/perf-fixtures/
 tools/perf-run*.txt
+
+# локальные ссылки Claude Code на .agents/skills (машинозависимые пути, не коммитятся)
+.claude/skills/

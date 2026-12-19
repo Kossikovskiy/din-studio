@@ -29,6 +29,14 @@
 | [editor-history.md](editor-history.md) | RU | история | Подробная история v0.1–v0.4.17 (архив прежнего README, обезличенный) |
 | [architecture.md](architecture.md) | RU | план | Предлагаемые модули, форматы, desktop-first направление |
 | [project-core.md](project-core.md) | RU | план | Требования к предметной модели и ADR |
+| [specs/DINPROJ-v2.md](specs/DINPROJ-v2.md) | RU | проект | Спецификация контейнера v2, матрица совместимости, миграция и контракт хранения (пакет F) |
+| [specs/DINPROJ-v3.md](specs/DINPROJ-v3.md) | RU | реализовано (ветка Alpha 8) | Контейнер v3, проектный реестр оборудования, лимиты и совместимость |
+| [alpha8/acceptance-criteria.md](alpha8/acceptance-criteria.md) | RU | критерии | Критерии приёмки Alpha 8–11 после desktop-first |
+| [alpha8/packages-f-l-requirements.md](alpha8/packages-f-l-requirements.md) | RU | требования | Уточнения по пакетам F–L (этап 16.12.2026; фактические результаты — в отчётах) |
+| [alpha8/unified-equipment-library.md](alpha8/unified-equipment-library.md) | RU | реализовано (ветка Alpha 8) | Единая библиотека оборудования и проектный реестр экземпляров |
+| [reports/ALPHA8-FINAL-ACCEPTANCE.md](reports/ALPHA8-FINAL-ACCEPTANCE.md) | RU | отчёт | Финальная приёмка Alpha 8: матрица пакетов B–L, проверки, артефакты, ограничения |
+| [alpha8/project-core-contract.md](alpha8/project-core-contract.md) | RU | реализовано | Граница Rust/TypeScript, типизированный контракт Project Core и порядок подтверждения изменений (пакет H) |
+| [fixtures/dinproj-v2/README.md](fixtures/dinproj-v2/README.md) | RU | фикстуры | Синтетические контейнеры и ожидаемые диагностики |
 | [catalog.md](catalog.md) | RU | план | Расширение каталога, приоритеты брендов, правила импорта |
 | [figure-package.md](figure-package.md) | RU | реализовано | Формат пакета фигур v2 и пример |
 | [terminal-catalog-audit.md](terminal-catalog-audit.md) | RU | реализовано | Аудит каталога клемм EKF/DKC, матрица охвата |
