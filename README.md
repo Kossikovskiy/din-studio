@@ -16,11 +16,17 @@ in `docs/`, not estimated afterwards.
 > (`dist/index.html`) is retained only as a historical control implementation
 > during integration, not as a product. React, TypeScript and Vite stay;
 > browser runs and browser tests are development tools, not an architecture
-> constraint. Architecture import, electrical points, 3D cable routing,
+> constraint. Alpha 8 (packages B–L: adapter contract, shell, commands, DINPROJ
+> v3, Rust Project Core, multi-document structure, unified equipment library,
+> reliability and the acceptance matrix) is implemented and ready for final
+> owner acceptance in the `alpha8/adapter-contract-b` branch; it is not merged
+> into `main` yet. Architecture import, electrical points, 3D cable routing,
 > circuit/schematic views, output documentation and procurement are **planned**
 > (see [ROADMAP.md](ROADMAP.md)), not implemented. Nothing in this repository
-> performs electrical safety verification. Desktop boundaries and the
-> Project Core options are recorded in [ADR-Desktop-First.md](docs/adr/ADR-Desktop-First.md).
+> performs electrical safety verification. Desktop boundaries are recorded in
+> [ADR-Desktop-First.md](docs/adr/ADR-Desktop-First.md); the Project Core
+> contract is in
+> [docs/alpha8/project-core-contract.md](docs/alpha8/project-core-contract.md).
 
 ## What works today (verified in the code and tests)
 
@@ -30,9 +36,25 @@ in `docs/`, not estimated afterwards.
   rendering entirely in SVG/React). `pixi.js` is declared in `package.json` but
   is not imported by `src/` and does not occur in the built HTML; a PixiJS
   renderer is a separate research branch, not part of the editor.
-- Project file format **JSON v4** with readers for v1–v3, stable equipment and
-  contact IDs, and migrations. A project is a portable JSON file; the editor
-  also keeps a local copy in browser storage (IndexedDB, localStorage fallback).
+- Integrated Alpha 8 shell (`src/shell/` → `dist-shell/shell.html`): project
+  tree of buildings and boards, module navigation, command registry with a
+  Ctrl+K palette and cross-search, inspector docks, saved workspace profile,
+  and the working editor attached through the typed adapter (`src/adapter/`).
+  The Windows Portable artifact is packaged from this shell (Tauri 2 + Rust
+  host in `poc/desktop/`, `0.8.0-alpha.8`).
+- Project files: **DINPROJ v3** container (ZIP) with manifest, project
+  equipment registry, embedded figure snapshots, relations, board/building
+  documents and an optional IFC attachment (at most one). Portable keeps the
+  working copy and WebView2 profile next to the EXE in `DINStudioPortable\`,
+  not in AppData; autosave and recovery use the same v3 format. The editor's
+  `parseProject` still reads legacy switchboard JSON v1–v4; DINPROJ v1/v2
+  containers are rejected with an explicit version error (owner decision
+  J2-B, not required by the current contract). The editor also keeps a local
+  copy in browser storage (IndexedDB, localStorage fallback).
+- Rust Project Core (`crates/din-core`, `crates/din-storage`) and the Tauri
+  host (`poc/desktop/src-tauri`): multi-document sessions, revisions, command
+  de-duplication, DINPROJ v3 read/write with size and integrity limits, atomic
+  writes, recovery copies and scoped native file dialogs.
 - Offline-first. The editor needs no server and no network account. Optional
   local asset packs are selected by environment variables and are never part of
   the repository: the full Visio figure library (`DIN_STUDIO_LIBRARY`), observed
@@ -54,10 +76,13 @@ in `docs/`, not estimated afterwards.
 - Figure package import (v2 manifest + safe SVG subset, atomic, no external
   resources, no scripts). Visio stencil export tools open drawings read-only
   with macros disabled; the embedded library stays out of Git.
-- 59 automatic model tests (`node:test`, TypeScript type stripping in Node 24),
-  all passing; a deterministic dense-pack routing fixture (`tools/routing-fixture.mjs`)
-  lives in this tree. Load fixtures for large boards (`tools/perf-gen.mjs` and
-  friends) exist only in the `perf/large-boards` research branch.
+- 391 automatic model tests (`node:test`, TypeScript type stripping in Node 24
+  and 26), all passing, including the Alpha 8 acceptance matrix and DINPROJ v3
+  TS↔Rust parity; a deterministic dense-pack routing fixture
+  (`tools/routing-fixture.mjs`) lives in this tree. CI runs the tests on Node 24
+  and builds the Windows Portable ZIP. Load fixtures for large boards
+  (`tools/perf-gen.mjs` and friends) exist only in the `perf/large-boards`
+  research branch.
 
 User-facing how-to, formats and limits: [docs/editor-guide.md](docs/editor-guide.md).
 Detailed per-version history: [docs/editor-history.md](docs/editor-history.md).
@@ -82,19 +107,24 @@ See [BUILD.md](BUILD.md) for the verified build/test commands and sizes,
 
 ## Experimental prototypes and the desktop host (PoC origin)
 
-- `poc/desktop` — Tauri 2.13.0 + Rust MSVC host, now the packaging path for the
-  primary Windows Portable artifact. It loads the integrated Alpha 8 shell
-  (`dist-shell/shell.html`) and keeps narrowly scoped native project commands
-  (open/save/save-as/recent files/atomic write), no generic file plugin, no
-  shell or network permissions. Portable data stays next to the EXE
-  (`DINStudioPortable\`), not in AppData. NSIS remains an optional local
-  installer build, not a release artifact. No Project Core is implemented.
+- `poc/desktop` — Tauri 2.13.0 + Rust MSVC host, the packaging path for the
+  primary Windows Portable artifact (`0.8.0-alpha.8`). It loads the integrated
+  Alpha 8 shell (`dist-shell/shell.html`) and keeps narrowly scoped native
+  project commands (open/save/save-as/recent files/atomic write), no generic
+  file plugin, no shell or network permissions. Portable data stays next to the
+  EXE (`DINStudioPortable\`), not in AppData. NSIS remains an optional local
+  installer build, not a release artifact. Project Core is implemented in Rust
+  (`crates/`) and connected to the host; 3D/IFC and electrical-point modules
+  remain planned.
 - Research branches, none merged into `main` and none part of the editor:
   portable Windows storage (`gigachat/dev`), large-board SVG/performance
   research (`perf/large-boards`), `.dinproj` container (`deepseek/dinproj-format`),
   PixiJS vs SVG renderer (`deepseek/pixi-renderer`), IFC/3D viewer
   (`deepseek/ifc-viewer`), OSS CI workflows (`gigachat/oss-infrastructure`).
-  Status and limits: [docs/research/branches.md](docs/research/branches.md).
+  DINPROJ v3 is implemented in the Alpha 8 integration branch
+  `alpha8/adapter-contract-b` (spec: [docs/specs/DINPROJ-v3.md](docs/specs/DINPROJ-v3.md));
+  it is not merged into `main` yet. Status and limits:
+  [docs/research/branches.md](docs/research/branches.md).
 - `docs/research/3d-engines.md` — 3D/IFC engine candidates, **not run**.
   No 3D dependency is added to the main build before an ADR.
 - `docs/integrations/etm.md` — ЭТМ iPRO read-only research with a
@@ -153,7 +183,10 @@ See [BUILD.md](BUILD.md) for the Portable packaging commands.
 | `docs/adr/ADR-Desktop-First.md` | Desktop-first decision, TS/Rust boundaries, Project Core options A/B/C |
 | `docs/alpha8/desktop-first-transition.md` | Build scenario inventory (kept/changed/excluded) and open visual remarks |
 | `docs/alpha8/acceptance-criteria.md` | Acceptance criteria Alpha 8–11 after desktop-first |
-| `docs/alpha8/packages-f-l-requirements.md` | Requirements for future packages F–L |
+| `docs/alpha8/packages-f-l-requirements.md` | Requirements for packages F–L (Alpha 8 stage; later packages are recorded in reports) |
+| `docs/alpha8/project-core-contract.md` | Implemented Rust/TypeScript Project Core contract (package H) |
+| `docs/specs/DINPROJ-v3.md` | DINPROJ v3 container, project equipment registry and limits |
+| `docs/reports/ALPHA8-FINAL-ACCEPTANCE.md` | Alpha 8 final acceptance report: package matrix, checks, artifacts and known limitations |
 | `CONTRIBUTING.md` | How to contribute |
 | `SECURITY.md` | Security policy and reporting |
 | `CODE_OF_CONDUCT.md` | Expected behaviour |

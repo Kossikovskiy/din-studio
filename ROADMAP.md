@@ -38,7 +38,28 @@
 > границы. Проверены Portable (WebView2, `alpha8-i-smoke --recovery` и
 > SCANDI-S9) и HTML-оболочка. Отчёт — [docs/reports/ALPHA8-L-developer.md](docs/reports/ALPHA8-L-developer.md),
 > коммит реализации `b5821217732c9ee987fb8533a57db003cf23ff65`. Независимое
-> ревью отменено решением владельца; ветка не отправлялась и ожидает приёмки.
+> ревью отменено решением владельца; ветка интегрирована fast-forward в
+> `alpha8/adapter-contract-b` и отправлена в `origin` (см. блок «Финальная
+> приёмка Alpha 8» ниже).
+
+> **Финальная приёмка Alpha 8 (19.12.2026, `ALPHA8-L` → `391bafde`):**
+> `ALPHA8-L` (`b582121`) интегрирован fast-forward в
+> `alpha8/adapter-contract-b`; `origin/alpha8/adapter-contract-b` =
+> `391bafde76d14ce246b1f3b6a0d359abf41759b4`. На этом SHA успешны оба CI:
+> `CI` (run `50499595108`, Node 24: типы, 391/391 тестов, обе сборки) и
+> `Windows Portable (primary release)` (run `50499595016`, артефакт
+> `din-studio-windows-portable`). Обязательные пакеты B–L и визуальный этап
+> «Точно» сверены по отчётам и коду; финальная Windows Portable
+> `0.8.0-alpha.8` пересобрана локально из `391bafde`
+> (`ARCHIVE_VERIFY=OK`, `alpha8-i-smoke --recovery` 20/20 PASS,
+> ZIP SHA-256 `3A1EBCB36D0EAFC86C17F48AEDC29EB6C6EB5D8B8B62FBBB038A1B6F481A5C92`).
+> Отчёт: [docs/reports/ALPHA8-FINAL-ACCEPTANCE.md](docs/reports/ALPHA8-FINAL-ACCEPTANCE.md).
+> Ветка и `main` не сливались; PR №3 остаётся draft; `origin/main` не изменён
+> (`f7093d50`). Статус: **READY FOR FINAL ACCEPTANCE** — решение владельца о
+> приёмке/слиянии ожидается. Известные ограничения (электроточки не
+> реализованы — пакет K фактически закрыл надёжность Project Core; 4K@150%
+> проверен эмуляцией DPI; NSIS не проверялся; независимое ревью L и финальной
+> приёмки не проводилось) перечислены в отчёте.
 
 > **Интеграция Alpha 5** (ветка `integration/alpha-5`, 2026-12-08): единая
 > десктопная сборка (Щитовая + IFC-рабочее пространство), единый формат `.dinproj`,
@@ -105,7 +126,7 @@
 
 ## Условная последовательность релизов (план, не обещание)
 
-v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portable как основной пользовательский формат, интеграционная база `15739c55`; визуальный этап «Точно» `ALPHA8-UX-CLOSE` на базе `ce24176` готов к интеграции в ветке `alpha8-ux-close/visual-close`) → Project Core (вариант A/B/C по решению владельца) → Architecture → Electrical/развёртки → Routing → Documentation. Прежняя нумерация v0.5–v1.0 сохраняется как исторический план, не как обязательство. Номера не обязательны, существующие приоритеты каталога и ЭТМ сохраняются. Оценка первого PoC — около дня, полноценной оболочки — 1–2 недели, не подтверждена реализацией.
+v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portable как основной пользовательский формат; интеграционная ветка `alpha8/adapter-contract-b` @ `391bafde` готова к финальной приёмке владельцем, визуальный этап «Точно» закрыт отчётом `ALPHA8-UX-CLOSE`) → Project Core (вариант A/B/C по решению владельца; контракт H и Rust-реализация в ветке Alpha 8) → Architecture → Electrical/развёртки → Routing → Documentation. Прежняя нумерация v0.5–v1.0 сохраняется как исторический план, не как обязательство. Номера не обязательны, существующие приоритеты каталога и ЭТМ сохраняются. Оценка первого PoC — около дня, полноценной оболочки — 1–2 недели, не подтверждена реализацией.
 
 ## Исследовательские ветки (не в main)
 
@@ -116,9 +137,10 @@ v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portabl
 - [ ] Portable Windows (`gigachat/dev`): данные рядом с EXE, явный флаг режима, закрепление, fallback, атомарная запись, защита путей. PoC.
 - [ ] SVG/производительность (`perf/large-boards`): замеры 200/500/1000 устройств, culling/LOD, причина задержек drag (инвалидация кэша по identity). Исследование, FPS в браузере не измерен.
 - [ ] DINPROJ (`deepseek/dinproj-format`): контейнер `.dinproj`. Формат v3
-  (реестр оборудования) реализован в ветке `alpha8/unified-equipment-library-j`
-  (`ALPHA8-J2-B`), в `main` не влит: спецификация — `docs/specs/DINPROJ-v3.md`,
-  решения — `docs/adr/adr-0002-alpha-compatibility.md`,
+  (реестр оборудования) реализован и интегрирован в ветку
+  `alpha8/adapter-contract-b` (`ALPHA8-J2-B` → `ALPHA8-L` @ `391bafde`), в
+  `main` не влит: спецификация — `docs/specs/DINPROJ-v3.md`, решения —
+  `docs/adr/adr-0002-alpha-compatibility.md`,
   `docs/adr/adr-0003-dinproj-v3-storage.md`.
 - [ ] PixiJS-рендерер (`deepseek/pixi-renderer`): сравнение с SVG до 5000 аппаратов, бенчмарки v2. Не интегрировано.
 - [ ] IFC/3D (`deepseek/ifc-viewer`): web-ifc + Three.js на CC0-фикстурах и IfcOpenHouse. Материал для ADR, не решение.
@@ -132,8 +154,6 @@ v0.4.17 (выпущен, тег) → Alpha 8 (оболочка + Windows Portabl
 
 - Реализовано и выпущено: только Щитовая v0.4.x (история версий — `CHANGELOG.md`).
 - Запланировано: всё из P1/P2+, ADR-решения, платформенный слой. Не выдавать за реализованное.
-- В ветке (не в `main`): `DINPROJ v3` с проектным реестром оборудования
-  (`ALPHA8-J2-B`, ветка `alpha8/unified-equipment-library-j`); приёмка — только
-  после ревью и решения владельца.
+- В ветке (не в `main`): Alpha 8 — `DINPROJ v3`, Rust Project Core, многодокументная структура, единая библиотека оборудования и Windows Portable (`alpha8/adapter-contract-b` @ `391bafde`, отчёт `docs/reports/ALPHA8-FINAL-ACCEPTANCE.md`); приёмка и слияние — только после решения владельца.
 - Экспериментально (`poc/`, `docs/research/`, `docs/integrations/`): не релизы, не интегрированы в основной редактор, не доказательство общей безопасности IPC/WebView.
 - Геометрия и спецификация не являются проверкой электрической безопасности.

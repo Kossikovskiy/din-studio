@@ -136,5 +136,9 @@ Portable ZIP (4 854 668 bytes, SHA-256
 
 - No updater, signing or telemetry step.
 - Никакой обязательной публикации автономного HTML и NSIS-установщика.
-- Project Core и пакеты F, H не реализованы и не собираются.
+- Project Core и пакеты F/H реализованы в ветке Alpha 8
+  `alpha8/adapter-contract-b` (`crates/din-core`, `crates/din-storage`,
+  `poc/desktop/src-tauri`); в `main` не влиты.
+- Электроточки, 3D-ядро, пространственная трассировка, схемы и выходная
+  документация не реализованы.
 - Геометрия и спецификации не являются проверкой электрической безопасности.
