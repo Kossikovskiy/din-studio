@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.93.0",
     "pixi.js": "^8.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
