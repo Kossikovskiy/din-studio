@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const [fixture, output = 'docs/reports/evidence/ALPHA8-UX-I/workflow.webm'] = process.argv.slice(2);
+const [fixture, output = 'docs/reports/evidence/ALPHA8-UX-I-POLISH/workflow.webm'] = process.argv.slice(2);
 assert(fixture, 'node tools/alpha8-ux-i-record.mjs <DINPROJ> [workflow.webm]');
 const executablePath = [
   process.env.CHROME_PATH,
@@ -31,86 +33,73 @@ try {
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: viewport.width, maxHeight: viewport.height });
 
-  const pause = (ms = 650) => page.waitForTimeout(ms);
-  await pause(800);
+  const pause = (ms = 420) => page.waitForTimeout(ms);
+  const left = page.locator('.shell-left');
+  const right = page.locator('.shell-right');
+  const leftToggle = page.locator('#shell-toggle-left');
+  const rightToggle = page.locator('#shell-toggle-right');
+  assert(await left.isVisible() && await right.isVisible(), 'Both panels must start open');
+  await pause(450);
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await left.locator('.catalog-item').first().waitFor();
   await pause();
   await page.getByRole('tab', { name: 'Проект', exact: true }).click();
   await pause();
   await page.keyboard.press('Control+k');
   const search = page.getByRole('combobox', { name: 'Поиск команд и объектов' });
-  await search.pressSequentially('QF4', { delay: 160 });
-  await pause(1150);
-  await search.press('ArrowDown');
+  await search.pressSequentially('QF4', { delay: 130 });
+  await page.locator('.cmd-preview svg').waitFor();
   await pause(750);
+  await search.press('ArrowDown');
+  await pause(550);
   await search.press('Enter');
   await search.waitFor({ state: 'hidden' });
   await pause();
   const inspector = page.locator('.inspector-tabs');
   await inspector.getByRole('button', { name: 'Связи', exact: true }).click();
-  await pause(900);
+  await pause(700);
   await inspector.getByRole('button', { name: 'Свойства', exact: true }).click();
-  await page.locator('#shell-toggle-right').click();
+  await rightToggle.click();
+  await right.waitFor({ state: 'hidden' });
   await pause();
-  await page.locator('#shell-toggle-left').click();
+  await leftToggle.click();
+  await left.waitFor({ state: 'hidden' });
   await pause();
-  await page.locator('#shell-toggle-right').click();
-  await pause(950);
-  await page.locator('#shell-toggle-left').click();
-  await pause(1100);
+  await rightToggle.click();
+  await right.waitFor();
+  await pause();
+  await leftToggle.click();
+  await left.waitFor();
+  await pause(650);
   const duration = performance.now() - start;
   await cdp.send('Page.stopScreencast');
   assert(frames.length >= 20, `Only ${frames.length} video frames captured`);
 
-  // Encode the actual Chromium frames and retain pauses and transition timing.
-  const encoder = await context.newPage();
-  const bytes = await encoder.evaluate(async ({ frames, viewport, duration }) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    document.body.append(canvas);
-    const ctx = canvas.getContext('2d');
-    const images = await Promise.all(frames.map(async ({ data }) => {
-      const image = new Image();
-      image.src = 'data:image/jpeg;base64,' + data;
-      await image.decode();
-      return image;
-    }));
-    const stream = canvas.captureStream(30);
-    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8', videoBitsPerSecond: 4500000 });
-    const chunks = [];
-    recorder.ondataavailable = (event) => chunks.push(event.data);
-    ctx.drawImage(images[0], 0, 0, canvas.width, canvas.height);
-    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
-    recorder.start();
-    const start = performance.now();
-    let index = 0;
-    await new Promise(resolve => {
-      const paint = (now) => {
-        const elapsed = now - start;
-        while (index + 1 < frames.length && frames[index + 1].time <= elapsed) index++;
-        ctx.drawImage(images[index], 0, 0, canvas.width, canvas.height);
-        if (elapsed < duration) requestAnimationFrame(paint);
-        else resolve();
-      };
-      requestAnimationFrame(paint);
+  const recordingDir = mkdtempSync(resolve(tmpdir(), 'tochno-recording-'));
+  try {
+    const timeline = frames.flatMap(({ time, data }, index) => {
+      const name = `frame-${index}.jpg`;
+      const interval = (frames[index + 1]?.time ?? duration) - time;
+      writeFileSync(resolve(recordingDir, name), Buffer.from(data, 'base64'));
+      return [`file '${name}'`, `duration ${Math.max(40, Math.min(interval, 1200)) / 1000}`];
     });
-    recorder.stop();
-    await stopped;
-    stream.getTracks().forEach(track => track.stop());
-    const blob = new Blob(chunks, { type: 'video/webm' });
-    return await new Promise(resolve => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(',')[1]);
-      reader.readAsDataURL(blob);
-    });
-  }, { frames, viewport, duration });
-  const video = Buffer.from(bytes, 'base64');
-  assert(video.length > 20000);
-  writeFileSync(output, video);
-  const header = readFileSync(output).subarray(0, 4).toString('hex');
-  assert.equal(header, '1a45dfa3');
-  console.log(`PASS ${output}: ${frames.length} actual browser frames, ${(duration / 1000).toFixed(1)} s, ${video.length} bytes`);
+    timeline.push(`file 'frame-${frames.length - 1}.jpg'`);
+    writeFileSync(resolve(recordingDir, 'timeline.txt'), timeline.join('\n') + '\n');
+    const encoded = spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'concat', '-safe', '1', '-i', 'timeline.txt',
+      '-vf', 'fps=25,format=yuv420p', '-c:v', 'libvpx-vp9', '-crf', '24', '-b:v', '0',
+      resolve(output),
+    ], { cwd: recordingDir, windowsHide: true, encoding: 'utf8' });
+    if (encoded.error) throw encoded.error;
+    assert.equal(encoded.status, 0, encoded.stderr);
+    const video = readFileSync(output);
+    assert(video.length > 50000);
+    assert.equal(video.subarray(0, 4).toString('hex'), '1a45dfa3');
+    console.log(`PASS ${output}: ${frames.length} actual browser frames, ${(duration / 1000).toFixed(1)} s captured, ${video.length} encoded bytes`);
+  } finally {
+    rmSync(recordingDir, { recursive: true, force: true });
+  }
 } finally {
   await browser.close();
 }

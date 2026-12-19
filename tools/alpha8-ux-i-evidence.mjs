@@ -49,8 +49,10 @@ const project = {
 const fixture = { name: 'alpha8-ux-i.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) };
 
 try {
-  const sizes = [[1920, 1080], [1366, 768], [1024, 600]];
-  if (phase === 'after') sizes.push([2560, 1440]);
+  const sizes = process.env.POLISH_VISUAL === '1'
+    ? [[1366, 768], [1920, 1080], [2560, 1440]]
+    : [[1920, 1080], [1366, 768], [1024, 600]];
+  if (phase === 'after' && process.env.POLISH_VISUAL !== '1') sizes.push([2560, 1440]);
   for (const [width, height] of sizes) {
     const size = `${width}x${height}`;
     const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
@@ -80,17 +82,6 @@ try {
     assert.equal(await page.locator('[data-wire]').count(), wires.length);
     await page.locator('.toast').waitFor({ state: 'hidden' });
     await shot('02-board');
-    let download;
-    if (phase === 'after' && width === 1920 && process.env.VISUAL_ONLY !== '1') {
-      const saved = page.waitForEvent('download');
-      await page.keyboard.press('Control+s');
-      download = await saved;
-      assert.match(download.suggestedFilename(), /\.dinproj$/);
-      if (process.env.DINPROJ_SCREENSHOT_FIXTURE) {
-        writeFileSync(process.env.DINPROJ_SCREENSHOT_FIXTURE, readFileSync(await download.path()));
-      }
-    }
-
     const left = page.locator('.shell-left');
     const right = page.locator('.shell-right');
     const leftToggle = page.locator('#shell-toggle-left');
@@ -157,17 +148,34 @@ try {
       await page.keyboard.press('Control+k');
       assert.equal(await query.inputValue(), 'QF4');
       await query.press('Escape');
+      await query.waitFor({ state: 'hidden' });
       console.log(`PASS ${size}: search highlighting, preview, keyboard, retained query`);
+      if (process.env.POLISH_VISUAL === '1' && width === 1366) {
+        await page.getByRole('button', { name: 'Электроточки', exact: true }).hover({ force: true });
+        const tooltip = page.locator('.workspace-tooltip');
+        await tooltip.waitFor();
+        assert.match(await tooltip.innerText(), /Электроточки|Планируемый модуль/);
+        await shot('11-tooltip');
+        await page.mouse.move(width / 2, height - 10);
+      }
     }
 
-    if (download) {
+    if (phase === 'after' && width === 1920 && process.env.VISUAL_ONLY !== '1') {
+      const saved = page.waitForEvent('download');
+      await page.keyboard.press('Control+s');
+      const download = await saved;
+      assert.match(download.suggestedFilename(), /\.dinproj$/);
       const downloadedPath = await download.path();
-      const zip = await JSZip.loadAsync(readFileSync(downloadedPath));
+      const savedProject = readFileSync(downloadedPath);
+      if (process.env.DINPROJ_SCREENSHOT_FIXTURE) {
+        writeFileSync(process.env.DINPROJ_SCREENSHOT_FIXTURE, savedProject);
+      }
+      const zip = await JSZip.loadAsync(savedProject);
       const manifest = JSON.parse(await zip.file('manifest.json').async('text'));
       assert.equal(manifest.version, 3);
       await file.setInputFiles({
         name: download.suggestedFilename(), mimeType: 'application/zip',
-        buffer: readFileSync(downloadedPath),
+        buffer: savedProject,
       });
       await page.locator('.toast').getByText(/Открыт проект DINPROJ/).waitFor();
       await page.waitForFunction(expected => document.querySelectorAll('[data-wire]').length === expected,
