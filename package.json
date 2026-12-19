@@ -8,12 +8,12 @@
     "web-ifc": "^0.0.81"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "jszip": "^3.10.1",
-    "playwright-core": "^1.65.2",
+    "playwright-core": "^1.66.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.4",
     "vite-plugin-singlefile": "^2.3.4"
   },
   "name": "panel-workbench",
