@@ -90,13 +90,14 @@ async function nativeOpen(page, file, title) {
   await boardButton(page, title).waitFor();
 }
 
-async function controlOpen(file) {
+async function controlOpen(file, title) {
   const page = await controlBrowser.newPage({ acceptDownloads: true });
   watch(page);
   await page.goto(html);
   const picker = page.locator('input[type="file"][accept*=".dinproj"]').first();
   await picker.setInputFiles(file);
-  await page.locator('#project-title').waitFor();
+  // Автономная HTML-оболочка Alpha 8 показывает имя проекта в .project-name.
+  await page.locator('.project-name').filter({ hasText: title }).waitFor();
   return page;
 }
 
@@ -141,8 +142,8 @@ try {
   console.log('PASS исходный SCANDI открыт, отредактирован, сохранён копией и открыт заново в WebView2');
 
   controlBrowser = await chromium.launch({ executablePath: edge });
-  const control = await controlOpen(fromPortable);
-  assert.equal(await control.locator('#project-title').inputValue(), renamed);
+  const control = await controlOpen(fromPortable, renamed);
+  assert.equal((await control.locator('.project-name').first().innerText()).trim(), renamed);
   const download = control.waitForEvent('download');
   await control.keyboard.press('Control+s');
   await (await download).saveAs(fromHtml);

@@ -110,6 +110,17 @@ try {
   await separator.focus();
   await page.keyboard.press('End');
   check('максимум левого дока 420 px', (await cssWidth('.shell-left')) === '420px');
+  // R10: перетаскивание границы указателем (pointer capture), а не только клавиатура.
+  await separator.focus();
+  await page.keyboard.press('Home');
+  const separatorBox = await separator.boundingBox();
+  const grabX = separatorBox.x + separatorBox.width / 2;
+  const grabY = separatorBox.y + separatorBox.height / 2;
+  await page.mouse.move(grabX, grabY);
+  await page.mouse.down();
+  await page.mouse.move(grabX + 32, grabY, { steps: 4 });
+  await page.mouse.up();
+  check('перетаскивание границы левого дока указателем', (await cssWidth('.shell-left')) === '240px', await cssWidth('.shell-left'));
 
   // Клавиатурный фокус сохраняет контур из дизайн-системы.
   await page.locator('#shell-search').focus();

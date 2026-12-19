@@ -69,6 +69,26 @@ export function serializeProfile(layout: ShellLayout): string {
   return JSON.stringify({ profileSchemaVersion: PROFILE_SCHEMA_VERSION, layout: normalizeLayout(layout) });
 }
 
+/**
+ * Новое значение перетаскиваемой границы: смещение курсора от точки захвата
+ * с учётом обратного направления, ограничением и округлением до пикселя.
+ * Чистая функция — проверяется без React/DOM.
+ */
+export function resizeByDrag(input: {
+  readonly startValue: number;
+  readonly startPos: number;
+  readonly pos: number;
+  readonly reverse?: boolean;
+  readonly min: number;
+  readonly max: number;
+}): number {
+  const delta = input.pos - input.startPos;
+  return clamp(
+    input.startValue + (input.reverse ? -delta : delta),
+    input.min, input.max, input.startValue,
+  );
+}
+
 /** Возвращает null для отсутствующего, повреждённого или устаревшего профиля. */
 export function parseProfile(raw: string | null): ShellLayout | null {
   if (!raw) return null;

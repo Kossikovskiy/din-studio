@@ -1,4 +1,5 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { resizeByDrag } from '../profile.ts';
 
 interface ResizeHandleProps {
   readonly orientation: 'vertical' | 'horizontal';
@@ -22,8 +23,9 @@ export function ResizeHandle({ orientation, label, value, min, max, reverse, onR
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!start.current) return;
     const pos = orientation === 'vertical' ? event.clientX : event.clientY;
-    const delta = pos - start.current.pos;
-    onResize(clamp(start.current.value + (reverse ? -delta : delta)));
+    onResize(resizeByDrag({
+      startValue: start.current.value, startPos: start.current.pos, pos, reverse, min, max,
+    }));
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const decrease = orientation === 'vertical' ? 'ArrowLeft' : 'ArrowUp';
