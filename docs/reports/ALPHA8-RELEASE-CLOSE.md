@@ -13,7 +13,7 @@ date: 2026-12-19
 
 - `alpha8/adapter-contract-b` @ `0f68df21cfe63b5a2ee9256e2c713d814748d040` опубликован в `origin` до начала закрытия; CI на этом SHA — **4/4 success** (Tests (node --test), Frontend builds (shell + control), TypeScript check, Build and package Windows Portable).
 - [PR №3](https://github.com/Kossikovskiy/din-studio/pull/3) переведён в ready и смержен в `integration/alpha-7-final`: merge-commit `1ac55b7dbc5dfdb1b6b1e909ac6645897eda39f0`.
-- `integration/alpha-7-final` влит в `main` merge-коммитом **`1f5cdcd49c6f459eb156f928a03968cad08cd0d7`** (родители: `f7093d5` и `1ac55b7`); `origin/main` = `1f5cdcd49c6f459eb156f928a03968cad08cd0d7` (подтверждено `git ls-remote`).
+- `integration/alpha-7-final` влит в `main` merge-коммитом **`1f5cdcd49c6f459eb156f928a03968cad08cd0d7`** (родители: `f7093d5` и `1ac55b7`). Поверх merge-коммита в `main` добавлен настоящий отчёт; `origin/main` обновлён и проверен `git ls-remote`. Тег `alpha-8-final` указывает на проверенный merge-коммит `1f5cdcd49c6f459eb156f928a03968cad08cd0d7`.
 - Создан и отправлен аннотированный тег **`alpha-8-final`** (объект `c77a5e9b1321bd8e8c309f51a0244fefa0faf843` → коммит `1f5cdcd49c6f459eb156f928a03968cad08cd0d7`, проверено `git ls-remote`).
 - **Публичный релиз не публиковался**: GitHub Release и реклассификация репозитория не выполнялись. Блокер — закрытие вопросов лицензирования/прав на материалы библиотеки оборудования (AUD-0004: замена графики, выпуск отдельно). Тег `alpha-8-final` — интеграционная веха, не публичный релиз.
 
@@ -35,7 +35,7 @@ date: 2026-12-19
 | `npm.cmd test` | `tests 391`, `pass 391`, `fail 0` (Node 26.14.0 в локальном окружении) |
 | `npx.cmd tsc --noEmit` | exit 0, ошибок нет |
 | `npm.cmd run build` | exit 0: `build:shell` + `build:legacy`; базовая сборка без внешней Visio-библиотеки и локального CAD-пака |
-| `git ls-remote origin refs/heads/main` | `1f5cdcd49c6f459eb156f928a03968cad08cd0d7` |
+| `git ls-remote origin refs/heads/main` | проверено после merge и docs-коммита отчёта; `origin/main` синхронизирован с последним `main` (merge-коммит `1f5cdcd49c6f459eb156f928a03968cad08cd0d7`) |
 | `git ls-remote origin 'refs/tags/alpha-8-final*'` | `c77a5e9b1321bd8e8c309f51a0244fefa0faf843` (tag) → `1f5cdcd49c6f459eb156f928a03968cad08cd0d7^{}` |
 
 Проверки CI на `0f68df21` (до merge): все 4 job завершены `success` (GitHub API `commits/0f68df21.../check-runs`).
